@@ -1,0 +1,145 @@
+spring:
+  application:
+    name: topwar-datahub
+  jackson:
+    serialization:
+      indent-output: true
+
+server:
+  port: 11666
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+topwar:
+  storage:
+    root: ${user.home}/AppData/Local/TopWarDataHub
+    backup-root: D:/topwar-datahub-backup
+
+  security:
+    allowed-origins:
+      - https://h5.topwargame.com
+      - http://localhost:5173
+      - https://www.progamer.info
+    scanner-keys:
+      total-01: kid3223
+      map-01: kid3223
+      map-02: kid3223
+      map-03: kid3223
+      map-04: kid3223
+      map-05: kid3223
+      top100-01: kid3223
+      city-01: kid3223
+      city-02: kid3223
+      city-03: kid3223
+      city-04: kid3223
+      city-05: kid3223
+      city-06: kid3223
+      test-01: kid3223
+      cross-pvp-01: kid3223
+
+  github:
+    enabled: true
+    token: ${TOPWAR_GITHUB_TOKEN}
+    minimum-interval: 1m
+
+    # 도시보상과 도둑처럼 단일 파일로 발행하는 저장소
+    destinations:
+      city-rewards:
+        owner: hiphop5782
+        repository: topwar-reward-finder
+        branch: main
+        path: data/city-rewards.json
+        local-path: rewards/city-rewards.json
+
+      # 전체 서버의 도둑 출현 좌표 누적 히트맵 (도시보상 저장소에 게시)
+      thief-heatmap:
+        owner: hiphop5782
+        repository: topwar-thief
+        branch: main
+        path: data/heatmap.json
+        local-path: rewards/heatmap.json
+
+      thieves:
+        owner: hiphop5782
+        repository: topwar-thief
+        branch: main
+        path: data/thieves.json
+        local-path: thieves/thieves.json
+
+      # 조사기가 전송한 시즌/그룹 객체를 기존 배열 파일과 분리해 발행한다.
+      seasonal-server-list-current:
+        owner: hiphop5782
+        repository: topwar-json
+        branch: main
+        path: servers/servers-object.json
+        local-path: server-lists/servers-object.json
+
+      seasonal-server-list-popular:
+        owner: hiphop5782
+        repository: topwar-json
+        branch: main
+        path: servers/servers-object-popular.json
+        local-path: server-lists/servers-object-popular.json
+
+      seasonal-server-list-compact:
+        owner: hiphop5782
+        repository: topwar-json
+        branch: main
+        path: servers/servers-object-compact.json
+        local-path: server-lists/servers-object-compact.json
+
+      cross-pvp-top100:
+        owner: hiphop5782
+        repository: topwar-json
+        branch: main
+        path: cross-pvp/top100.json
+        local-path: cross-pvp/top100.json
+
+    # 지도 및 Top100 통합 데이터 저장소
+    database:
+      enabled: true
+      owner: hiphop5782
+      repository: topwar-json
+      branch: main
+
+      map:
+        local-path: map/servers
+        remote-path: realpower
+        publish-interval: 10m
+        idle-flush-delay: 10m
+        maximum-files-per-commit: 10
+
+      top100:
+        local-path: top100/batches
+        output-path: database-output
+        completion-delay: 2m
+        incomplete-batch-ttl: 24h
+
+        power-path: power
+        server-list-path: servers
+
+  retention:
+    city-reward-ttl: 35m
+    thief-ttl: 20m
+    cleanup-interval: 1m
+    daily-backups: 14
+
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+
+logging:
+  pattern:
+    console: "%clr([%5p]){faint} %m %clr(- %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %logger{36}){faint}%n%wEx"
+    file: "[%5p] %m - %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %logger{36}%n%wEx"
+  file:
+    name: ${topwar.storage.root}/logs/topwar-datahub.log

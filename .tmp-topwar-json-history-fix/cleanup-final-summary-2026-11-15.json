@@ -1,0 +1,852 @@
+{
+  "repository": "hiphop5782/topwar-json",
+  "baseCommit": "658b96e00c0ec659f07993312ac397ae3bd724f9",
+  "policy": "Only consecutive duplicate transitions confirmed within 14 days, with no recorded intervening return or rename. Raw deletions must agree with the overall timeline.",
+  "counts": {
+    "raw/movement": {
+      "before": 16832,
+      "after": 15898,
+      "removed": 934
+    },
+    "raw/nickname": {
+      "before": 16166,
+      "after": 16161,
+      "removed": 5
+    },
+    "overall/movement": {
+      "before": 14160,
+      "after": 13226,
+      "removed": 934
+    },
+    "overall/nickname": {
+      "before": 16885,
+      "after": 16475,
+      "removed": 410
+    }
+  },
+  "returnChecks": [
+    {
+      "scope": "raw",
+      "kind": "movement",
+      "before": 642,
+      "after": 642
+    },
+    {
+      "scope": "raw",
+      "kind": "nickname",
+      "before": 2484,
+      "after": 2484
+    },
+    {
+      "scope": "overall",
+      "kind": "movement",
+      "before": 642,
+      "after": 642
+    },
+    {
+      "scope": "overall",
+      "kind": "nickname",
+      "before": 2483,
+      "after": 2484
+    }
+  ],
+  "idempotent": true,
+  "ambiguousPreserved": 295,
+  "files": [
+    {
+      "path": "overall/movement/2026-09-17.json",
+      "before": 65,
+      "after": 64
+    },
+    {
+      "path": "overall/movement/2026-09-20.json",
+      "before": 101,
+      "after": 95
+    },
+    {
+      "path": "overall/movement/2026-09-21.json",
+      "before": 222,
+      "after": 217
+    },
+    {
+      "path": "overall/movement/2026-09-18.json",
+      "before": 49,
+      "after": 42
+    },
+    {
+      "path": "overall/movement/2026-09-25.json",
+      "before": 71,
+      "after": 51
+    },
+    {
+      "path": "overall/movement/2026-09-27.json",
+      "before": 125,
+      "after": 124
+    },
+    {
+      "path": "overall/movement/2026-09-22.json",
+      "before": 99,
+      "after": 94
+    },
+    {
+      "path": "overall/movement/2026-09-26.json",
+      "before": 186,
+      "after": 181
+    },
+    {
+      "path": "overall/movement/2026-09-23.json",
+      "before": 102,
+      "after": 93
+    },
+    {
+      "path": "overall/movement/2026-09-24.json",
+      "before": 88,
+      "after": 80
+    },
+    {
+      "path": "overall/movement/2026-10-01.json",
+      "before": 79,
+      "after": 61
+    },
+    {
+      "path": "overall/movement/2026-10-02.json",
+      "before": 46,
+      "after": 43
+    },
+    {
+      "path": "overall/movement/2026-09-29.json",
+      "before": 96,
+      "after": 87
+    },
+    {
+      "path": "overall/movement/2026-09-30.json",
+      "before": 71,
+      "after": 61
+    },
+    {
+      "path": "overall/movement/2026-10-03.json",
+      "before": 72,
+      "after": 71
+    },
+    {
+      "path": "overall/movement/2026-09-28.json",
+      "before": 347,
+      "after": 284
+    },
+    {
+      "path": "overall/movement/2026-10-04.json",
+      "before": 37,
+      "after": 27
+    },
+    {
+      "path": "overall/movement/2026-10-06.json",
+      "before": 135,
+      "after": 107
+    },
+    {
+      "path": "overall/movement/2026-10-09.json",
+      "before": 55,
+      "after": 47
+    },
+    {
+      "path": "overall/movement/2026-10-07.json",
+      "before": 91,
+      "after": 84
+    },
+    {
+      "path": "overall/movement/2026-10-05.json",
+      "before": 421,
+      "after": 420
+    },
+    {
+      "path": "overall/movement/2026-10-08.json",
+      "before": 88,
+      "after": 84
+    },
+    {
+      "path": "overall/movement/2026-10-10.json",
+      "before": 74,
+      "after": 73
+    },
+    {
+      "path": "overall/movement/2026-10-12.json",
+      "before": 742,
+      "after": 728
+    },
+    {
+      "path": "overall/movement/2026-10-14.json",
+      "before": 463,
+      "after": 398
+    },
+    {
+      "path": "overall/movement/2026-10-11.json",
+      "before": 72,
+      "after": 68
+    },
+    {
+      "path": "overall/movement/2026-10-15.json",
+      "before": 172,
+      "after": 160
+    },
+    {
+      "path": "overall/movement/2026-10-13.json",
+      "before": 3098,
+      "after": 2894
+    },
+    {
+      "path": "overall/movement/2026-10-21.json",
+      "before": 179,
+      "after": 135
+    },
+    {
+      "path": "overall/movement/2026-10-18.json",
+      "before": 101,
+      "after": 84
+    },
+    {
+      "path": "overall/movement/2026-10-19.json",
+      "before": 220,
+      "after": 216
+    },
+    {
+      "path": "overall/movement/2026-10-17.json",
+      "before": 129,
+      "after": 118
+    },
+    {
+      "path": "overall/movement/2026-10-20.json",
+      "before": 342,
+      "after": 317
+    },
+    {
+      "path": "overall/movement/2026-10-16.json",
+      "before": 170,
+      "after": 150
+    },
+    {
+      "path": "overall/movement/2026-10-27.json",
+      "before": 73,
+      "after": 69
+    },
+    {
+      "path": "overall/movement/2026-10-23.json",
+      "before": 121,
+      "after": 104
+    },
+    {
+      "path": "overall/movement/2026-10-25.json",
+      "before": 173,
+      "after": 165
+    },
+    {
+      "path": "overall/movement/2026-10-26.json",
+      "before": 149,
+      "after": 121
+    },
+    {
+      "path": "overall/movement/2026-10-24.json",
+      "before": 166,
+      "after": 136
+    },
+    {
+      "path": "overall/movement/2026-10-22.json",
+      "before": 83,
+      "after": 82
+    },
+    {
+      "path": "overall/movement/2026-10-29.json",
+      "before": 58,
+      "after": 55
+    },
+    {
+      "path": "overall/movement/2026-10-31.json",
+      "before": 185,
+      "after": 176
+    },
+    {
+      "path": "overall/movement/2026-10-28.json",
+      "before": 71,
+      "after": 66
+    },
+    {
+      "path": "overall/movement/2026-11-01.json",
+      "before": 83,
+      "after": 72
+    },
+    {
+      "path": "overall/movement/2026-10-30.json",
+      "before": 77,
+      "after": 72
+    },
+    {
+      "path": "overall/movement/2026-11-02.json",
+      "before": 102,
+      "after": 101
+    },
+    {
+      "path": "overall/movement/2026-11-07.json",
+      "before": 85,
+      "after": 84
+    },
+    {
+      "path": "overall/movement/2026-11-03.json",
+      "before": 87,
+      "after": 76
+    },
+    {
+      "path": "overall/movement/2026-11-06.json",
+      "before": 110,
+      "after": 73
+    },
+    {
+      "path": "overall/movement/2026-11-04.json",
+      "before": 219,
+      "after": 190
+    },
+    {
+      "path": "overall/movement/2026-11-08.json",
+      "before": 70,
+      "after": 60
+    },
+    {
+      "path": "overall/movement/2026-11-05.json",
+      "before": 240,
+      "after": 184
+    },
+    {
+      "path": "overall/movement/2026-11-10.json",
+      "before": 201,
+      "after": 196
+    },
+    {
+      "path": "overall/movement/2026-11-09.json",
+      "before": 63,
+      "after": 62
+    },
+    {
+      "path": "overall/movement/2026-11-12.json",
+      "before": 43,
+      "after": 39
+    },
+    {
+      "path": "overall/movement/2026-11-11.json",
+      "before": 150,
+      "after": 147
+    },
+    {
+      "path": "overall/movement/2026-11-14.json",
+      "before": 667,
+      "after": 664
+    },
+    {
+      "path": "overall/movement/2026-11-13.json",
+      "before": 39,
+      "after": 37
+    },
+    {
+      "path": "overall/nickname/2026-09-15.json",
+      "before": 90,
+      "after": 90
+    },
+    {
+      "path": "overall/nickname/2026-09-12.json",
+      "before": 168,
+      "after": 167
+    },
+    {
+      "path": "overall/nickname/2026-09-11.json",
+      "before": 493,
+      "after": 492
+    },
+    {
+      "path": "overall/nickname/2026-09-21.json",
+      "before": 150,
+      "after": 149
+    },
+    {
+      "path": "overall/nickname/2026-09-20.json",
+      "before": 154,
+      "after": 153
+    },
+    {
+      "path": "overall/nickname/2026-09-16.json",
+      "before": 101,
+      "after": 100
+    },
+    {
+      "path": "overall/nickname/2026-09-27.json",
+      "before": 1,
+      "after": 0
+    },
+    {
+      "path": "overall/nickname/2026-10-02.json",
+      "before": 169,
+      "after": 168
+    },
+    {
+      "path": "overall/nickname/2026-10-01.json",
+      "before": 142,
+      "after": 142
+    },
+    {
+      "path": "overall/nickname/2026-09-30.json",
+      "before": 1,
+      "after": 0
+    },
+    {
+      "path": "overall/nickname/2026-10-09.json",
+      "before": 104,
+      "after": 104
+    },
+    {
+      "path": "overall/nickname/2026-10-08.json",
+      "before": 141,
+      "after": 141
+    },
+    {
+      "path": "overall/nickname/2026-10-11.json",
+      "before": 285,
+      "after": 284
+    },
+    {
+      "path": "overall/nickname/2026-10-12.json",
+      "before": 105,
+      "after": 104
+    },
+    {
+      "path": "overall/nickname/2026-10-13.json",
+      "before": 195,
+      "after": 194
+    },
+    {
+      "path": "overall/nickname/2026-10-21.json",
+      "before": 166,
+      "after": 164
+    },
+    {
+      "path": "overall/nickname/2026-10-18.json",
+      "before": 267,
+      "after": 266
+    },
+    {
+      "path": "overall/nickname/2026-10-25.json",
+      "before": 228,
+      "after": 227
+    },
+    {
+      "path": "overall/nickname/2026-10-27.json",
+      "before": 131,
+      "after": 130
+    },
+    {
+      "path": "overall/nickname/2026-10-28.json",
+      "before": 112,
+      "after": 111
+    },
+    {
+      "path": "overall/nickname/2026-10-31.json",
+      "before": 146,
+      "after": 146
+    },
+    {
+      "path": "overall/nickname/2026-11-01.json",
+      "before": 127,
+      "after": 127
+    },
+    {
+      "path": "overall/nickname/2026-11-02.json",
+      "before": 122,
+      "after": 121
+    },
+    {
+      "path": "overall/nickname/2026-11-08.json",
+      "before": 321,
+      "after": 316
+    },
+    {
+      "path": "overall/nickname/2026-11-04.json",
+      "before": 1,
+      "after": 1
+    },
+    {
+      "path": "overall/nickname/2026-11-03.json",
+      "before": 212,
+      "after": 212
+    },
+    {
+      "path": "overall/nickname/2026-11-05.json",
+      "before": 415,
+      "after": 414
+    },
+    {
+      "path": "overall/nickname/2026-11-07.json",
+      "before": 4,
+      "after": 3
+    },
+    {
+      "path": "overall/nickname/2026-11-06.json",
+      "before": 60,
+      "after": 59
+    },
+    {
+      "path": "overall/nickname/2026-11-10.json",
+      "before": 142,
+      "after": 140
+    },
+    {
+      "path": "overall/nickname/2026-11-11.json",
+      "before": 129,
+      "after": 127
+    },
+    {
+      "path": "overall/nickname/2026-11-13.json",
+      "before": 127,
+      "after": 116
+    },
+    {
+      "path": "overall/nickname/2026-11-14.json",
+      "before": 887,
+      "after": 523
+    },
+    {
+      "path": "overall/nickname/2026-11-12.json",
+      "before": 184,
+      "after": 180
+    },
+    {
+      "path": "overall/nickname/2026-11-09.json",
+      "before": 160,
+      "after": 159
+    },
+    {
+      "path": "power/movement/2026-09-17.json",
+      "before": 65,
+      "after": 64
+    },
+    {
+      "path": "power/movement/2026-09-15.json",
+      "before": 27,
+      "after": 27
+    },
+    {
+      "path": "power/movement/2026-09-18.json",
+      "before": 49,
+      "after": 42
+    },
+    {
+      "path": "power/movement/2026-09-16.json",
+      "before": 53,
+      "after": 53
+    },
+    {
+      "path": "power/movement/2026-09-22.json",
+      "before": 99,
+      "after": 94
+    },
+    {
+      "path": "power/movement/2026-09-21.json",
+      "before": 222,
+      "after": 217
+    },
+    {
+      "path": "power/movement/2026-09-24.json",
+      "before": 88,
+      "after": 80
+    },
+    {
+      "path": "power/movement/2026-09-19.json",
+      "before": 37,
+      "after": 37
+    },
+    {
+      "path": "power/movement/2026-09-23.json",
+      "before": 102,
+      "after": 93
+    },
+    {
+      "path": "power/movement/2026-09-20.json",
+      "before": 101,
+      "after": 95
+    },
+    {
+      "path": "power/movement/2026-09-25.json",
+      "before": 71,
+      "after": 51
+    },
+    {
+      "path": "power/movement/2026-09-29.json",
+      "before": 96,
+      "after": 87
+    },
+    {
+      "path": "power/movement/2026-09-30.json",
+      "before": 71,
+      "after": 61
+    },
+    {
+      "path": "power/movement/2026-09-26.json",
+      "before": 186,
+      "after": 181
+    },
+    {
+      "path": "power/movement/2026-09-27.json",
+      "before": 125,
+      "after": 124
+    },
+    {
+      "path": "power/movement/2026-09-28.json",
+      "before": 347,
+      "after": 284
+    },
+    {
+      "path": "power/movement/2026-10-02.json",
+      "before": 46,
+      "after": 43
+    },
+    {
+      "path": "power/movement/2026-10-04.json",
+      "before": 37,
+      "after": 27
+    },
+    {
+      "path": "power/movement/2026-10-03.json",
+      "before": 72,
+      "after": 71
+    },
+    {
+      "path": "power/movement/2026-10-06.json",
+      "before": 135,
+      "after": 107
+    },
+    {
+      "path": "power/movement/2026-10-01.json",
+      "before": 79,
+      "after": 61
+    },
+    {
+      "path": "power/movement/2026-10-05.json",
+      "before": 421,
+      "after": 420
+    },
+    {
+      "path": "power/movement/2026-10-11.json",
+      "before": 72,
+      "after": 68
+    },
+    {
+      "path": "power/movement/2026-10-08.json",
+      "before": 88,
+      "after": 84
+    },
+    {
+      "path": "power/movement/2026-10-12.json",
+      "before": 742,
+      "after": 728
+    },
+    {
+      "path": "power/movement/2026-10-10.json",
+      "before": 74,
+      "after": 73
+    },
+    {
+      "path": "power/movement/2026-10-07.json",
+      "before": 91,
+      "after": 84
+    },
+    {
+      "path": "power/movement/2026-10-09.json",
+      "before": 55,
+      "after": 47
+    },
+    {
+      "path": "power/movement/2026-10-17.json",
+      "before": 129,
+      "after": 118
+    },
+    {
+      "path": "power/movement/2026-10-16.json",
+      "before": 170,
+      "after": 150
+    },
+    {
+      "path": "power/movement/2026-10-14.json",
+      "before": 463,
+      "after": 398
+    },
+    {
+      "path": "power/movement/2026-10-18.json",
+      "before": 101,
+      "after": 84
+    },
+    {
+      "path": "power/movement/2026-10-15.json",
+      "before": 172,
+      "after": 160
+    },
+    {
+      "path": "power/movement/2026-10-13.json",
+      "before": 3098,
+      "after": 2894
+    },
+    {
+      "path": "power/movement/2026-10-21.json",
+      "before": 179,
+      "after": 135
+    },
+    {
+      "path": "power/movement/2026-10-22.json",
+      "before": 83,
+      "after": 82
+    },
+    {
+      "path": "power/movement/2026-10-23.json",
+      "before": 121,
+      "after": 104
+    },
+    {
+      "path": "power/movement/2026-10-19.json",
+      "before": 220,
+      "after": 216
+    },
+    {
+      "path": "power/movement/2026-10-24.json",
+      "before": 166,
+      "after": 136
+    },
+    {
+      "path": "power/movement/2026-10-20.json",
+      "before": 342,
+      "after": 317
+    },
+    {
+      "path": "power/movement/2026-10-28.json",
+      "before": 71,
+      "after": 66
+    },
+    {
+      "path": "power/movement/2026-10-30.json",
+      "before": 77,
+      "after": 72
+    },
+    {
+      "path": "power/movement/2026-10-26.json",
+      "before": 149,
+      "after": 121
+    },
+    {
+      "path": "power/movement/2026-10-27.json",
+      "before": 73,
+      "after": 69
+    },
+    {
+      "path": "power/movement/2026-10-29.json",
+      "before": 58,
+      "after": 55
+    },
+    {
+      "path": "power/movement/2026-10-25.json",
+      "before": 173,
+      "after": 165
+    },
+    {
+      "path": "power/movement/2026-10-31.json",
+      "before": 185,
+      "after": 176
+    },
+    {
+      "path": "power/movement/2026-11-04.json",
+      "before": 219,
+      "after": 190
+    },
+    {
+      "path": "power/movement/2026-11-01.json",
+      "before": 83,
+      "after": 72
+    },
+    {
+      "path": "power/movement/2026-11-03.json",
+      "before": 87,
+      "after": 76
+    },
+    {
+      "path": "power/movement/2026-11-05.json",
+      "before": 240,
+      "after": 184
+    },
+    {
+      "path": "power/movement/2026-11-02.json",
+      "before": 102,
+      "after": 101
+    },
+    {
+      "path": "power/movement/2026-11-08.json",
+      "before": 70,
+      "after": 60
+    },
+    {
+      "path": "power/movement/2026-11-06.json",
+      "before": 110,
+      "after": 73
+    },
+    {
+      "path": "power/movement/2026-11-09.json",
+      "before": 63,
+      "after": 62
+    },
+    {
+      "path": "power/movement/2026-11-11.json",
+      "before": 150,
+      "after": 147
+    },
+    {
+      "path": "power/movement/2026-11-07.json",
+      "before": 85,
+      "after": 84
+    },
+    {
+      "path": "power/movement/2026-11-10.json",
+      "before": 201,
+      "after": 196
+    },
+    {
+      "path": "power/movement/2026-11-13.json",
+      "before": 39,
+      "after": 37
+    },
+    {
+      "path": "power/movement/2026-11-12.json",
+      "before": 43,
+      "after": 39
+    },
+    {
+      "path": "power/movement/2026-11-14.json",
+      "before": 667,
+      "after": 664
+    },
+    {
+      "path": "power/nickname/2026-09-12.json",
+      "before": 168,
+      "after": 167
+    },
+    {
+      "path": "power/nickname/2026-09-11.json",
+      "before": 493,
+      "after": 492
+    },
+    {
+      "path": "power/nickname/2026-09-16.json",
+      "before": 101,
+      "after": 100
+    },
+    {
+      "path": "power/nickname/2026-09-20.json",
+      "before": 154,
+      "after": 153
+    },
+    {
+      "path": "power/nickname/2026-10-21.json",
+      "before": 164,
+      "after": 163
+    }
+  ]
+}
