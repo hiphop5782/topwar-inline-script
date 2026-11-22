@@ -12547,6 +12547,9 @@ TOPWAR.clearThiefQueue()
 
     findWorldMapObjectStores,
     collectObjectsFromWorldMapCache,
+    // Passive reward tracking can replay the two most recent decoded 901
+    // packets when it is enabled after the current viewport was already loaded.
+    normalizeMapPoint,
 
     players,
     playerValues,
@@ -35054,16 +35057,25 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     if (state.enabled && blocked) { stop("automation-running"); return; }
     // A transient non-WORLD signal must NOT erase rewards captured in WORLD.
     // Render can run every 500ms; when panning or opening UI panels the nav
-    // detector may briefly report UNKNOWN. Keep the already captured batch and
-    // transmit only after the next confirmed WORLD tick (see flush()).
+    // detector may briefly report UNKNOWN. Capture remains WORLD-only, while
+    // an already captured batch can be transmitted from any later screen.
     if (state.enabled && Date.now() - state.lastNavAt > 3000) nav();
-    btn.textContent = state.starting ? "보상추적 준비 중" : `보상추적 ${state.enabled ? "ON" : "OFF"}`;
+    btn.textContent = state.starting
+      ? "보상추적 준비 중"
+      : state.enabled && state.lastError
+        ? "보상추적 오류"
+        : state.enabled && state.pending.size
+          ? `보상추적 ON · 대기 ${state.pending.size}`
+          : state.enabled && state.uploaded
+            ? `보상추적 ON · 전송 ${state.uploaded}`
+            : `보상추적 ${state.enabled ? "ON" : "OFF"}`;
     btn.style.background = state.enabled ? "#277a56" : "#353535";
     btn.style.color = state.enabled ? "#fff" : "#ddd";
     btn.disabled = state.starting || (!state.enabled && blocked);
     btn.style.opacity = btn.disabled ? ".55" : "1";
-    btn.title = blocked ? "자동조사 중에는 활성화할 수 없습니다" :
-      "일반 WORLD에서 5초마다 새 보상 확인 및 업로드 (드래그 중에도 진행)";
+    btn.title = blocked ? "자동조사 중에는 활성화할 수 없습니다" : state.lastError
+      ? `최근 오류: ${state.lastError}`
+      : `5초 주기 · 발견 ${state.captured} · 대기 ${state.pending.size} · 전송 ${state.uploaded}`;
     btn.dataset.tracker = state.enabled ? "on" : "off";
     if (!box) return;
     const viewText = blocked ? "자동조사 진행 중 · 추적 OFF" :
@@ -35215,6 +35227,30 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       state.lastNav = null;
       state.lastNavAt = 0;
       state.nextNonWorldNavAt = 0;
+      // ON 전에 현재 화면의 901이 이미 도착했다면 새 패킷을 기다리지 않고
+      // 메모리에 남아 있는 최근 901을 한 번 재처리한다. 중복은 sent/pending
+      // 키에서 걸러지므로 실제 업로드는 기존과 동일하게 한 번만 수행된다.
+      const replayBefore = state.pending.size;
+      try {
+        const normalize = window.TOPWAR?.normalizeMapPoint;
+        const records = window.TOPWAR?.recentPackets?.() || [];
+        if (typeof normalize === "function" && nav(true) === "WORLD") {
+          for (const record of records) {
+            if (Number(record?.packet?.c) !== 901) continue;
+            const detail = record?.packet?.decoded?.parsedDetail ??
+              record?.packet?.decoded?.detail ?? null;
+            if (!Array.isArray(detail?.pointList)) continue;
+            const fallbackServerId = Number(detail?.k) > 0
+              ? Number(detail.k)
+              : Number(window.TOPWAR?.range?.()?.k);
+            capture(record, detail, fallbackServerId, normalize);
+          }
+        }
+      } catch (error) {
+        console.warn("[TopWar Reward Tracker] recent 901 replay skipped", error);
+      }
+      const replayAdded = Math.max(0, state.pending.size - replayBefore);
+      if (replayAdded > 0) state.lastResult = `최근 화면에서 ${replayAdded}건 발견`;
       // The only tracker-owned periodic timer exists while tracking is ON.
       clearTimer();
       state.timer = setInterval(() => { void flush(); }, CHECK_INTERVAL_MS);
@@ -35325,10 +35361,10 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     // One periodic 5s tick performs at most one request. Never block on drag
     // or postpone uploads just because 901 packets keep arriving.
     if (now < state.retryAfter) return;
-    if (document.visibilityState === "hidden" || nav(true) !== "WORLD") {
-      render();
-      return;
-    }
+    // Capture is already restricted to a confirmed WORLD 901. Once a row is in
+    // pending, changing screen or hiding the tab must not block its upload.
+    // Background browsers may throttle timers, but the next 5s tick that runs
+    // is allowed to send the already validated batch.
     const settings = window.TOPWAR_DATAHUB?.readSettings?.() || {};
     if (!settings.baseUrl || !settings.scannerId || !settings.key) {
       state.lastError = "DataHub 인증 설정이 없습니다";

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar Cross PVP TOP100 Standalone UI
 // @namespace    topwar-cross100-standalone
-// @version      1.3.2
+// @version      1.3.3
 // @description  접이식 미니 UI + 종료 시 로컬 조사 결과 메모리 정리
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -95,15 +95,21 @@
         // 조사 중 종료했다면 runCross100()의 finally에서 다시 정리한다.
     }
 
-    function requireDataHubSettings() {
+    function requireDataHubSettings(forceEdit = false) {
         let saved = {};
         try {
             saved = JSON.parse(localStorage.getItem(DATAHUB_SETTINGS_KEY) || "{}");
         } catch {}
 
+        const savedScannerId = typeof saved?.scannerId === "string" ? saved.scannerId.trim() : "";
+        const savedKey = typeof saved?.key === "string" ? saved.key.trim() : "";
+        if (!forceEdit && savedScannerId && savedKey) {
+            return { scannerId: savedScannerId, key: savedKey };
+        }
+
         const scannerId = prompt(
             "Cross TOP100 조사기 ID",
-            String(saved.scannerId || "cross-pvp-01")
+            savedScannerId || "cross-pvp-01"
         );
         if (scannerId == null || !scannerId.trim()) {
             throw new Error("GitHub 업로드용 조사기 ID가 필요합니다.");
@@ -111,7 +117,7 @@
 
         const key = prompt(
             "DataHub API 키",
-            String(saved.key || "")
+            savedKey
         );
         if (key == null || !key.trim()) {
             throw new Error("GitHub 업로드용 DataHub API 키가 필요합니다.");
@@ -196,6 +202,7 @@
                 </div>
                 <div class="c100-error"></div>
                 <div class="c100-actions"><button type="button" class="c100-start">조사 시작</button><button type="button" class="c100-stop" disabled>중지</button></div>
+                <button type="button" class="c100-settings">접속 설정 변경</button>
                 <div class="c100-done-actions">
                     <button type="button" class="c100-sheet">CSV 저장</button>
                     <button type="button" class="c100-json">JSON 저장</button>
@@ -209,6 +216,11 @@
             renderPanel();
         });
         panel.querySelector(".c100-close").addEventListener("click", destroyApp);
+        panel.querySelector(".c100-settings").addEventListener("click", () => {
+            if (runPromise || window.__CROSS100_RUNNING) return;
+            try { requireDataHubSettings(true); }
+            catch (error) { alert(error.message); }
+        });
         panel.querySelector(".c100-start").addEventListener("click", () => {
             if (exitRequested || runPromise || window.__CROSS100_RUNNING) return;
             runPromise = runCross100()
@@ -242,6 +254,7 @@
 
         const state = window.CROSS100_STATE || {};
         const running = window.__CROSS100_RUNNING === true;
+        panel.querySelector(".c100-settings").disabled = running || !!runPromise;
         const completed = Number(state.completed || 0);
         const total = 100;
         const percent = Math.min(100, Math.max(0, completed / total * 100));

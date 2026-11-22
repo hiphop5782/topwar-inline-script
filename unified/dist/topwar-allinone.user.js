@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.2
+// @version      0.3.1
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -12549,6 +12549,9 @@ TOPWAR.clearThiefQueue()
 
     findWorldMapObjectStores,
     collectObjectsFromWorldMapCache,
+    // Passive reward tracking can replay the two most recent decoded 901
+    // packets when it is enabled after the current viewport was already loaded.
+    normalizeMapPoint,
 
     players,
     playerValues,
@@ -12859,7 +12862,7 @@ TOPWAR.clearThiefQueue()
   // 일반 자동화(보상조회/지도조사/지도+보상)의 최초 서버 목록은 아래 GitHub JSON만 사용합니다.
   // 게임 내 TransferServerListPanelNew 시즌 조사는 Top100 시작 경로에서만 호출합니다.
   // 중요: @grant none을 유지해야 TopWar 페이지 컨텍스트의 window.NWorldController/WebSocket을 정상적으로 볼 수 있습니다.
-  const REMOTE_SERVER_LIST_DEFAULT_URL = "https://api.github.com/repos/hiphop5782/topwar-json/contents/servers/servers-object-compact.json?ref=main";
+  const REMOTE_SERVER_LIST_DEFAULT_URL = "https://raw.githubusercontent.com/hiphop5782/topwar-json/main/servers/servers-object-compact.json";
   const REMOTE_SERVER_FILES = Object.freeze({
     normal: "servers-object.json",
     popular: "servers-object-popular.json",
@@ -13908,25 +13911,24 @@ TOPWAR.clearThiefQueue()
     throw new Error(errors.join(" / ") || "remote request failed");
   }
 
-  // Private 저장소에서는 공개 Raw / jsDelivr 주소를 사용하지 않는다.
-  // 기존 TOPWAR_GITHUB_TOKEN을 GitHub Contents API 요청에 적용한다.
   function githubServerFileUrls(fileName) {
     return [
-      `https://api.github.com/repos/hiphop5782/topwar-json/contents/servers/${encodeURIComponent(fileName)}?ref=main`
+      `https://raw.githubusercontent.com/hiphop5782/topwar-json/main/servers/${fileName}`,
+      `https://cdn.jsdelivr.net/gh/hiphop5782/topwar-json@main/servers/${fileName}`,
+      `https://api.github.com/repos/hiphop5782/topwar-json/contents/servers/${fileName}?ref=main`
     ];
   }
 
   async function fetchGithubServerFile(fileName, options = {}) {
-    if (!getGithubToken()) {
-      throw new Error("Private GitHub 저장소 조회에는 GitHub PAT가 필요합니다. 조사기 GitHub 토큰을 등록하세요.");
+    const errors = [];
+    for (const url of githubServerFileUrls(fileName)) {
+      try {
+        return { data: await fetchRemoteServerJson(url, options), url };
+      } catch (error) {
+        errors.push(`${url}: ${error?.message || String(error)}`);
+      }
     }
-    const url = githubServerFileUrls(fileName)[0];
-    try {
-      // @grant none: 페이지 fetch를 통해 Authorization Bearer 헤더를 전송한다.
-      return { data: await fetchRemoteServerJson(url, { ...options, useGm: false }), url };
-    } catch (error) {
-      throw new Error(`${fileName}: GitHub Contents API 조회 실패 (${error?.message || String(error)}). PAT의 저장소 접근 및 Contents: Read 권한을 확인하세요.`);
-    }
+    throw new Error(errors.join(" / ") || `${fileName} 로드 실패`);
   }
 
   async function loadRemoteServerList(options = {}) {
@@ -35057,16 +35059,25 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     if (state.enabled && blocked) { stop("automation-running"); return; }
     // A transient non-WORLD signal must NOT erase rewards captured in WORLD.
     // Render can run every 500ms; when panning or opening UI panels the nav
-    // detector may briefly report UNKNOWN. Keep the already captured batch and
-    // transmit only after the next confirmed WORLD tick (see flush()).
+    // detector may briefly report UNKNOWN. Capture remains WORLD-only, while
+    // an already captured batch can be transmitted from any later screen.
     if (state.enabled && Date.now() - state.lastNavAt > 3000) nav();
-    btn.textContent = state.starting ? "보상추적 준비 중" : `보상추적 ${state.enabled ? "ON" : "OFF"}`;
+    btn.textContent = state.starting
+      ? "보상추적 준비 중"
+      : state.enabled && state.lastError
+        ? "보상추적 오류"
+        : state.enabled && state.pending.size
+          ? `보상추적 ON · 대기 ${state.pending.size}`
+          : state.enabled && state.uploaded
+            ? `보상추적 ON · 전송 ${state.uploaded}`
+            : `보상추적 ${state.enabled ? "ON" : "OFF"}`;
     btn.style.background = state.enabled ? "#277a56" : "#353535";
     btn.style.color = state.enabled ? "#fff" : "#ddd";
     btn.disabled = state.starting || (!state.enabled && blocked);
     btn.style.opacity = btn.disabled ? ".55" : "1";
-    btn.title = blocked ? "자동조사 중에는 활성화할 수 없습니다" :
-      "일반 WORLD에서 5초마다 새 보상 확인 및 업로드 (드래그 중에도 진행)";
+    btn.title = blocked ? "자동조사 중에는 활성화할 수 없습니다" : state.lastError
+      ? `최근 오류: ${state.lastError}`
+      : `5초 주기 · 발견 ${state.captured} · 대기 ${state.pending.size} · 전송 ${state.uploaded}`;
     btn.dataset.tracker = state.enabled ? "on" : "off";
     if (!box) return;
     const viewText = blocked ? "자동조사 진행 중 · 추적 OFF" :
@@ -35218,6 +35229,30 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       state.lastNav = null;
       state.lastNavAt = 0;
       state.nextNonWorldNavAt = 0;
+      // ON 전에 현재 화면의 901이 이미 도착했다면 새 패킷을 기다리지 않고
+      // 메모리에 남아 있는 최근 901을 한 번 재처리한다. 중복은 sent/pending
+      // 키에서 걸러지므로 실제 업로드는 기존과 동일하게 한 번만 수행된다.
+      const replayBefore = state.pending.size;
+      try {
+        const normalize = window.TOPWAR?.normalizeMapPoint;
+        const records = window.TOPWAR?.recentPackets?.() || [];
+        if (typeof normalize === "function" && nav(true) === "WORLD") {
+          for (const record of records) {
+            if (Number(record?.packet?.c) !== 901) continue;
+            const detail = record?.packet?.decoded?.parsedDetail ??
+              record?.packet?.decoded?.detail ?? null;
+            if (!Array.isArray(detail?.pointList)) continue;
+            const fallbackServerId = Number(detail?.k) > 0
+              ? Number(detail.k)
+              : Number(window.TOPWAR?.range?.()?.k);
+            capture(record, detail, fallbackServerId, normalize);
+          }
+        }
+      } catch (error) {
+        console.warn("[TopWar Reward Tracker] recent 901 replay skipped", error);
+      }
+      const replayAdded = Math.max(0, state.pending.size - replayBefore);
+      if (replayAdded > 0) state.lastResult = `최근 화면에서 ${replayAdded}건 발견`;
       // The only tracker-owned periodic timer exists while tracking is ON.
       clearTimer();
       state.timer = setInterval(() => { void flush(); }, CHECK_INTERVAL_MS);
@@ -35328,10 +35363,10 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     // One periodic 5s tick performs at most one request. Never block on drag
     // or postpone uploads just because 901 packets keep arriving.
     if (now < state.retryAfter) return;
-    if (document.visibilityState === "hidden" || nav(true) !== "WORLD") {
-      render();
-      return;
-    }
+    // Capture is already restricted to a confirmed WORLD 901. Once a row is in
+    // pending, changing screen or hiding the tab must not block its upload.
+    // Background browsers may throttle timers, but the next 5s tick that runs
+    // is allowed to send the already validated batch.
     const settings = window.TOPWAR_DATAHUB?.readSettings?.() || {};
     if (!settings.baseUrl || !settings.scannerId || !settings.key) {
       state.lastError = "DataHub 인증 설정이 없습니다";
@@ -40613,7 +40648,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
      * ============================================================ */
 
 
-
+    
 
 
     /* ============================================================
@@ -59657,15 +59692,21 @@ function inspectCurrentProfileItems() {
         // 조사 중 종료했다면 runCross100()의 finally에서 다시 정리한다.
     }
 
-    function requireDataHubSettings() {
+    function requireDataHubSettings(forceEdit = false) {
         let saved = {};
         try {
             saved = JSON.parse(localStorage.getItem(DATAHUB_SETTINGS_KEY) || "{}");
         } catch {}
 
+        const savedScannerId = typeof saved?.scannerId === "string" ? saved.scannerId.trim() : "";
+        const savedKey = typeof saved?.key === "string" ? saved.key.trim() : "";
+        if (!forceEdit && savedScannerId && savedKey) {
+            return { scannerId: savedScannerId, key: savedKey };
+        }
+
         const scannerId = prompt(
             "Cross TOP100 조사기 ID",
-            String(saved.scannerId || "cross-pvp-01")
+            savedScannerId || "cross-pvp-01"
         );
         if (scannerId == null || !scannerId.trim()) {
             throw new Error("GitHub 업로드용 조사기 ID가 필요합니다.");
@@ -59673,7 +59714,7 @@ function inspectCurrentProfileItems() {
 
         const key = prompt(
             "DataHub API 키",
-            String(saved.key || "")
+            savedKey
         );
         if (key == null || !key.trim()) {
             throw new Error("GitHub 업로드용 DataHub API 키가 필요합니다.");
@@ -59758,6 +59799,7 @@ function inspectCurrentProfileItems() {
                 </div>
                 <div class="c100-error"></div>
                 <div class="c100-actions"><button type="button" class="c100-start">조사 시작</button><button type="button" class="c100-stop" disabled>중지</button></div>
+                <button type="button" class="c100-settings">접속 설정 변경</button>
                 <div class="c100-done-actions">
                     <button type="button" class="c100-sheet">CSV 저장</button>
                     <button type="button" class="c100-json">JSON 저장</button>
@@ -59771,6 +59813,11 @@ function inspectCurrentProfileItems() {
             renderPanel();
         });
         panel.querySelector(".c100-close").addEventListener("click", destroyApp);
+        panel.querySelector(".c100-settings").addEventListener("click", () => {
+            if (runPromise || window.__CROSS100_RUNNING) return;
+            try { requireDataHubSettings(true); }
+            catch (error) { alert(error.message); }
+        });
         panel.querySelector(".c100-start").addEventListener("click", () => {
             if (exitRequested || runPromise || window.__CROSS100_RUNNING) return;
             runPromise = runCross100()
@@ -59804,6 +59851,7 @@ function inspectCurrentProfileItems() {
 
         const state = window.CROSS100_STATE || {};
         const running = window.__CROSS100_RUNNING === true;
+        panel.querySelector(".c100-settings").disabled = running || !!runPromise;
         const completed = Number(state.completed || 0);
         const total = 100;
         const percent = Math.min(100, Math.max(0, completed / total * 100));
@@ -59966,6 +60014,31 @@ function inspectCurrentProfileItems() {
         return HERO_BRANCH[Number(value)] || null;
     }
 
+    function branchFromArmyId(value) {
+        const id = Number(value);
+        if (!Number.isFinite(id)) return null;
+
+        // 알려진 일반 병력·오딘·메카 병력은 표시명으로 가장 정확하게 판정한다.
+        const name = ARMY[id] || "";
+        if (name.includes("육군")) return "army";
+        if (name.includes("해군")) return "navy";
+        if (name.includes("공군")) return "air";
+
+        // 일반 병력 ID는 1xx/2xx/3xx 계열이 각각 육/해/공군이다.
+        const standardPrefix = Math.trunc(id / 10000);
+        if (standardPrefix === 1) return "army";
+        if (standardPrefix === 2) return "navy";
+        if (standardPrefix === 3) return "air";
+
+        // 오딘 병력은 901~906 계열이 두 종류씩 같은 병종이다.
+        const odinPrefix = Math.trunc(id / 1000);
+        if (odinPrefix === 901 || odinPrefix === 902) return "army";
+        if (odinPrefix === 903 || odinPrefix === 904) return "navy";
+        if (odinPrefix === 905 || odinPrefix === 906) return "air";
+
+        return null;
+    }
+
     function detectTroopBranch(player) {
         if (TROOP_BRANCHES.includes(player?.troopBranch)) {
             return player.troopBranch;
@@ -59982,8 +60055,29 @@ function inspectCurrentProfileItems() {
         for (const formation of player?.formations || []) {
             for (const hero of formation?.heroes || formation?.heroList || []) {
                 const branch = branchFromHeroId(
-                    hero?.id ?? hero?.heroId
+                    hero?.id ??
+                    hero?.heroId ??
+                    hero?.heroCfgId ??
+                    hero?.cfgId
                 );
+                if (branch) candidates.add(branch);
+            }
+
+            const armyIds = [
+                ...Object.keys(formation?.armyById || {}),
+                ...(formation?.armyList || []).map(army =>
+                    army?.armyId ?? army?.id
+                ),
+                ...(formation?.army || []).map(army =>
+                    army?.armyId ?? army?.id
+                ),
+                ...(formation?.slots || []).map(army =>
+                    army?.armyId ?? army?.id
+                )
+            ];
+
+            for (const armyId of armyIds) {
+                const branch = branchFromArmyId(armyId);
                 if (branch) candidates.add(branch);
             }
         }
@@ -60775,7 +60869,17 @@ function inspectCurrentProfileItems() {
                     return null;
                 }
 
-                return { formations };
+                return {
+                    formations,
+                    armyType:
+                        raw.armyType ??
+                        detailInfo.armyType ??
+                        null,
+                    firstHeroId:
+                        raw.firstHeroId ??
+                        detailInfo.firstHeroId ??
+                        null
+                };
 
             }, CFG.DETAIL_TIMEOUT, CFG.POLL_DELAY);
 
@@ -60796,9 +60900,13 @@ function inspectCurrentProfileItems() {
                 level:
                     data.lv ?? null,
                 armyType:
-                    data.armyType ?? null,
+                    data.armyType ??
+                    response.armyType ??
+                    null,
                 firstHeroId:
-                    data.firstHeroId ?? null,
+                    data.firstHeroId ??
+                    response.firstHeroId ??
+                    null,
 
                 // 랭킹 화면에 표시되는 부대전투력(TP)
                 rankingPower:
@@ -61262,10 +61370,10 @@ function inspectCurrentProfileItems() {
     } = {}) {
         // 기존 모달이 있다면 제거
         document.getElementById("cross100-modal-overlay")?.remove();
-
+    
         const overlay = document.createElement("div");
         overlay.id = "cross100-modal-overlay";
-
+    
         overlay.style.cssText = `
             position: fixed;
             inset: 0;
@@ -61277,7 +61385,7 @@ function inspectCurrentProfileItems() {
             align-items: center;
             font-family: Arial, sans-serif;
         `;
-
+    
         const modal = document.createElement("div");
         modal.style.cssText = `
             width: min(420px, calc(100vw - 32px));
@@ -61290,7 +61398,7 @@ function inspectCurrentProfileItems() {
             box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
             text-align: center;
         `;
-
+    
         const icon = document.createElement("div");
         icon.textContent = success ? "✓" : "!";
         icon.style.cssText = `
@@ -61305,7 +61413,7 @@ function inspectCurrentProfileItems() {
             font-size: 32px;
             font-weight: bold;
         `;
-
+    
         const heading = document.createElement("h2");
         heading.textContent = title ||
             (success ? "TOP100 조사 완료" : "TOP100 조사 중단");
@@ -61314,7 +61422,7 @@ function inspectCurrentProfileItems() {
             font-size: 22px;
             font-weight: 700;
         `;
-
+    
         const description = document.createElement("p");
         description.textContent = message ||
             (success
@@ -61328,7 +61436,7 @@ function inspectCurrentProfileItems() {
             white-space: pre-wrap;
             overflow-wrap: anywhere;
         `;
-
+    
         const progressLabel = document.createElement("div");
         progressLabel.style.cssText = `
             display: flex;
@@ -61337,15 +61445,15 @@ function inspectCurrentProfileItems() {
             font-size: 13px;
             color: #cbd5e1;
         `;
-
+    
         const labelText = document.createElement("span");
         labelText.textContent = "조사 완료";
-
+    
         const countText = document.createElement("span");
         countText.textContent = `${completed} / ${total}`;
-
+    
         progressLabel.append(labelText, countText);
-
+    
         const progressTrack = document.createElement("div");
         progressTrack.style.cssText = `
             height: 9px;
@@ -61354,21 +61462,21 @@ function inspectCurrentProfileItems() {
             overflow: hidden;
             margin-bottom: 24px;
         `;
-
+    
         const progressFill = document.createElement("div");
         const percent = total > 0
             ? Math.min(100, Math.max(0, completed / total * 100))
             : 0;
-
+    
         progressFill.style.cssText = `
             width: ${percent}%;
             height: 100%;
             background: ${success ? "#34d399" : "#f59e0b"};
             border-radius: 999px;
         `;
-
+    
         progressTrack.appendChild(progressFill);
-
+    
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = "확인";
@@ -61383,19 +61491,19 @@ function inspectCurrentProfileItems() {
             font-weight: bold;
             cursor: pointer;
         `;
-
+    
         function close() {
             document.removeEventListener("keydown", onKeyDown);
             overlay.remove();
         }
-
+    
         function onKeyDown(event) {
             if (event.key === "Escape") close();
         }
-
+    
         button.addEventListener("click", close);
         document.addEventListener("keydown", onKeyDown);
-
+    
         modal.append(
             icon,
             heading,
@@ -61404,50 +61512,50 @@ function inspectCurrentProfileItems() {
             progressTrack,
             button
         );
-
+    
         overlay.appendChild(modal);
         document.body.appendChild(overlay);
-
+    
         button.focus();
     }
 
     async function closeDaily() {
         const daily = getDaily();
-
+    
         // 이미 닫혀 있으면 정상 처리
         if (!daily) return true;
-
+    
         // 일일임무 팝업 찾기
         let popup = ancestor(
             daily.content,
             "openBuildingViewPrefab"
         );
-
+    
         if (!popup) {
             console.warn("[CROSS100] 일일임무 팝업 없음");
             return false;
         }
-
+    
         // PopLayer 직전까지 탐색 범위 확장
         let root = popup;
-
+    
         while (
             root.parent &&
             root.parent.name !== "PopLayer"
         ) {
             root = root.parent;
         }
-
+    
         const candidates = [];
         const stack = [root];
-
+    
         while (stack.length) {
             const node = stack.pop();
-
+    
             if (!node || !cc.isValid(node)) continue;
-
+    
             const button = node.getComponent(cc.Button);
-
+    
             if (button && node.activeInHierarchy) {
                 for (const event of button.clickEvents || []) {
                     if (
@@ -61463,35 +61571,35 @@ function inspectCurrentProfileItems() {
                     }
                 }
             }
-
+    
             stack.push(...(node.children || []));
         }
-
+    
         // 엉뚱한 버튼을 누르지 않도록 확인
         if (candidates.length !== 1) {
             console.warn(
                 "[CROSS100] 일일임무 닫기 버튼 식별 실패:",
                 candidates.length
             );
-
+    
             return false;
         }
-
+    
         // 실제 게임 닫기 이벤트 실행
         const target = candidates[0];
-
+    
         target.event.emit([target.button]);
-
+    
         // 팝업이 실제로 닫혔는지 확인
         const closed = await waitFor(
             () => !getDaily(),
             5000
         );
-
+    
         if (closed) {
             console.log("[CROSS100] 일일임무 창 닫기 완료");
         }
-
+    
         return !!closed;
     }
 
@@ -62725,7 +62833,7 @@ function inspectCurrentProfileItems() {
       token
     );
 
-
+    
 const detailBtn = await waitButton(
   () => {
     const popup = find(N.DEFENSE);
@@ -68337,6 +68445,114 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 /* Unified UI integration layer */
 
 (() => {
+  // src/features/trucks/hero-filter.js
+  var normalizeName = (value) => String(value || "").normalize("NFKC").replace(/[\s·ㆍ._-]/g, "").toLowerCase();
+  var EXCLUDED_HERO_NAMES = Object.freeze([
+    "겐조",
+    "타이윈",
+    "샘",
+    "에드워드",
+    "헤도",
+    "소바쥬",
+    "츠루",
+    "아마키",
+    "이예원",
+    "길라",
+    "랭커스터",
+    "이홍옥",
+    "고스트",
+    "아말리아",
+    "다이애나",
+    "델흐야르",
+    "이시타로",
+    "케이트 커리",
+    "바이올렛",
+    "클로이",
+    "지잭 부인",
+    "록 필드",
+    "하르트만",
+    "벨뷰",
+    "크루조",
+    "팝",
+    "코요테 탱고",
+    "914",
+    "프레이시스",
+    "체르노 알파",
+    "빌리어스",
+    "해리스",
+    "나디아",
+    "베셀",
+    "테레사",
+    "메리다",
+    "머큐리",
+    "스프링필드",
+    "메이",
+    "프리드먼 헤르츠",
+    "브래들리",
+    "카츄사",
+    "알렉스",
+    "니미츠",
+    "세이커",
+    "단테",
+    "네레이드",
+    "몽키",
+    "스칼렛",
+    "스카라망가",
+    "막시모",
+    "셀리나",
+    "코티야",
+    "시푸",
+    "로드블록",
+    "나기사 카오루",
+    "파하드",
+    "벨",
+    "아야나미 레이",
+    "아야",
+    "벤",
+    "유우",
+    "사일런스",
+    "바비",
+    "아카토라",
+    "베일로스",
+    "니모",
+    "카타리나",
+    "크롬웰",
+    "게로 박사",
+    "히카르도",
+    "사이먼",
+    "해머",
+    "웨이드",
+    "람보",
+    "라이히슈타인",
+    "오닐",
+    "밥",
+    "블랙 위도우",
+    "반니 앤드 헤이즐",
+    "세브란",
+    "스타스크림",
+    "에리니에스",
+    "씨스프레이",
+    "샤킬 오닐",
+    "개그맨 3인조",
+    "알시",
+    "메가트론",
+    "옵티머스 프라임",
+    "범블비"
+  ]);
+  var excluded = new Set(EXCLUDED_HERO_NAMES.map(normalizeName));
+  var knownNames = { 169: "세라", 170: "로어", 174: "엘라", 228: "듀크", 234: "심소영", 240: "시노페", 241: "마가레타", 239: "로피", 232: "릴리아", 237: "알비다", 224: "라일라", 338: "프란체스카", 334: "제트", 332: "비비안", 333: "가누스", 337: "하이드", 336: "조앤 매튜어" };
+  function checkTruckHeroes(heroes) {
+    const names = (heroes || []).map((hero) => {
+      const id = hero.id ?? hero.heroId;
+      const supplied = String(hero.name ?? hero.heroName ?? "").trim();
+      return supplied && !/^\d+$/.test(supplied) && !/미확인|unknown/i.test(supplied) ? supplied : knownNames[id] || null;
+    });
+    const blocked = names.find((name) => name && excluded.has(normalizeName(name)));
+    if (blocked) return { allowed: false, reason: "excluded", hero: blocked };
+    if (!names.length || names.some((name) => !name)) return { allowed: false, reason: "unidentified" };
+    return { allowed: true };
+  }
+
   // src/features/trucks/scanner.js
   var API_NAME = "TOPWAR_TRUCK_SCANNER";
   var SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
@@ -68365,6 +68581,25 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]);
     }
     return rows;
+  }
+  function truckUiRoots(scene) {
+    if (!scene) return [];
+    const canvas = scene.name === "UICanvas" ? scene : (scene.children || []).find((node) => node.name === "UICanvas");
+    const popLayer = canvas && (canvas.children || []).find((node) => node.name === "PopLayer");
+    return popLayer ? (popLayer.children || []).filter(active).slice().reverse() : [scene];
+  }
+  function walkVisible(root, limit = 3e4) {
+    const nodes = [];
+    const stack = root ? [root] : [];
+    const visited = /* @__PURE__ */ new Set();
+    while (stack.length && nodes.length < limit) {
+      const node = stack.pop();
+      if (!node || visited.has(node) || !active(node)) continue;
+      visited.add(node);
+      nodes.push(node);
+      for (const child of node.children || []) stack.push(child);
+    }
+    return nodes;
   }
   function nodePath(node, stop = null) {
     const parts = [];
@@ -68425,17 +68660,18 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     return rows.sort((a, b) => b.score - a.score)[0]?.component || null;
   }
-  function findPanel(wantedName) {
-    const scene = globalThis.cc?.director?.getScene?.();
+  function findTruckPanel(scene, wantedName) {
     if (!scene) return null;
     const wanted = wantedName.toLowerCase();
-    for (const node of walk(scene)) {
-      if (!active(node)) continue;
+    const nodes = truckUiRoots(scene).flatMap((root) => walkVisible(root));
+    for (const node of nodes) {
       const component = components(node).find((item) => {
         const name = componentName(item).toLowerCase();
         return name === wanted || name.endsWith(wanted);
       });
       if (component) return { node, component, matchedBy: "component" };
+    }
+    for (const node of nodes) {
       if (String(node.name || "").toLowerCase().includes(wanted)) {
         return {
           node,
@@ -68444,7 +68680,43 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         };
       }
     }
+    if (wantedName === DETAIL_PANEL) {
+      for (const report of nodes.filter((node) => node.name === "simpleReportNode")) {
+        const names = new Set(walk(report, 1200).filter(active).map((node) => node.name));
+        if (!names.has("heroParent") || !names.has("armyParent")) continue;
+        let current = report.parent;
+        let fallback = null;
+        for (let depth = 0; current && depth < 10; depth++, current = current.parent) {
+          if (String(current.name || "").includes(MAIN_PANEL) || components(current).some((c) => componentName(c).endsWith(MAIN_PANEL))) break;
+          if (/^trucknode$/i.test(String(current.name || ""))) fallback = current;
+          if (/truck.*(?:panel|popup|detail)/i.test(String(current.name || ""))) {
+            return { node: current, component: bestDataComponent(current, "truck"), matchedBy: "report-structure" };
+          }
+          if (/^UIFrame|^PopLayer$/i.test(String(current.name || ""))) break;
+        }
+        if (fallback) return { node: fallback, component: bestDataComponent(fallback, "truck"), matchedBy: "report-structure" };
+      }
+    }
     return null;
+  }
+  function findPanel(wantedName) {
+    return findTruckPanel(globalThis.cc?.director?.getScene?.(), wantedName);
+  }
+  function truckDetailScope(detailNode) {
+    let scope = detailNode;
+    for (let depth = 0; scope?.parent && depth < 12; depth++) {
+      const parent = scope.parent;
+      if (/^(?:Home|UICanvas|PopLayer)$/i.test(String(parent.name || ""))) break;
+      if (walk(parent, 2500).some((node) => node !== detailNode && (String(node.name || "") === MAIN_PANEL || components(node).some((c) => componentName(c).endsWith(MAIN_PANEL))))) break;
+      scope = parent;
+      if (/^UIFrame/i.test(String(scope.name || ""))) break;
+    }
+    return scope;
+  }
+  function isTruckDismissButton(nodeName, handlers) {
+    const hint = `${nodeName} ${handlers}`;
+    if (/refresh|intercept|rob|attack|battle|report|reward|detail/i.test(hint)) return false;
+    return /(?:^|[_/\s])(?:btn)?(?:close|back|return|exit)(?:btn|button)?(?:$|[_/\s])|on(?:click)?(?:close|back|return|exit)|(?:close|back|return|exit)Click/i.test(hint);
   }
   function parsePower(value) {
     if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -68516,11 +68788,142 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const text = String(value).trim();
     return text && text !== "0" ? text : null;
   }
+  function extractTruckIdentity(raw) {
+    const object = (value2) => {
+      if (typeof value2 === "string") {
+        try {
+          return JSON.parse(value2);
+        } catch {
+          return null;
+        }
+      }
+      return value2 && typeof value2 === "object" ? value2 : null;
+    };
+    const data = object(raw);
+    const player = object(data?.playerInfo) || object(data?.ownerInfo);
+    const value = player?.uid ?? player?.playerUid ?? data?.ownerUid ?? data?.ownerId ?? data?.playerUid ?? data?.uid;
+    if (typeof value === "number" && !Number.isSafeInteger(value)) return null;
+    const uid = normalizeId(value);
+    return /^[1-9]\d*$/.test(uid || "") ? uid : null;
+  }
+  function truckBranch(record) {
+    const candidates = /* @__PURE__ */ new Set();
+    const heroGroups = {
+      army: [151, 153, 165, 169, 170, 172, 173, 174, 228],
+      navy: [224, 232, 234, 237, 238, 239, 240, 241],
+      air: [332, 333, 334, 335, 336, 337, 338]
+    };
+    for (const hero of record.heroes || []) {
+      for (const [branch, ids] of Object.entries(heroGroups)) {
+        if (ids.includes(Number(hero.id ?? hero.heroId))) candidates.add(branch);
+      }
+    }
+    for (const troop of record.troops || []) {
+      const id = Number(troop.armyId);
+      const standard = Math.trunc(id / 1e4);
+      const odin = Math.trunc(id / 1e3);
+      const branch = { 1: "army", 2: "navy", 3: "air" }[standard] || { 901: "army", 902: "army", 903: "navy", 904: "navy", 905: "air", 906: "air" }[odin];
+      if (branch) candidates.add(branch);
+    }
+    return candidates.size === 1 ? [...candidates][0] : null;
+  }
+  function buildTruckUploadPayload(records) {
+    const players = /* @__PURE__ */ new Map();
+    let skipped = 0;
+    for (const record of records) {
+      const uid = extractTruckIdentity({ ownerUid: record.ownerId });
+      const branch = truckBranch(record);
+      const time = Date.parse(record.observedAt);
+      if (!checkTruckHeroes(record.heroes).allowed || record.multipleFormations || !uid || !branch || !Number.isSafeInteger(record.power) || record.power <= 0 || !Number.isFinite(time) || !record.heroes?.length || !record.troops?.length || record.troops.some((t) => !normalizeId(t.armyId) || !Number.isSafeInteger(t.count) || t.count <= 0)) {
+        skipped++;
+        continue;
+      }
+      const armyById = {};
+      const armyList = record.troops.map((t) => {
+        armyById[t.armyId] = (armyById[t.armyId] || 0) + t.count;
+        return { pos: t.slot, armyId: Number(t.armyId), armyNum: t.count, hp: t.hp ?? null };
+      });
+      const totalArmy = armyList.reduce((sum, a) => sum + a.armyNum, 0);
+      const formations = [{
+        formationId: record.formationId ?? null,
+        mechaId: record.mechaId ?? null,
+        heroes: record.heroes.map((h) => ({ ...h, id: h.id ?? h.heroId })),
+        armyById,
+        armyList,
+        totalArmy
+      }];
+      const player = players.get(uid) || { uid, branches: { army: null, navy: null, air: null } };
+      if (!player.branches[branch] || record.power > player.branches[branch].power || record.power === player.branches[branch].power && time >= Date.parse(player.branches[branch].collectedAt)) {
+        player.branches[branch] = { formations, totalArmy, power: record.power, collectedAt: record.observedAt, source: "truck", powerSource: record.powerSource || "truck-detail" };
+      }
+      if (!player.collectedAt || time >= Date.parse(player.collectedAt)) {
+        player.collectedAt = record.observedAt;
+        if (record.nickname) player.username = record.nickname;
+        if (Number(record.ownerServerId) > 0) player.serverId = Number(record.ownerServerId);
+      }
+      players.set(uid, player);
+    }
+    return { payload: { version: 1, source: "truck-scanner", collectedAt: (/* @__PURE__ */ new Date()).toISOString(), results: [...players.values()] }, skipped };
+  }
+  function truckUploadSettings() {
+    const storageKey = "CROSS100_DATAHUB_SETTINGS_V1";
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    } catch {
+    }
+    const scannerId = String(saved?.scannerId || "").trim() || prompt("조사기 ID", "cross-pvp-01")?.trim();
+    const key = String(saved?.key || "").trim() || prompt("DataHub API 키", "")?.trim();
+    if (!scannerId || !key) throw new Error("업로드용 조사기 ID와 API 키가 필요합니다.");
+    const settings = { scannerId, key };
+    localStorage.setItem(storageKey, JSON.stringify(settings));
+    return settings;
+  }
+  function createTruckUploadQueue(send) {
+    const pending = /* @__PURE__ */ new Map();
+    const best = /* @__PURE__ */ new Map();
+    let flushing = false;
+    return {
+      size: () => pending.size,
+      reset() {
+        if (flushing) throw new Error("업로드 중에는 초기화할 수 없습니다.");
+        pending.clear();
+        best.clear();
+      },
+      add(record) {
+        const player = buildTruckUploadPayload([record]).payload.results[0];
+        if (!player) return false;
+        const branch = Object.keys(player.branches).find((key2) => player.branches[key2]);
+        const key = `${player.uid}:${branch}`;
+        const previous = best.get(key);
+        if (previous && previous.power >= record.power) return false;
+        best.set(key, { power: record.power });
+        const existing = pending.get(player.uid);
+        if (existing) player.branches = { ...existing.branches, [branch]: player.branches[branch] };
+        pending.set(player.uid, player);
+        return true;
+      },
+      async flush(force = false) {
+        if (flushing) throw new Error("이미 업로드 중입니다.");
+        flushing = true;
+        try {
+          while (pending.size >= 10 || force && pending.size) {
+            const entries = [...pending.entries()].slice(0, 10);
+            const payload = { version: 1, source: "truck-scanner", collectedAt: (/* @__PURE__ */ new Date()).toISOString(), results: entries.map(([, player]) => player) };
+            await send(payload);
+            for (const [uid, player] of entries) if (pending.get(uid) === player) pending.delete(uid);
+          }
+        } finally {
+          flushing = false;
+        }
+      }
+    };
+  }
   function buildTruckKey(truck) {
     const truckId = normalizeId(truck?.truckId);
     const ownerId = normalizeId(truck?.ownerId);
     if (truckId) return `truck:${truckId}`;
-    if (ownerId) return `owner:${ownerId}:${truck?.truckSlot ?? truck?.quality ?? ""}`;
+    if (ownerId) return `owner:${ownerId}:${truck?.truckSlot ?? truck?.troopBranch ?? truck?.quality ?? ""}`;
     return ["visual", Number(truck?.ownerServerId) || 0, String(truck?.nickname || "").trim().toLowerCase(), Number(truck?.power) || 0, String(truck?.quality || "")].join(":");
   }
   function extractFormations(raw) {
@@ -68727,7 +69130,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       totalArmy: modelFormations[0].totalArmy
     } : null;
     const formation = normalizedModelFormation || visibleFormation;
-    const rawPower = findDeepValue(model, /^(power|fightPower|combatPower|fc|totalPower)$/i);
+    if (normalizedModelFormation && visibleFormation) {
+      normalizedModelFormation.heroes.forEach((hero, index) => {
+        const visible = visibleFormation.heroes[index];
+        if (visible && (!visible.heroId || visible.heroId === hero.heroId)) hero.name ||= visible.name;
+      });
+    }
+    const rawPower = rawConfig?.fightPower ?? rawConfig?.combatPower ?? rawConfig?.totalPower ?? rawConfig?.power;
     const numericRawPower = Number(rawPower);
     const modelPower = parsePower(rawPower) ?? (Number.isFinite(numericRawPower) && numericRawPower > 1e4 ? numericRawPower : null);
     const powerRows = textRows.map((row, index) => ({ ...row, value: parsePower(row.text), index })).filter((row) => Number.isFinite(row.value));
@@ -68739,15 +69148,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const serverText = textRows.find((row) => /^S\s*\d+$/i.test(row.text))?.text || source.serverText || null;
     const nickname = textRows.find((row) => !/^S\s*\d+$/i.test(row.text) && /\[[^\]]+\]/.test(row.text))?.text || normalizeId(findDeepValue(model, /^(nickname|userName|playerName|roleName|name)$/i));
     const record = {
+      ownerId: extractTruckIdentity(rawConfig),
+      multipleFormations: modelFormations.length > 1,
+      formationId: modelFormations[0]?.formationId ?? null,
+      mechaId: modelFormations[0]?.mechaId ?? null,
       observedAt: (/* @__PURE__ */ new Date()).toISOString(),
       ownerServerId: Number(String(serverText || "").match(/\d+/)?.[0]) || null,
       nickname: nickname || null,
-      power: Number.isFinite(modelPower) ? modelPower : visiblePower?.value ?? null,
+      power: visiblePower?.value ?? modelPower ?? null,
+      powerSource: visiblePower ? "truck-visible" : "truck-model",
       powerText: visiblePower?.text || null,
       heroes: formation?.heroes || [],
       troops: formation?.troops || [],
       totalArmy: Number(formation?.totalArmy || 0)
     };
+    record.troopBranch = truckBranch(record);
     record.key = buildTruckKey(record);
     return record;
   }
@@ -68765,26 +69180,64 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       await sleep(100);
     }
   }
+  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait = sleep, timeoutMs = 4e3, now = Date.now }) {
+    if (!getDetail()) return;
+    let attempted = false;
+    for (const close of candidates) {
+      const visible = getDetail();
+      if (!visible) return;
+      if (visible.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
+      attempted = true;
+      try {
+        close();
+      } catch {
+        continue;
+      }
+      const started = now();
+      while (now() - started < timeoutMs) {
+        if (!getDetail()) return;
+        await wait(80);
+      }
+    }
+    throw new Error(attempted ? "트럭 상세창 닫기 실패: 상세창이 남아 있어 다음 카드·새로고침을 중단합니다." : "트럭 상세창 닫기 메서드를 찾지 못했습니다.");
+  }
   async function closeDetail(detail) {
-    let current = detail?.node;
-    for (let depth = 0; current && depth < 12; depth++) {
-      for (const component of components(current)) {
-        if (componentName(component) === "DialogFrameComponent" && typeof component.close === "function") {
-          component.close();
-          await waitPanel(DETAIL_PANEL, false, 2500);
-          return;
-        }
-      }
-      current = current.parent;
-    }
+    const candidates = [];
+    const scope = truckDetailScope(detail.node);
     for (const method of ["close", "onClose", "onClickClose", "closePanel"]) {
-      if (typeof detail?.component?.[method] === "function") {
-        detail.component[method]();
-        await waitPanel(DETAIL_PANEL, false, 2500);
-        return;
+      if (typeof detail?.component?.[method] === "function") candidates.push(() => detail.component[method]());
+    }
+    for (const node of walk(scope, 2500)) {
+      if (!active(node)) continue;
+      let button;
+      try {
+        button = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
+      } catch {
+      }
+      if (!button) continue;
+      const handlers = (button.clickEvents || []).map((event) => event.handler || "").join(" ");
+      if (isTruckDismissButton(node.name || "", handlers)) {
+        candidates.push(() => invokeClick({ node, button }));
       }
     }
-    throw new Error("트럭 상세창 닫기 메서드를 찾지 못했습니다.");
+    const main = findPanel(MAIN_PANEL);
+    let current = detail?.node;
+    for (let depth = 0; current && depth < 12; depth++, current = current.parent) {
+      if (components(current).some((component) => componentName(component).endsWith(MAIN_PANEL))) break;
+      if (main && walk(current, 1200).includes(main.node)) break;
+      for (const component of components(current)) {
+        if (componentName(component).endsWith("DialogFrameComponent") && typeof component.close === "function") candidates.push(() => component.close());
+      }
+      if (current === scope) break;
+    }
+    await closeTruckDetailWithVerification(detail, { getDetail: () => findPanel(DETAIL_PANEL), candidates });
+  }
+  async function readyTruckMain() {
+    const detail = findPanel(DETAIL_PANEL);
+    if (detail) await closeDetail(detail);
+    const main = await waitPanel(MAIN_PANEL, true, 6e3);
+    if (!main || findPanel(DETAIL_PANEL)) throw new Error("트럭 상세창 종료 후 메인 화면이 복구되지 않았습니다.");
+    return main;
   }
   function refreshCandidate(mainPanel) {
     const cc = globalThis.cc;
@@ -68804,6 +69257,28 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (score > 0) rows.push({ node, button, method: "button", hint, score });
     }
     return rows.sort((a, b) => b.score - a.score)[0] || null;
+  }
+  function sceneDiagnostics() {
+    const scene = globalThis.cc?.director?.getScene?.();
+    const roots = truckUiRoots(scene);
+    const rows = [];
+    const nodes = roots.flatMap((root) => walkVisible(root));
+    for (const node of nodes) {
+      const path = nodePath(node);
+      if (!/truck|PopLayer|UIFrame/i.test(path)) continue;
+      const types = components(node).map(componentName);
+      let button;
+      try {
+        button = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
+      } catch {
+      }
+      const handlers = (button?.clickEvents || []).map((event) => ({ handler: event.handler || "", component: event.component || "" }));
+      const interesting = /truck.*(?:panel|popup)|UIFrame|CONTENT|HEADER|simpleReportNode|heroParent|armyParent/i.test(node.name || "") || types.some((type) => /truck|DialogFrame/.test(type)) || button;
+      if (!interesting) continue;
+      rows.push({ path, components: types, button: button ? { interactable: button.interactable, handlers } : null });
+      if (rows.length >= 180) break;
+    }
+    return { capturedAt: (/* @__PURE__ */ new Date()).toISOString(), roots: roots.map((root) => nodePath(root)), examined: nodes.length, nodes: rows };
   }
   function readJson(key, fallback) {
     try {
@@ -68839,17 +69314,32 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       stopRequested: false,
       seen: /* @__PURE__ */ new Set(),
       records: /* @__PURE__ */ new Map(),
-      stats: { cycles: 0, cards: 0, opened: 0, eligible: 0, incomplete: 0, duplicates: 0, failed: 0 },
+      stats: { cycles: 0, cards: 0, opened: 0, eligible: 0, incomplete: 0, excluded: 0, unidentified: 0, uploaded: 0, duplicates: 0, failed: 0 },
       lastError: null
     };
     const notify = (message) => {
-      const snapshot = { ...state, message };
+      state.message = message;
+      const snapshot = { ...state, pending: uploadQueue.size(), message };
       for (const listener of listeners) listener(snapshot);
     };
+    let uploadSettings = null;
+    const uploadQueue = createTruckUploadQueue(async (payload) => {
+      uploadSettings ||= truckUploadSettings();
+      notify(`${payload.results.length}명 서버 업로드 중`);
+      const response = await fetch("https://datahub.progamer.info/api/v1/trucks/players", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${uploadSettings.key}`, "X-Scanner-Id": uploadSettings.scannerId, "X-Request-Id": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(3e4)
+      });
+      const result = await response.json();
+      if (!response.ok || result.ok !== true || result.dataset !== "cross-pvp-top100") throw new Error(result.error || result.message || `업로드 실패 (${response.status})`);
+      state.stats.uploaded += payload.results.length;
+      notify(`서버 접수 ${payload.results.length}명 · GitHub 게시 대기`);
+    });
     async function scanCurrent(options = {}) {
       const settings = { ...readSettings(), ...options };
-      const main = findPanel(MAIN_PANEL);
-      if (!main) throw new Error("화물차 쟁탈전 메인 화면(TruckMainPanel)을 먼저 열어주세요.");
+      const main = await readyTruckMain();
       const cards = itemCandidates(main);
       if (!cards.length) throw new Error("현재 화면에서 트럭 카드를 찾지 못했습니다. 진단 정보를 확인해주세요.");
       state.stats.cards += cards.length;
@@ -68858,35 +69348,47 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (state.stopRequested) break;
         notify(`트럭 상세 확인 ${index + 1}/${cards.length}`);
         try {
-          invokeClick(cards[index]);
+          const currentMain = await readyTruckMain();
+          const currentCard = itemCandidates(currentMain)[index];
+          if (!currentCard) throw new Error("트럭 카드가 갱신되어 다음 회차에서 다시 확인합니다.");
+          invokeClick(currentCard);
           const detail = await waitPanel(DETAIL_PANEL, true, 3500);
-          if (!detail) throw new Error(`${cards[index].serverText}: 상세 패널 열기 시간 초과`);
+          if (!detail) throw new Error(`${currentCard.serverText}: 상세 패널 열기 시간 초과`);
           state.stats.opened++;
           await waitForDetailStable(detail, settings.detailDelayMs);
-          const record = detailRecord(detail, cards[index]);
+          const record = detailRecord(detail, currentCard);
           pageRecords.push(record);
+          const heroCheck = checkTruckHeroes(record.heroes);
           const hasFormation = record.heroes.length > 0 && record.troops.length > 0;
-          if (Number.isFinite(record.power) && record.power >= Number(settings.minPower || 0) && !hasFormation) {
+          if (!heroCheck.allowed) {
+            if (heroCheck.reason === "excluded") state.stats.excluded++;
+            else state.stats.unidentified++;
+          } else if (Number.isFinite(record.power) && record.power >= Number(settings.minPower || 0) && !hasFormation) {
             state.stats.incomplete++;
           } else if (Number.isFinite(record.power) && record.power >= Number(settings.minPower || 0)) {
-            if (state.seen.has(record.key)) state.stats.duplicates++;
+            const previous = state.records.get(record.key);
+            if (previous && previous.power >= record.power) state.stats.duplicates++;
             else {
               state.seen.add(record.key);
               state.records.set(record.key, record);
               state.stats.eligible++;
+              uploadQueue.add(record);
             }
           }
+          notify(`트럭 상세창 닫기 확인 ${index + 1}/${cards.length}`);
           await closeDetail(detail);
           await sleep(100);
         } catch (error) {
           state.stats.failed++;
           state.lastError = error?.message || String(error);
           const detail = findPanel(DETAIL_PANEL);
-          if (detail) try {
-            await closeDetail(detail);
-          } catch {
+          if (detail) await closeDetail(detail);
+          if (/상세 패널 열기 시간 초과/.test(state.lastError)) {
+            state.lastFailure = sceneDiagnostics();
+            throw error;
           }
         }
+        await uploadQueue.flush();
       }
       notify(`${cards.length}대 확인 · 누적 기준 통과 ${state.records.size}대`);
       return pageRecords;
@@ -68895,32 +69397,45 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (state.running) return;
       const settings = { ...readSettings(), ...options };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      uploadSettings = truckUploadSettings();
       state.running = true;
       state.stopRequested = false;
       state.lastError = null;
-      state.stats = { cycles: 0, cards: 0, opened: 0, eligible: 0, incomplete: 0, duplicates: 0, failed: 0 };
+      state.stats = { cycles: 0, cards: 0, opened: 0, eligible: 0, incomplete: 0, excluded: 0, unidentified: 0, uploaded: 0, duplicates: 0, failed: 0 };
       notify("트럭 수집 시작");
       try {
+        await uploadQueue.flush();
         for (let cycle = 0; cycle < Math.max(1, Number(settings.cycles) || 1); cycle++) {
           if (state.stopRequested) break;
           await scanCurrent(settings);
           state.stats.cycles++;
           if (cycle + 1 >= Number(settings.cycles) || state.stopRequested) break;
-          const main = findPanel(MAIN_PANEL);
+          notify("상세창 종료·메인 화면 복구 확인 중");
+          const main = await readyTruckMain();
           const refresh = main && refreshCandidate(main);
           if (!refresh) throw new Error("우측 상단 새로고침 버튼을 찾지 못했습니다.");
           notify(`새로고침 ${cycle + 1}/${settings.cycles - 1}`);
           invokeClick(refresh);
           await sleep(Math.max(500, Number(settings.refreshDelayMs) || 1200));
+          await readyTruckMain();
         }
-        notify(state.stopRequested ? "사용자 중지" : "트럭 수집 완료");
+        await uploadQueue.flush(true);
+        notify(state.stopRequested ? "사용자 중지 · 남은 기록 업로드 완료" : "트럭 수집·업로드 완료");
       } catch (error) {
         state.lastError = error?.message || String(error);
+        state.lastFailure = sceneDiagnostics();
         notify(`실패: ${state.lastError}`);
         throw error;
       } finally {
+        if (!state.lastError && uploadQueue.size()) {
+          try {
+            await uploadQueue.flush(true);
+          } catch (error) {
+            state.lastError = error.message;
+          }
+        }
         state.running = false;
-        notify(state.lastError ? `실패: ${state.lastError}` : "대기 중");
+        notify(state.lastError ? `실패: ${state.lastError}` : state.message || "대기 중");
       }
     }
     function stop() {
@@ -68928,6 +69443,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       notify("현재 트럭 처리 후 중지합니다.");
     }
     function resetSeen() {
+      if (state.running || uploading) throw new Error("수집 또는 업로드가 끝난 뒤 초기화하세요.");
+      if (uploadQueue.size()) throw new Error("미전송 기록이 있습니다. 서버 업로드 후 초기화하세요.");
+      uploadQueue.reset();
       state.seen.clear();
       state.records.clear();
       notify("중복 기록과 현재 결과를 초기화했습니다.");
@@ -68942,11 +69460,31 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       downloadJson(payload);
       return payload;
     }
+    let uploading = false;
+    async function upload() {
+      if (uploading || state.running) throw new Error("수집 또는 업로드가 끝난 뒤 다시 시도하세요.");
+      if (!uploadQueue.size()) {
+        notify("업로드 대기 기록이 없습니다.");
+        return;
+      }
+      uploadSettings = truckUploadSettings();
+      uploading = true;
+      try {
+        await uploadQueue.flush(true);
+        notify("대기 기록 업로드 완료 · GitHub 게시 대기");
+      } finally {
+        uploading = false;
+      }
+    }
     function diagnose() {
       const main = findPanel(MAIN_PANEL);
       const detail = findPanel(DETAIL_PANEL);
       return {
+        version: "1.2.3",
         capturedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        scene: sceneDiagnostics(),
+        lastFailure: state.lastFailure || null,
+        detailPanel: detail ? { path: nodePath(detail.node), matchedBy: detail.matchedBy, scope: nodePath(truckDetailScope(detail.node)), component: componentName(detail.component) } : null,
         main: main ? {
           path: nodePath(main.node),
           component: componentName(main.component),
@@ -68962,7 +69500,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     };
-    const api = Object.freeze({ version: "1.0.0", start, stop, scanCurrent, diagnose, resetSeen, exportJson, subscribe, state: () => ({ ...state, seen: state.seen.size, records: state.records.size }) });
+    const api = Object.freeze({ version: "1.2.3", start, stop, scanCurrent, diagnose, resetSeen, exportJson, upload, subscribe, state: () => ({ ...state, pending: uploadQueue.size(), seen: state.seen.size, records: state.records.size }) });
     globalThis[API_NAME] = api;
     return api;
   }
@@ -68972,7 +69510,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     card.className = "tw-all-embedded-tool tw-truck-tool";
     card.innerHTML = `
     <strong>화물차 전투력 수집</strong>
-    <p>화물차 쟁탈전 메인 화면에서 각 트럭 상세를 확인하고 기준 전투력 이상을 중복 없이 브라우저에 모읍니다. 서버 전송 연결 전에는 JSON으로 검증할 수 있습니다.</p>
+    <p>제외 영웅이 포함된 부대는 건너뜁니다. 같은 유저·병종의 최고 전투력을 남기고, 10명마다 자동 업로드합니다. 종료·중지 시 남은 인원도 전송합니다.</p>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:6px">
       <label style="color:#aaa;font-size:10px">최소 전투력<input data-field="minPower" type="number" min="0" step="100000" value="${Number(settings.minPower)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
       <label style="color:#aaa;font-size:10px">새로고침 포함 회차<input data-field="cycles" type="number" min="1" max="200" value="${Number(settings.cycles)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
@@ -68983,6 +69521,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       <button data-action="start">수집 시작</button>
       <button data-action="stop" style="background:#8b2f2f">중지</button>
       <button data-action="export" style="background:#2563eb">JSON 저장</button>
+      <button data-action="upload" style="background:#2563eb">서버 업로드</button>
       <button data-action="diagnose" style="background:#315c49">진단 복사</button>
       <button data-action="reset" style="grid-column:1 / -1;background:#444">중복 초기화</button>
     </div>
@@ -68993,7 +69532,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const update = (snapshot) => {
       const stats = snapshot.stats || {};
       result.textContent = `${snapshot.message || "대기 중"}
-회차 ${stats.cycles || 0} · 카드 ${stats.cards || 0} · 상세 ${stats.opened || 0} · 신규 ${stats.eligible || 0} · 편성누락 ${stats.incomplete || 0} · 중복 ${stats.duplicates || 0} · 실패 ${stats.failed || 0}`;
+회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 수집 ${stats.eligible || 0} · 제외영웅 ${stats.excluded || 0} · 영웅미확인 ${stats.unidentified || 0} · 전송 ${stats.uploaded || 0} · 대기 ${snapshot.pending || 0}명 · 실패 ${stats.failed || 0}`;
       startButton.disabled = !!snapshot.running;
       if (externalStatus) externalStatus.textContent = snapshot.message || "화물차 수집기 준비됨";
     };
@@ -69005,6 +69544,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     card.querySelector('[data-action="stop"]').addEventListener("click", () => api.stop());
     card.querySelector('[data-action="export"]').addEventListener("click", () => api.exportJson());
+    card.querySelector('[data-action="upload"]').addEventListener("click", async (event) => {
+      event.target.disabled = true;
+      try {
+        await api.upload();
+      } catch (error) {
+        result.textContent = error.message;
+      } finally {
+        event.target.disabled = false;
+      }
+    });
     card.querySelector('[data-action="diagnose"]').addEventListener("click", async () => {
       const diagnostics = JSON.stringify(api.diagnose(), null, 2);
       try {
@@ -69015,7 +69564,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         result.textContent = "클립보드 복사 실패 · 콘솔에 진단 정보를 출력했습니다.";
       }
     });
-    card.querySelector('[data-action="reset"]').addEventListener("click", () => api.resetSeen());
+    card.querySelector('[data-action="reset"]').addEventListener("click", () => {
+      try {
+        api.resetSeen();
+      } catch (error) {
+        result.textContent = error.message;
+      }
+    });
     update(api.state());
     return api;
   }
