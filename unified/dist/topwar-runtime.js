@@ -43035,7 +43035,7 @@ function inspectCurrentProfileItems() {
                     const exactHeroButton =
                         row?.name ===
                             'btnHero' &&
-                        /\/NMainUI\/RightBottom\/btnHero$/
+                        /\/(?:NMainUI|NMainUIVB)\/RightBottom\/btnHero(?:\/btnHero)?$/
                             .test(
                                 row?.path ||
                                 ''
@@ -43056,7 +43056,7 @@ function inspectCurrentProfileItems() {
                 const score =
                     row =>
                         (
-                            /\/NMainUI\/RightBottom\/btnHero$/
+                            /\/(?:NMainUI|NMainUIVB)\/RightBottom\/btnHero(?:\/btnHero)?$/
                                 .test(
                                     row?.path ||
                                     ''
@@ -43174,7 +43174,7 @@ function inspectCurrentProfileItems() {
             return {
                 ok: false,
                 reason:
-                    'NMainUI/RightBottom/btnHero(onHeroClick)를 찾지 못했습니다.',
+                    '메인 화면의 영웅 목록 버튼을 찾지 못했습니다.',
                 heroCandidates:
                     (
                         typeof gameButtonRows ===
