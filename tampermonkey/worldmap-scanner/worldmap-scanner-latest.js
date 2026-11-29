@@ -17340,7 +17340,8 @@ TOPWAR.clearThiefQueue()
       };
     }
 
-    const safeMapIds = TOPWAR.mapSurveyServerIds?.([serverId]) ?? [serverId];
+    const safeMapIds = options.dispatchedFullScan === true
+      ? [serverId] : TOPWAR.mapSurveyServerIds?.([serverId]) ?? [serverId];
     if (!safeMapIds.length) {
       return {
         ok: false,
@@ -17398,7 +17399,7 @@ TOPWAR.clearThiefQueue()
     };
 
     state.fullScan.running = true;
-    state.fullScan.stopRequested = false;
+    if (options.dispatchedFullScan !== true) state.fullScan.stopRequested = false;
     state.fullScan.phase = "serverSurvey";
 
     try {
@@ -17760,7 +17761,7 @@ TOPWAR.clearThiefQueue()
 
     let serverIds = parseServerIdsStrict(options.serverIds ?? options.servers ?? options.serverId);
 
-    if (serverIds.length) serverIds = TOPWAR.mapSurveyServerIds?.(serverIds) ?? serverIds;
+    if (serverIds.length && options.dispatchedFullScan !== true) serverIds = TOPWAR.mapSurveyServerIds?.(serverIds) ?? serverIds;
 
     if (!serverIds.length) {
       serverIds = TOPWAR.getCachedRemoteServerList?.()?.mapServerIds ?? [];
@@ -17812,7 +17813,7 @@ TOPWAR.clearThiefQueue()
       errors: []
     };
 
-    state.fullScan.stopRequested = false;
+    if (options.dispatchedFullScan !== true) state.fullScan.stopRequested = false;
     state.fullScan.running = true;
     state.fullScan.phase = repeatUntilStopped ? "repeatSurvey" : "multiServerSurvey";
 
@@ -20069,8 +20070,9 @@ ${lastServerListError}`
         return;
       }
 
-      const serverIds = await resolveMapSurveyServerIds();
-      if (!serverIds.length) {
+      const cooperativeFullScan = normalizedMode === "full" && window.TOPWAR_FULL_SCAN_DISPATCH?.enabled?.() === true;
+      const serverIds = cooperativeFullScan ? [] : await resolveMapSurveyServerIds();
+      if (!cooperativeFullScan && !serverIds.length) {
         window.TOPWAR_RECOVERY?.clear?.(`${normalizedMode}-no-server`);
         alert(explicitInputServerIds().length
           ? "입력한 서버 중 현재 지도 대상 및 담당 필터에 해당하는 서버가 없습니다. 역할을 전체 (필터 없음)로 선택하거나 서버 목록을 확인하세요."
@@ -22034,6 +22036,13 @@ ${lastServerListError}`
       serverId
     };
 
+    if (options.dispatchedFullScan === true) {
+      // 서버 이동을 기다리는 동안에도 다른 조사 기능이 시작되지 않도록 표시한다.
+      state.ui.serverSurvey ??= {};
+      state.ui.serverSurvey.running = true;
+      state.ui.serverSurvey.mode = "full";
+    }
+
     // serverId를 조사 결과의 라벨로만 사용하지 않고 실제 월드맵 이동을 먼저 확정한다.
     const transition = await TOPWAR.moveMapToStableUnified(
       Number(options.serverTransitionX ?? 400),
@@ -22070,6 +22079,11 @@ ${lastServerListError}`
       actualServerId
     });
 
+    if (options.dispatchedFullScan === true) {
+      if (shouldStop()) return { ok: false, stopped: true, serverId, reason: "stopped during server transition" };
+      state.ui.serverSurvey.running = false;
+    }
+
     const result = await originalRunMultiServerSurvey({
       ...options,
       serverIds: [serverId],
@@ -22084,6 +22098,17 @@ ${lastServerListError}`
       outgoingBufferLimit: options.outgoingBufferLimit ?? 10
     });
 
+    if (options.dispatchedFullScan === true) {
+      const row = Array.isArray(result?.results) ? result.results[0] : result;
+      const mapSummary = row?.stages?.mapScan?.summary ?? row?.stages?.mapScan ?? {};
+      return {
+        ...slimSurveyResult(serverId, result),
+        rewardUpload: row?.rewardUpload ?? null,
+        fortCacheUpload: row?.fortCacheUpload ?? null,
+        errorCount: row?.errors?.length || 0,
+        mapScan: { totalMoves: Number(mapSummary.totalMoves || 0), failCount: Number(mapSummary.failCount || 0) }
+      };
+    }
     return slimSurveyResult(serverId, result);
   }
 
@@ -22094,6 +22119,15 @@ ${lastServerListError}`
 
     if (normalizedOptions.repeatUntilStopped !== true) {
       return originalRunMultiServerSurvey(normalizedOptions);
+    }
+
+    if (String(normalizedOptions.surveyMode).toLowerCase() === "full" && window.TOPWAR_FULL_SCAN_DISPATCH?.enabled?.()) {
+      return window.TOPWAR_FULL_SCAN_DISPATCH.run({ state, topwar: TOPWAR, options: normalizedOptions,
+        scanServer: serverId => runOneServer(serverId, { ...normalizedOptions,
+          dispatchedFullScan: true, includeRewards: true, integratedFinders: true,
+          collectBaseInfo: true, collectAllianceMembers: true, githubUpload: true,
+          softResetAfterServer: false, trackActualInOut: true })
+      });
     }
 
     const rawServerIds =

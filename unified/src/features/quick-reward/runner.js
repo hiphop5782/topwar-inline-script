@@ -8,7 +8,7 @@ export function successfullyScanned(result) {
 }
 
 export function startLeaseGuard({ client, lease, workerId, onLost, now = Date.now,
-  setTimer = setInterval, clearTimer = clearInterval }) {
+  setTimer = setInterval, clearTimer = clearInterval, label = "빠른보상" }) {
   let stopped = false, lost = null, pending = null;
   let nextHeartbeat = now() + Math.max(100, Number(lease.heartbeatIntervalMillis) || 30000);
   let expiry = Date.parse(lease.expiresAt);
@@ -20,7 +20,7 @@ export function startLeaseGuard({ client, lease, workerId, onLost, now = Date.no
   const tick = () => {
     if (stopped || lost) return;
     if (!Number.isFinite(expiry) || now() >= expiry - 1500) {
-      lose(new Error("빠른보상 예약 유지 시간을 초과하여 조사를 중지했습니다."));
+      lose(new Error(`${label} 예약 유지 시간을 초과하여 조사를 중지했습니다.`));
       return;
     }
     if (pending || now() < nextHeartbeat) return;
@@ -28,7 +28,7 @@ export function startLeaseGuard({ client, lease, workerId, onLost, now = Date.no
     pending = client.request("heartbeat", { workerId, cycle: lease.cycle, leaseToken: lease.leaseToken })
       .then(response => {
         if (response.status !== "RENEWED" || response.leaseToken !== lease.leaseToken || response.cycle !== lease.cycle)
-          throw new Error("빠른보상 예약 연장 응답이 올바르지 않습니다.");
+          throw new Error(`${label} 예약 연장 응답이 올바르지 않습니다.`);
         expiry = Date.parse(response.expiresAt);
         lease.expiresAt = response.expiresAt;
       })
@@ -53,11 +53,13 @@ export function startLeaseGuard({ client, lease, workerId, onLost, now = Date.no
 export async function runQuickRewardDispatch({ client, state, topwar, scanServer, requestedCount,
   order = ids => ids, notify = () => {}, workerId = newWorkerId(), now = Date.now,
   delay = ms => new Promise(resolve => setTimeout(resolve, ms)), guardFactory = startLeaseGuard,
-  recovery = globalThis.window?.TOPWAR_RECOVERY, betweenServerDelay = 1000 }) {
+  recovery = globalThis.window?.TOPWAR_RECOVERY, betweenServerDelay = 1000, label = "빠른보상",
+  recoveryMode = "reward", classify = successfullyScanned, isExternalStop = () => false,
+  stopScan = () => {}, cleanup = () => topwar.clearCollected?.({ keepWatch: true }) }) {
   const watch = state.watch133;
   if (watch.running || watch.stopping || state.ui?.serverSurvey?.running || state.ui?.serverSurveyBatch?.running)
     throw new Error("진행 중인 조사를 먼저 중지하세요.");
-  if (!topwar.mapCtrl?.()) throw new Error("월드맵 화면에서 빠른보상을 시작하세요.");
+  if (!topwar.mapCtrl?.()) throw new Error(`월드맵 화면에서 ${label}을 시작하세요.`);
   const runId = Number(watch.runId || 0) + 1;
   Object.assign(watch, {
     runId, running: true, stopping: false, paused: false, quickRewardOnly: true,
@@ -69,7 +71,7 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
   let batchIds = [], batchCompleted = [], batchFailed = [], currentServerId = null;
   const progress = () => ({ serverIds: [...batchIds], completedServerIds: [...batchCompleted],
     failedServerIds: [...batchFailed], currentServerId });
-  const running = () => watch.runId === runId && watch.running && !state.connectionGuard?.disconnected;
+  const running = () => watch.runId === runId && watch.running && !state.connectionGuard?.disconnected && !isExternalStop();
   const publish = (phase, message) => {
     watch.dispatch = { running: true, phase, cycle, completedCount, message, ...progress() };
     notify({ ...watch.dispatch });
@@ -93,7 +95,7 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
   try {
     while (running()) {
       await stopGuard();
-      publish("dispatch", "빠른보상 서버를 배정받는 중…");
+      publish("dispatch", `${label} 서버를 배정받는 중…`);
       const response = await client.request("work", workBody());
       exchanged = true;
       completed = [];
@@ -112,15 +114,15 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
         continue;
       }
       if (response.status !== "ASSIGNED" || typeof response.leaseToken !== "string" || !response.leaseToken)
-        throw new Error("빠른보상 배정 응답이 올바르지 않습니다.");
+        throw new Error(`${label} 배정 응답이 올바르지 않습니다.`);
       lease = response;
       const rawIds = response.serverIds;
       if (!Array.isArray(rawIds) || !rawIds.length || rawIds.length > 500
         || rawIds.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(rawIds).size !== rawIds.length)
-        throw new Error("빠른보상 배정 서버 목록이 올바르지 않습니다.");
+        throw new Error(`${label} 배정 서버 목록이 올바르지 않습니다.`);
       // 응답을 잃어 재시도한 이전 배정이 이미 만료되었다면 스캔하지 않는다.
       if (!Number.isFinite(Date.parse(response.expiresAt)) || Date.parse(response.expiresAt) <= now() + 1500)
-        throw new Error("수신한 빠른보상 예약이 만료되었습니다. 다시 시작하세요.");
+        throw new Error(`수신한 ${label} 예약이 만료되었습니다. 다시 시작하세요.`);
       if (!running()) break;
       const ids = order([...rawIds]);
       if (!Array.isArray(ids) || ids.length !== rawIds.length || new Set(ids).size !== ids.length
@@ -130,11 +132,12 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
       batchIds = [...ids];
       batchCompleted = [];
       batchFailed = [];
-      guard = guardFactory({ client, lease, workerId, now, onLost(error) {
+      guard = guardFactory({ client, lease, workerId, now, label, onLost(error) {
         fatal = error;
         watch.lastUnifiedError = error.message;
         watch.running = false;
         watch.stopping = true;
+        stopScan(error);
       } });
       for (let index = 0; index < ids.length && running(); index++) {
         if (guard.error()) throw guard.error();
@@ -142,11 +145,11 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
         currentServerId = serverId;
         watch.multiServer.serverIndex = index + 1;
         watch.multiServer.serverId = serverId;
-        recovery?.updateServer?.(serverId, "reward");
+        recovery?.updateServer?.(serverId, recoveryMode);
         publish("scanning", `${cycle}회차 · 배정 ${ids.length}개 중 ${index + 1}번째 · 서버 ${serverId}`);
         const result = await scanServer(serverId, { cycle, serverIndex: index + 1, totalServers: ids.length });
         if (guard.error()) throw guard.error();
-        if (successfullyScanned(result)) { completed.push(serverId); completedCount++; }
+        if (classify(result)) { completed.push(serverId); completedCount++; }
         else if (!result?.stopped) failed.push(serverId);
         batchCompleted = [...completed];
         batchFailed = [...failed];
@@ -183,10 +186,10 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
         quickRewardBaseSeen: 0, quickRewardLast901At: null });
       if (watch.multiServer) watch.multiServer.running = false;
       if (fatal) watch.lastUnifiedError = fatal.message || String(fatal);
-      try { topwar.clearCollected?.({ keepWatch: true }); } catch {}
+      try { cleanup(); } catch {}
       currentServerId = null;
       watch.dispatch = { running: false, phase: fatal ? "error" : "stopped", cycle, completedCount, ...progress(),
-        message: fatal ? `빠른보상 실패: ${fatal.message}` : `${completedCount}개 서버 처리 완료 · 조사 종료` };
+        message: fatal ? `${label} 실패: ${fatal.message}` : `${completedCount}개 서버 처리 완료 · 조사 종료` };
       notify({ ...watch.dispatch });
       watch.current = { phase: "stopped", serverId: null };
     }

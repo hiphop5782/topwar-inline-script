@@ -8,9 +8,10 @@ export function serverProgressItems(detail = {}) {
   }));
 }
 
-export function createQuickRewardServerList() {
+export function createQuickRewardServerList({ label = "빠른보상", id = "tw-quick-reward-server-list",
+  eventName = "topwar:quick-reward-dispatch", getProgress = () => window.TOPWAR_QUICK_REWARD_DISPATCH?.progress?.() } = {}) {
   const group = document.createElement("section");
-  group.id = "tw-quick-reward-server-list";
+  group.id = id;
   group.hidden = true;
   group.style.cssText = "margin-top:6px;padding:7px;border:1px solid #3b4657;border-radius:6px;background:#20252d";
   const title = document.createElement("div");
@@ -19,7 +20,7 @@ export function createQuickRewardServerList() {
   const list = document.createElement("div");
   list.style.cssText = "position:relative;display:flex;flex-wrap:wrap;gap:4px;max-height:150px;overflow:auto;align-content:flex-start";
   list.setAttribute("role", "list");
-  list.setAttribute("aria-label", "빠른보상 배정 서버");
+  list.setAttribute("aria-label", `${label} 배정 서버`);
   const legend = document.createElement("div");
   legend.style.cssText = "margin-top:6px;color:#98a5b8;font-size:9px";
   legend.textContent = "▶ 조사 중 · ✓ 완료 · ! 실패 · 나머지는 대기";
@@ -35,7 +36,7 @@ export function createQuickRewardServerList() {
     const items = serverProgressItems(detail);
     group.hidden = !items.length;
     const doneCount = items.filter(item => item.state === "completed").length;
-    title.textContent = `빠른보상 ${detail.running ? "배정 서버" : "직전 배정"} · ${detail.cycle || "-"}회차 · ${doneCount}/${items.length} 완료`;
+    title.textContent = `${label} ${detail.running ? "배정 서버" : "직전 배정"} · ${detail.cycle || "-"}회차 · ${doneCount}/${items.length} 완료`;
     const previousScroll = list.scrollTop;
     let current;
     const chips = items.map(item => {
@@ -62,7 +63,7 @@ export function createQuickRewardServerList() {
     }
   };
   group.append(title, list, legend);
-  window.addEventListener("topwar:quick-reward-dispatch", event => render(event.detail));
-  render(window.TOPWAR_QUICK_REWARD_DISPATCH?.progress?.());
+  window.addEventListener(eventName, event => render(event.detail));
+  render(getProgress());
   return group;
 }

@@ -17342,7 +17342,8 @@ TOPWAR.clearThiefQueue()
       };
     }
 
-    const safeMapIds = TOPWAR.mapSurveyServerIds?.([serverId]) ?? [serverId];
+    const safeMapIds = options.dispatchedFullScan === true
+      ? [serverId] : TOPWAR.mapSurveyServerIds?.([serverId]) ?? [serverId];
     if (!safeMapIds.length) {
       return {
         ok: false,
@@ -17400,7 +17401,7 @@ TOPWAR.clearThiefQueue()
     };
 
     state.fullScan.running = true;
-    state.fullScan.stopRequested = false;
+    if (options.dispatchedFullScan !== true) state.fullScan.stopRequested = false;
     state.fullScan.phase = "serverSurvey";
 
     try {
@@ -17762,7 +17763,7 @@ TOPWAR.clearThiefQueue()
 
     let serverIds = parseServerIdsStrict(options.serverIds ?? options.servers ?? options.serverId);
 
-    if (serverIds.length) serverIds = TOPWAR.mapSurveyServerIds?.(serverIds) ?? serverIds;
+    if (serverIds.length && options.dispatchedFullScan !== true) serverIds = TOPWAR.mapSurveyServerIds?.(serverIds) ?? serverIds;
 
     if (!serverIds.length) {
       serverIds = TOPWAR.getCachedRemoteServerList?.()?.mapServerIds ?? [];
@@ -17814,7 +17815,7 @@ TOPWAR.clearThiefQueue()
       errors: []
     };
 
-    state.fullScan.stopRequested = false;
+    if (options.dispatchedFullScan !== true) state.fullScan.stopRequested = false;
     state.fullScan.running = true;
     state.fullScan.phase = repeatUntilStopped ? "repeatSurvey" : "multiServerSurvey";
 
@@ -20071,8 +20072,9 @@ ${lastServerListError}`
         return;
       }
 
-      const serverIds = await resolveMapSurveyServerIds();
-      if (!serverIds.length) {
+      const cooperativeFullScan = normalizedMode === "full" && window.TOPWAR_FULL_SCAN_DISPATCH?.enabled?.() === true;
+      const serverIds = cooperativeFullScan ? [] : await resolveMapSurveyServerIds();
+      if (!cooperativeFullScan && !serverIds.length) {
         window.TOPWAR_RECOVERY?.clear?.(`${normalizedMode}-no-server`);
         alert(explicitInputServerIds().length
           ? "입력한 서버 중 현재 지도 대상 및 담당 필터에 해당하는 서버가 없습니다. 역할을 전체 (필터 없음)로 선택하거나 서버 목록을 확인하세요."
@@ -22036,6 +22038,13 @@ ${lastServerListError}`
       serverId
     };
 
+    if (options.dispatchedFullScan === true) {
+      // 서버 이동을 기다리는 동안에도 다른 조사 기능이 시작되지 않도록 표시한다.
+      state.ui.serverSurvey ??= {};
+      state.ui.serverSurvey.running = true;
+      state.ui.serverSurvey.mode = "full";
+    }
+
     // serverId를 조사 결과의 라벨로만 사용하지 않고 실제 월드맵 이동을 먼저 확정한다.
     const transition = await TOPWAR.moveMapToStableUnified(
       Number(options.serverTransitionX ?? 400),
@@ -22072,6 +22081,11 @@ ${lastServerListError}`
       actualServerId
     });
 
+    if (options.dispatchedFullScan === true) {
+      if (shouldStop()) return { ok: false, stopped: true, serverId, reason: "stopped during server transition" };
+      state.ui.serverSurvey.running = false;
+    }
+
     const result = await originalRunMultiServerSurvey({
       ...options,
       serverIds: [serverId],
@@ -22086,6 +22100,17 @@ ${lastServerListError}`
       outgoingBufferLimit: options.outgoingBufferLimit ?? 10
     });
 
+    if (options.dispatchedFullScan === true) {
+      const row = Array.isArray(result?.results) ? result.results[0] : result;
+      const mapSummary = row?.stages?.mapScan?.summary ?? row?.stages?.mapScan ?? {};
+      return {
+        ...slimSurveyResult(serverId, result),
+        rewardUpload: row?.rewardUpload ?? null,
+        fortCacheUpload: row?.fortCacheUpload ?? null,
+        errorCount: row?.errors?.length || 0,
+        mapScan: { totalMoves: Number(mapSummary.totalMoves || 0), failCount: Number(mapSummary.failCount || 0) }
+      };
+    }
     return slimSurveyResult(serverId, result);
   }
 
@@ -22096,6 +22121,15 @@ ${lastServerListError}`
 
     if (normalizedOptions.repeatUntilStopped !== true) {
       return originalRunMultiServerSurvey(normalizedOptions);
+    }
+
+    if (String(normalizedOptions.surveyMode).toLowerCase() === "full" && window.TOPWAR_FULL_SCAN_DISPATCH?.enabled?.()) {
+      return window.TOPWAR_FULL_SCAN_DISPATCH.run({ state, topwar: TOPWAR, options: normalizedOptions,
+        scanServer: serverId => runOneServer(serverId, { ...normalizedOptions,
+          dispatchedFullScan: true, includeRewards: true, integratedFinders: true,
+          collectBaseInfo: true, collectAllianceMembers: true, githubUpload: true,
+          softResetAfterServer: false, trackActualInOut: true })
+      });
     }
 
     const rawServerIds =
@@ -69891,7 +69925,14 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   // src/features/quick-reward/client.js
   var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var newWorkerId = () => globalThis.crypto?.randomUUID?.() || `qr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  function createDispatchClient(settings, { fetchImpl = globalThis.fetch, delay = sleep2, uuid = newWorkerId, timeout = 8e3 } = {}) {
+  function createDispatchClient(settings, {
+    fetchImpl = globalThis.fetch,
+    delay = sleep2,
+    uuid = newWorkerId,
+    timeout = 8e3,
+    namespace = "quick-reward",
+    label = "빠른보상"
+  } = {}) {
     const baseUrl = String(settings?.baseUrl || "").replace(/\/+$/, "");
     if (!baseUrl || !settings?.scannerId || !settings?.key)
       throw new Error("설정에서 DataHub 조사기 ID와 API 키를 먼저 저장하세요.");
@@ -69902,7 +69943,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), timeout);
           try {
-            const response = await fetchImpl(`${baseUrl}/api/v1/quick-reward/${operation}`, {
+            const response = await fetchImpl(`${baseUrl}/api/v1/${namespace}/${operation}`, {
               method: "POST",
               mode: "cors",
               cache: "no-store",
@@ -69921,16 +69962,16 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
             try {
               value = await response.json();
             } catch {
-              if (response.ok) throw new Error("빠른보상 분배 API의 JSON 응답을 읽지 못했습니다.");
+              if (response.ok) throw new Error(`${label} 분배 API의 JSON 응답을 읽지 못했습니다.`);
               value = null;
             }
             if (!response.ok) {
-              const message = response.status === 404 ? "BE에 빠른보상 분배 API가 없습니다. 전달한 BE 파일을 적용하고 재시작하세요." : response.status === 401 || response.status === 403 ? "DataHub 조사기 ID와 API 키를 확인하세요." : value?.message || value?.error || `HTTP ${response.status}`;
+              const message = response.status === 404 ? `BE에 ${label} 분배 API가 없습니다. 전달한 BE 파일을 적용하고 재시작하세요.` : response.status === 401 || response.status === 403 ? "DataHub 조사기 ID와 API 키를 확인하세요." : value?.message || value?.error || `HTTP ${response.status}`;
               const error = new Error(message);
               error.status = response.status;
               throw error;
             }
-            if (!value || typeof value !== "object") throw new Error("빠른보상 분배 응답이 비어 있습니다.");
+            if (!value || typeof value !== "object") throw new Error(`${label} 분배 응답이 비어 있습니다.`);
             return value;
           } catch (error) {
             if (error.status && error.status < 500 || attempt === attempts - 1) throw error;
@@ -69956,7 +69997,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     onLost,
     now = Date.now,
     setTimer = setInterval,
-    clearTimer = clearInterval
+    clearTimer = clearInterval,
+    label = "빠른보상"
   }) {
     let stopped = false, lost = null, pending = null;
     let nextHeartbeat = now() + Math.max(100, Number(lease.heartbeatIntervalMillis) || 3e4);
@@ -69969,14 +70011,14 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const tick = () => {
       if (stopped || lost) return;
       if (!Number.isFinite(expiry) || now() >= expiry - 1500) {
-        lose(new Error("빠른보상 예약 유지 시간을 초과하여 조사를 중지했습니다."));
+        lose(new Error(`${label} 예약 유지 시간을 초과하여 조사를 중지했습니다.`));
         return;
       }
       if (pending || now() < nextHeartbeat) return;
       nextHeartbeat = now() + Math.max(100, Number(lease.heartbeatIntervalMillis) || 3e4);
       pending = client.request("heartbeat", { workerId, cycle: lease.cycle, leaseToken: lease.leaseToken }).then((response) => {
         if (response.status !== "RENEWED" || response.leaseToken !== lease.leaseToken || response.cycle !== lease.cycle)
-          throw new Error("빠른보상 예약 연장 응답이 올바르지 않습니다.");
+          throw new Error(`${label} 예약 연장 응답이 올바르지 않습니다.`);
         expiry = Date.parse(response.expiresAt);
         lease.expiresAt = response.expiresAt;
       }).catch((error) => {
@@ -70010,12 +70052,19 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     guardFactory = startLeaseGuard,
     recovery = globalThis.window?.TOPWAR_RECOVERY,
-    betweenServerDelay = 1e3
+    betweenServerDelay = 1e3,
+    label = "빠른보상",
+    recoveryMode = "reward",
+    classify = successfullyScanned,
+    isExternalStop = () => false,
+    stopScan = () => {
+    },
+    cleanup = () => topwar.clearCollected?.({ keepWatch: true })
   }) {
     const watch = state.watch133;
     if (watch.running || watch.stopping || state.ui?.serverSurvey?.running || state.ui?.serverSurveyBatch?.running)
       throw new Error("진행 중인 조사를 먼저 중지하세요.");
-    if (!topwar.mapCtrl?.()) throw new Error("월드맵 화면에서 빠른보상을 시작하세요.");
+    if (!topwar.mapCtrl?.()) throw new Error(`월드맵 화면에서 ${label}을 시작하세요.`);
     const runId = Number(watch.runId || 0) + 1;
     Object.assign(watch, {
       runId,
@@ -70036,7 +70085,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       failedServerIds: [...batchFailed],
       currentServerId
     });
-    const running = () => watch.runId === runId && watch.running && !state.connectionGuard?.disconnected;
+    const running = () => watch.runId === runId && watch.running && !state.connectionGuard?.disconnected && !isExternalStop();
     const publish = (phase, message) => {
       watch.dispatch = { running: true, phase, cycle, completedCount, message, ...progress() };
       notify({ ...watch.dispatch });
@@ -70061,7 +70110,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     try {
       while (running()) {
         await stopGuard();
-        publish("dispatch", "빠른보상 서버를 배정받는 중…");
+        publish("dispatch", `${label} 서버를 배정받는 중…`);
         const response = await client.request("work", workBody());
         exchanged = true;
         completed = [];
@@ -70079,13 +70128,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           continue;
         }
         if (response.status !== "ASSIGNED" || typeof response.leaseToken !== "string" || !response.leaseToken)
-          throw new Error("빠른보상 배정 응답이 올바르지 않습니다.");
+          throw new Error(`${label} 배정 응답이 올바르지 않습니다.`);
         lease = response;
         const rawIds = response.serverIds;
         if (!Array.isArray(rawIds) || !rawIds.length || rawIds.length > 500 || rawIds.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(rawIds).size !== rawIds.length)
-          throw new Error("빠른보상 배정 서버 목록이 올바르지 않습니다.");
+          throw new Error(`${label} 배정 서버 목록이 올바르지 않습니다.`);
         if (!Number.isFinite(Date.parse(response.expiresAt)) || Date.parse(response.expiresAt) <= now() + 1500)
-          throw new Error("수신한 빠른보상 예약이 만료되었습니다. 다시 시작하세요.");
+          throw new Error(`수신한 ${label} 예약이 만료되었습니다. 다시 시작하세요.`);
         if (!running()) break;
         const ids = order([...rawIds]);
         if (!Array.isArray(ids) || ids.length !== rawIds.length || new Set(ids).size !== ids.length || ids.some((id) => !rawIds.includes(id))) throw new Error("배정받은 서버 목록 밖의 조사는 허용되지 않습니다.");
@@ -70102,11 +70151,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         batchIds = [...ids];
         batchCompleted = [];
         batchFailed = [];
-        guard = guardFactory({ client, lease, workerId, now, onLost(error) {
+        guard = guardFactory({ client, lease, workerId, now, label, onLost(error) {
           fatal = error;
           watch.lastUnifiedError = error.message;
           watch.running = false;
           watch.stopping = true;
+          stopScan(error);
         } });
         for (let index = 0; index < ids.length && running(); index++) {
           if (guard.error()) throw guard.error();
@@ -70114,11 +70164,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           currentServerId = serverId;
           watch.multiServer.serverIndex = index + 1;
           watch.multiServer.serverId = serverId;
-          recovery?.updateServer?.(serverId, "reward");
+          recovery?.updateServer?.(serverId, recoveryMode);
           publish("scanning", `${cycle}회차 · 배정 ${ids.length}개 중 ${index + 1}번째 · 서버 ${serverId}`);
           const result = await scanServer(serverId, { cycle, serverIndex: index + 1, totalServers: ids.length });
           if (guard.error()) throw guard.error();
-          if (successfullyScanned(result)) {
+          if (classify(result)) {
             completed.push(serverId);
             completedCount++;
           } else if (!result?.stopped) failed.push(serverId);
@@ -70174,7 +70224,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (watch.multiServer) watch.multiServer.running = false;
         if (fatal) watch.lastUnifiedError = fatal.message || String(fatal);
         try {
-          topwar.clearCollected?.({ keepWatch: true });
+          cleanup();
         } catch {
         }
         currentServerId = null;
@@ -70184,7 +70234,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           cycle,
           completedCount,
           ...progress(),
-          message: fatal ? `빠른보상 실패: ${fatal.message}` : `${completedCount}개 서버 처리 완료 · 조사 종료`
+          message: fatal ? `${label} 실패: ${fatal.message}` : `${completedCount}개 서버 처리 완료 · 조사 종료`
         };
         notify({ ...watch.dispatch });
         watch.current = { phase: "stopped", serverId: null };
@@ -70325,9 +70375,14 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       state: detail.running && serverId === detail.currentServerId ? "current" : completed.has(serverId) ? "completed" : failed.has(serverId) ? "failed" : "pending"
     }));
   }
-  function createQuickRewardServerList() {
+  function createQuickRewardServerList({
+    label = "빠른보상",
+    id = "tw-quick-reward-server-list",
+    eventName = "topwar:quick-reward-dispatch",
+    getProgress = () => window.TOPWAR_QUICK_REWARD_DISPATCH?.progress?.()
+  } = {}) {
     const group = document.createElement("section");
-    group.id = "tw-quick-reward-server-list";
+    group.id = id;
     group.hidden = true;
     group.style.cssText = "margin-top:6px;padding:7px;border:1px solid #3b4657;border-radius:6px;background:#20252d";
     const title = document.createElement("div");
@@ -70336,7 +70391,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const list = document.createElement("div");
     list.style.cssText = "position:relative;display:flex;flex-wrap:wrap;gap:4px;max-height:150px;overflow:auto;align-content:flex-start";
     list.setAttribute("role", "list");
-    list.setAttribute("aria-label", "빠른보상 배정 서버");
+    list.setAttribute("aria-label", `${label} 배정 서버`);
     const legend = document.createElement("div");
     legend.style.cssText = "margin-top:6px;color:#98a5b8;font-size:9px";
     legend.textContent = "▶ 조사 중 · ✓ 완료 · ! 실패 · 나머지는 대기";
@@ -70352,7 +70407,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       const items = serverProgressItems(detail);
       group.hidden = !items.length;
       const doneCount = items.filter((item) => item.state === "completed").length;
-      title.textContent = `빠른보상 ${detail.running ? "배정 서버" : "직전 배정"} · ${detail.cycle || "-"}회차 · ${doneCount}/${items.length} 완료`;
+      title.textContent = `${label} ${detail.running ? "배정 서버" : "직전 배정"} · ${detail.cycle || "-"}회차 · ${doneCount}/${items.length} 완료`;
       const previousScroll = list.scrollTop;
       let current;
       const chips = items.map((item) => {
@@ -70378,13 +70433,213 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
     };
     group.append(title, list, legend);
-    window.addEventListener("topwar:quick-reward-dispatch", (event) => render(event.detail));
-    render(window.TOPWAR_QUICK_REWARD_DISPATCH?.progress?.());
+    window.addEventListener(eventName, (event) => render(event.detail));
+    render(getProgress());
     return group;
   }
 
+  // src/features/full-scan/index.js
+  var KEY2 = "TOPWAR_FULL_SCAN_DISPATCH_SETTINGS_V1";
+  function read2() {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(KEY2) || "{}");
+    } catch {
+      saved = {};
+    }
+    const count = Number(saved.batchSize);
+    return { batchSize: Number.isInteger(count) && count >= 1 && count <= 500 ? count : 3 };
+  }
+  function orderFullScanServers(ids, mode, popularIds = []) {
+    const result = [...ids];
+    if (mode === "random") {
+      for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [result[i], result[j]] = [result[j], result[i]];
+      }
+      return result;
+    }
+    const ranks = new Map(popularIds.map((id, index) => [Number(id), index]));
+    return result.sort((a, b) => mode === "popular" ? (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity) || a - b : a - b);
+  }
+  function fullScanCompleted(row) {
+    return row?.ok === true && !row.stopped && Number(row.errorCount || 0) === 0 && Number(row.mapScan?.totalMoves || 0) > 0 && Number(row.mapScan?.failCount || 0) === 0 && [row.githubUpload, row.rewardUpload, row.fortCacheUpload].every((upload) => upload?.ok === true && upload.queued !== true);
+  }
+  async function runFullScanDispatch({
+    client,
+    state,
+    topwar,
+    scanServer,
+    requestedCount,
+    order = (ids) => ids,
+    notify = () => {
+    },
+    engine = runQuickRewardDispatch,
+    options = {}
+  }) {
+    if (state.watch133?.running || state.watch133?.stopping || state.fullScan?.running || state.ui?.serverSurvey?.running || state.ui?.serverSurveyBatch?.running)
+      throw new Error("진행 중인 조사를 먼저 중지하세요.");
+    state.ui ??= {};
+    state.ui.serverSurvey ??= {};
+    state.ui.serverSurveyBatch ??= {};
+    state.fullScan ??= {};
+    state.fullScan.stopRequested = false;
+    state.ui.serverSurvey.stopping = false;
+    state.ui.serverSurveyBatch.stopping = false;
+    let last = {}, result;
+    const stopped = () => !!(state.fullScan.stopRequested || state.ui.serverSurvey.stopping || state.ui.serverSurveyBatch.stopping);
+    const publish = (detail) => {
+      last = detail;
+      const serverIds = detail.serverIds || [];
+      const batch = state.ui.serverSurveyBatch;
+      batch.running = !!detail.running;
+      batch.mode = "full";
+      batch.distributed = true;
+      batch.dispatch = detail;
+      batch.current = {
+        phase: detail.phase,
+        cycle: detail.cycle,
+        index: detail.currentServerId == null ? 0 : serverIds.indexOf(detail.currentServerId) + 1,
+        total: serverIds.length,
+        serverId: detail.currentServerId,
+        serverIds: [...serverIds]
+      };
+      state.fullScan.running = !!detail.running;
+      state.fullScan.phase = detail.phase;
+      notify(detail);
+    };
+    const dispatchState = { watch133: {}, ui: {} };
+    Object.defineProperty(dispatchState, "connectionGuard", { get: () => state.connectionGuard });
+    try {
+      result = await engine({
+        client,
+        state: dispatchState,
+        topwar,
+        requestedCount,
+        order,
+        notify: publish,
+        label: "풀스캔",
+        recoveryMode: "mapReward",
+        classify: fullScanCompleted,
+        isExternalStop: stopped,
+        cleanup: () => {
+        },
+        stopScan: () => {
+          state.fullScan.stopRequested = true;
+          topwar.requestStopServerSurvey?.();
+        },
+        betweenServerDelay: Math.max(0, Number(options.betweenServerDelay ?? 2e3)),
+        scanServer: async (serverId, meta) => {
+          try {
+            return await scanServer(serverId, meta);
+          } finally {
+            state.ui.serverSurvey.running = false;
+            state.ui.serverSurveyBatch.running = true;
+            state.ui.serverSurveyBatch.mode = "full";
+            state.fullScan.running = true;
+          }
+        }
+      });
+      result = { ...result, stopped: stopped() || !!state.connectionGuard?.disconnected };
+      return result;
+    } finally {
+      state.fullScan.running = false;
+      state.fullScan.phase = "stopped";
+      state.ui.serverSurvey.running = false;
+      state.ui.serverSurvey.stopping = false;
+      state.ui.serverSurveyBatch.running = false;
+      state.ui.serverSurveyBatch.stopping = false;
+      state.ui.serverSurveyBatch.mode = "full";
+      state.ui.serverSurveyBatch.dispatch = { ...last, running: false, currentServerId: null };
+      state.ui.serverSurveyBatch.result = result;
+      notify(state.ui.serverSurveyBatch.dispatch);
+    }
+  }
+  function installFullScanDispatch() {
+    if (window.TOPWAR_FULL_SCAN_DISPATCH) return;
+    let busy = false, progress = {};
+    const publish = (detail) => {
+      progress = detail;
+      window.dispatchEvent(new CustomEvent("topwar:full-scan-dispatch", { detail }));
+    };
+    window.TOPWAR_FULL_SCAN_DISPATCH = {
+      enabled: () => true,
+      busy: () => busy,
+      progress: () => progress,
+      async run({ state, topwar, scanServer, options = {} }) {
+        if (busy) return { ok: true, alreadyRunning: true, distributed: true };
+        if (window.REALPOWER?.getState?.()?.running) throw new Error("Top100조사를 먼저 중지하세요.");
+        const client = createDispatchClient(window.TOPWAR_DATAHUB?.readSettings?.(), { namespace: "full-scan", label: "풀스캔" });
+        busy = true;
+        try {
+          return await runFullScanDispatch({
+            client,
+            state,
+            topwar,
+            scanServer,
+            requestedCount: read2().batchSize,
+            notify: publish,
+            options,
+            order: (ids) => orderFullScanServers(ids, options.serverOrderMode, topwar.getCachedRemoteServerList?.()?.serverIds || [])
+          });
+        } finally {
+          busy = false;
+        }
+      }
+    };
+  }
+  function createFullScanSettings() {
+    const group = document.createElement("section");
+    group.className = "tw-all-settings-group";
+    const title = document.createElement("strong");
+    title.textContent = "풀스캔 공동 조사";
+    const countLabel = document.createElement("label");
+    countLabel.style.cssText = "display:flex;gap:6px;align-items:center;margin-top:7px;font-size:11px";
+    const count = document.createElement("input");
+    count.type = "number";
+    count.min = "1";
+    count.max = "500";
+    count.value = String(read2().batchSize);
+    count.style.cssText = "width:65px;background:#292929;color:#eee;border:1px solid #555;border-radius:4px;padding:4px";
+    countLabel.append(document.createTextNode("한 번에 배정받을 서버 수"), count);
+    const help = document.createElement("p");
+    help.style.cssText = "font-size:10px;color:#999;line-height:1.5;margin:6px 0 0";
+    help.textContent = "풀스캔은 BE의 전체 서버 목록을 나눠 조사합니다. 서버 입력·시즌·역할 필터는 적용하지 않습니다. 전체 완료 후 다음 회차를 시작합니다. BE 풀스캔 분배 API를 먼저 적용하세요.";
+    const message = document.createElement("div");
+    message.className = "tw-all-embedded-result";
+    const save = () => {
+      if (window.TOPWAR_FULL_SCAN_DISPATCH.busy()) return;
+      const batchSize = Number(count.value);
+      if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) {
+        count.value = String(read2().batchSize);
+        message.textContent = "1~500 사이의 정수로 입력하세요.";
+        return;
+      }
+      try {
+        localStorage.setItem(KEY2, JSON.stringify({ batchSize }));
+        message.textContent = "풀스캔 설정 저장 완료";
+      } catch {
+        message.textContent = "설정을 저장하지 못했습니다.";
+      }
+    };
+    count.addEventListener("change", save);
+    window.addEventListener("topwar:full-scan-dispatch", (event) => {
+      count.disabled = !!event.detail.running;
+      message.textContent = event.detail.message || "";
+    });
+    group.append(title, countLabel, help, message);
+    return group;
+  }
+  var createFullScanServerList = () => createQuickRewardServerList({
+    label: "풀스캔",
+    id: "tw-full-scan-server-list",
+    eventName: "topwar:full-scan-dispatch",
+    getProgress: () => window.TOPWAR_FULL_SCAN_DISPATCH?.progress?.()
+  });
+
   // src/integration-ui/main.js
   installQuickRewardDispatch();
+  installFullScanDispatch();
   var PANEL_ID = "topwar-unified-control-panel-v26";
   var INSTALL_FLAG = "__TOPWAR_ALLINONE_UI_V1__";
   var TAB_KEY = "TOPWAR_ALLINONE_ACTIVE_TAB";
@@ -70676,6 +70931,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     settings.className = "tw-all-page";
     settings.dataset.page = "settings";
     settings.append(createQuickRewardDispatchSettings());
+    settings.append(createFullScanSettings());
     const tools = createToolsPage();
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
@@ -70685,6 +70941,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const serverOrder = originalChildren.find((node) => node.id === "tw26-server-order");
     const quickRewardActions = survey.querySelector("#tw26-scan-actions");
     if (quickRewardActions) quickRewardActions.after(createQuickRewardServerList());
+    if (quickRewardActions) quickRewardActions.after(createFullScanServerList());
     const serverOrderLabels = {
       sequential: "번호순",
       popular: "인기순",
