@@ -44685,6 +44685,9 @@ function inspectCurrentProfileItems() {
             current = current.parent
         ) {
 
+            // The current Cocos scene can have active=false while its UI is live.
+            if (current === scene()) return current.activeInHierarchy !== false;
+
             if (
                 current.active ===
                     false ||
@@ -47263,11 +47266,11 @@ function inspectCurrentProfileItems() {
              * 실제 장비 화면이 열리지 않을 수 있다.
              */
             return {
-                ok: true,
-                available:
-                    false,
+                ok: false,
+                unknown: true,
+                available: null,
                 reason:
-                    'HeroEquipWearPanel 미표시',
+                    '타이탄 버튼 호출 후 HeroEquipWearPanel 확인 실패',
                 slots:
                     []
             };
@@ -49752,8 +49755,7 @@ function inspectCurrentProfileItems() {
                      * 특성 개수/완성도는 조사 gate로 사용하지 않는다.
                      * 각성에 한해서 2번 슬롯 전속 스킬 레벨만 gate로 사용한다.
                      */
-                    const titanEligible =
-                        traitEligible;
+                    const titanEligible = true;
 
 
                     const awakeningEligible =
@@ -49794,7 +49796,7 @@ function inspectCurrentProfileItems() {
 
 
                     eligibility.titan.requirement =
-                        '5성 · 120레벨';
+                        '장비 진입 버튼 및 실제 장비 패널 확인';
 
 
                     eligibility.titan.traitGateUsed =
