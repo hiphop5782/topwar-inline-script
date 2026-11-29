@@ -45504,9 +45504,8 @@ function inspectCurrentProfileItems() {
             );
 
 
-        const items =
-            [];
-
+        const items = [];
+        const slotStates = [];
 
         for (
             let index = 0;
@@ -45537,13 +45536,14 @@ function inspectCurrentProfileItems() {
              * LabLevel이 없는 활성 skill 노드는 빈 슬롯일 수 있으므로
              * 실제 판매 정보에서는 제외한다.
              */
+            slotStates.push({ slot: index + 1, empty: !levelText, path: nodePath(node) });
             if (!levelText)
                 continue;
 
 
             items.push({
                 slot:
-                    items.length + 1,
+                    index + 1,
                 nodeIndex:
                     index,
                 levelText,
@@ -45582,7 +45582,8 @@ function inspectCurrentProfileItems() {
             count:
                 items.length,
             items,
-            componentData
+            componentData,
+            slotStates
         };
     }
 
@@ -49495,16 +49496,20 @@ function inspectCurrentProfileItems() {
                         null;
 
 
+                    const exclusiveSkillEmpty = skills?.ok === true &&
+                        skills?.available === true &&
+                        skills?.slotStates?.some(slot => slot.slot === 2 && slot.empty === true);
+
                     const exclusiveSkillLevel =
                         exclusiveSkill
                             ? Number(
                                 exclusiveSkill.level
                               )
-                            : null;
+                            : (exclusiveSkillEmpty ? 0 : null);
 
 
                     const exclusiveSkillLevelKnown =
-                        !!exclusiveSkill &&
+                        (!!exclusiveSkill || exclusiveSkillEmpty) &&
                         Number.isFinite(
                             exclusiveSkillLevel
                         );
@@ -50041,7 +50046,9 @@ function inspectCurrentProfileItems() {
                                 reason:
                                     !traitEligible
                                         ? '각성 조건 미충족: 5성 · 120레벨 필요'
-                                        : `각성 조건 미충족: 2번 슬롯 전속 스킬 Lv${exclusiveSkillLevel} (<5)`,
+                                        : exclusiveSkillEmpty
+                                            ? '각성 조건 미충족: 2번 슬롯 전속 스킬 미장착'
+                                            : `각성 조건 미충족: 2번 슬롯 전속 스킬 Lv${exclusiveSkillLevel} (<5)`,
                                 eligibility: {
                                     star:
                                         heroStar,
