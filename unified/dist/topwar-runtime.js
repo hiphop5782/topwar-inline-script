@@ -70031,9 +70031,16 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     });
     let lease = null, guard = null, fatal = null, completed = [], failed = [], completedCount = 0;
     let cycle = 0, exchanged = false;
+    let batchIds = [], batchCompleted = [], batchFailed = [], currentServerId = null;
+    const progress = () => ({
+      serverIds: [...batchIds],
+      completedServerIds: [...batchCompleted],
+      failedServerIds: [...batchFailed],
+      currentServerId
+    });
     const running = () => watch.runId === runId && watch.running && !state.connectionGuard?.disconnected;
     const publish = (phase, message) => {
-      watch.dispatch = { running: true, phase, cycle, completedCount, message };
+      watch.dispatch = { running: true, phase, cycle, completedCount, message, ...progress() };
       notify({ ...watch.dispatch });
       if (phase !== "scanning") watch.current = { phase, serverId: null, moveIndex: 0, totalMoves: 0 };
     };
@@ -70094,6 +70101,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           serverIds: [...ids],
           serverId: null
         };
+        batchIds = [...ids];
+        batchCompleted = [];
+        batchFailed = [];
         guard = guardFactory({ client, lease, workerId, now, onLost(error) {
           fatal = error;
           watch.lastUnifiedError = error.message;
@@ -70103,6 +70113,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         for (let index = 0; index < ids.length && running(); index++) {
           if (guard.error()) throw guard.error();
           const serverId = ids[index];
+          currentServerId = serverId;
           watch.multiServer.serverIndex = index + 1;
           watch.multiServer.serverId = serverId;
           recovery?.updateServer?.(serverId, "reward");
@@ -70113,6 +70124,10 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
             completed.push(serverId);
             completedCount++;
           } else if (!result?.stopped) failed.push(serverId);
+          batchCompleted = [...completed];
+          batchFailed = [...failed];
+          currentServerId = null;
+          publish("scanned", `서버 ${serverId} · ${result?.stopped ? "조사 중지" : completed.includes(serverId) ? "완료" : "실패·재시도 예정"}`);
           if (result?.stopped) {
             watch.running = false;
             break;
@@ -70164,11 +70179,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           topwar.clearCollected?.({ keepWatch: true });
         } catch {
         }
+        currentServerId = null;
         watch.dispatch = {
           running: false,
           phase: fatal ? "error" : "stopped",
           cycle,
           completedCount,
+          ...progress(),
           message: fatal ? `빠른보상 실패: ${fatal.message}` : `${completedCount}개 서버 처리 완료 · 조사 종료`
         };
         notify({ ...watch.dispatch });
@@ -70201,11 +70218,16 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   function installQuickRewardDispatch() {
     if (window.TOPWAR_QUICK_REWARD_DISPATCH) return;
     let busy = false;
-    const publish = (detail) => window.dispatchEvent(new CustomEvent("topwar:quick-reward-dispatch", { detail }));
+    let lastProgress = {};
+    const publish = (detail) => {
+      lastProgress = detail;
+      window.dispatchEvent(new CustomEvent("topwar:quick-reward-dispatch", { detail }));
+    };
     window.TOPWAR_QUICK_REWARD_DISPATCH = {
       enabled: () => read().enabled,
       settings: read,
       busy: () => busy,
+      progress: () => lastProgress,
       async run({ state, topwar, scanServer, order, overrides = {} }) {
         if (busy) return { ok: true, distributed: true, alreadyRunning: true };
         if (window.REALPOWER?.getState?.()?.running) throw new Error("Top100조사를 먼저 중지하세요.");
@@ -70293,6 +70315,73 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     window.addEventListener("topwar:quick-reward-dispatch", update);
     enabled.disabled = count.disabled = window.TOPWAR_QUICK_REWARD_DISPATCH.busy();
     group.append(title, label, countLabel, help, message);
+    return group;
+  }
+
+  // src/features/quick-reward/progress.js
+  function serverProgressItems(detail = {}) {
+    const completed = new Set(detail.completedServerIds || []);
+    const failed = new Set(detail.failedServerIds || []);
+    return (detail.serverIds || []).filter((id) => Number.isSafeInteger(id) && id > 0).map((serverId) => ({
+      serverId,
+      state: detail.running && serverId === detail.currentServerId ? "current" : completed.has(serverId) ? "completed" : failed.has(serverId) ? "failed" : "pending"
+    }));
+  }
+  function createQuickRewardServerList() {
+    const group = document.createElement("section");
+    group.id = "tw-quick-reward-server-list";
+    group.hidden = true;
+    group.style.cssText = "margin-top:6px;padding:7px;border:1px solid #3b4657;border-radius:6px;background:#20252d";
+    const title = document.createElement("div");
+    title.style.cssText = "font-size:10px;color:#c7d2e2;margin-bottom:6px;line-height:1.4";
+    title.setAttribute("aria-live", "polite");
+    const list = document.createElement("div");
+    list.style.cssText = "position:relative;display:flex;flex-wrap:wrap;gap:4px;max-height:150px;overflow:auto;align-content:flex-start";
+    list.setAttribute("role", "list");
+    list.setAttribute("aria-label", "빠른보상 배정 서버");
+    const legend = document.createElement("div");
+    legend.style.cssText = "margin-top:6px;color:#98a5b8;font-size:9px";
+    legend.textContent = "▶ 조사 중 · ✓ 완료 · ! 실패 · 나머지는 대기";
+    const colors = {
+      current: "background:#2563eb;border-color:#93c5fd;color:#fff;font-weight:800;box-shadow:0 0 0 1px #93c5fd",
+      completed: "background:#163b2e;border-color:#287956;color:#a7f3c4",
+      failed: "background:#48272b;border-color:#a34f59;color:#fecaca",
+      pending: "background:#2d3440;border-color:#485261;color:#bac3d1"
+    };
+    const labels = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
+    const symbols = { current: "▶ ", completed: "✓ ", failed: "! ", pending: "" };
+    const render = (detail = {}) => {
+      const items = serverProgressItems(detail);
+      group.hidden = !items.length;
+      const doneCount = items.filter((item) => item.state === "completed").length;
+      title.textContent = `빠른보상 ${detail.running ? "배정 서버" : "직전 배정"} · ${detail.cycle || "-"}회차 · ${doneCount}/${items.length} 완료`;
+      const previousScroll = list.scrollTop;
+      let current;
+      const chips = items.map((item) => {
+        const chip = document.createElement("span");
+        chip.dataset.serverId = String(item.serverId);
+        chip.dataset.state = item.state;
+        chip.setAttribute("role", "listitem");
+        chip.textContent = `${symbols[item.state]}S${item.serverId}`;
+        chip.title = `서버 ${item.serverId} · ${labels[item.state]}`;
+        chip.style.cssText = "display:inline-flex;align-items:center;border:1px solid;border-radius:4px;padding:4px 5px;font-size:10px;line-height:13px;white-space:nowrap;" + colors[item.state];
+        if (item.state === "current") {
+          chip.setAttribute("aria-current", "step");
+          current = chip;
+        }
+        return chip;
+      });
+      list.replaceChildren(...chips);
+      list.scrollTop = previousScroll;
+      if (current && list.clientHeight > 0) {
+        if (current.offsetTop < list.scrollTop) list.scrollTop = current.offsetTop;
+        else if (current.offsetTop + current.offsetHeight > list.scrollTop + list.clientHeight)
+          list.scrollTop = current.offsetTop + current.offsetHeight - list.clientHeight;
+      }
+    };
+    group.append(title, list, legend);
+    window.addEventListener("topwar:quick-reward-dispatch", (event) => render(event.detail));
+    render(window.TOPWAR_QUICK_REWARD_DISPATCH?.progress?.());
     return group;
   }
 
@@ -70596,6 +70685,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
     }
     const serverOrder = originalChildren.find((node) => node.id === "tw26-server-order");
+    const quickRewardActions = survey.querySelector("#tw26-scan-actions");
+    if (quickRewardActions) quickRewardActions.after(createQuickRewardServerList());
     const serverOrderLabels = {
       sequential: "번호순",
       popular: "인기순",

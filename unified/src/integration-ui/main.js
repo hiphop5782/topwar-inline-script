@@ -1,6 +1,7 @@
 import { mountTruckScannerTool } from "../features/trucks/scanner.js";
 import { mountServerWarRankingTool } from "../features/server-war/ranking.js";
 import { installQuickRewardDispatch, createQuickRewardDispatchSettings } from "../features/quick-reward/index.js";
+import { createQuickRewardServerList } from "../features/quick-reward/progress.js";
 
 installQuickRewardDispatch();
 
@@ -318,6 +319,8 @@ function integrate(panel) {
     }
   }
   const serverOrder = originalChildren.find(node => node.id === "tw26-server-order");
+  const quickRewardActions = survey.querySelector("#tw26-scan-actions");
+  if (quickRewardActions) quickRewardActions.after(createQuickRewardServerList());
   const serverOrderLabels = {
     sequential: "번호순",
     popular: "인기순",

@@ -12,11 +12,16 @@ function read() {
 export function installQuickRewardDispatch() {
   if (window.TOPWAR_QUICK_REWARD_DISPATCH) return;
   let busy = false;
-  const publish = detail => window.dispatchEvent(new CustomEvent("topwar:quick-reward-dispatch", { detail }));
+  let lastProgress = {};
+  const publish = detail => {
+    lastProgress = detail;
+    window.dispatchEvent(new CustomEvent("topwar:quick-reward-dispatch", { detail }));
+  };
   window.TOPWAR_QUICK_REWARD_DISPATCH = {
     enabled: () => read().enabled,
     settings: read,
     busy: () => busy,
+    progress: () => lastProgress,
     async run({ state, topwar, scanServer, order, overrides = {} }) {
       if (busy) return { ok: true, distributed: true, alreadyRunning: true };
       if (window.REALPOWER?.getState?.()?.running) throw new Error("Top100조사를 먼저 중지하세요.");

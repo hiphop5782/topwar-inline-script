@@ -66,9 +66,12 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
   });
   let lease = null, guard = null, fatal = null, completed = [], failed = [], completedCount = 0;
   let cycle = 0, exchanged = false;
+  let batchIds = [], batchCompleted = [], batchFailed = [], currentServerId = null;
+  const progress = () => ({ serverIds: [...batchIds], completedServerIds: [...batchCompleted],
+    failedServerIds: [...batchFailed], currentServerId });
   const running = () => watch.runId === runId && watch.running && !state.connectionGuard?.disconnected;
   const publish = (phase, message) => {
-    watch.dispatch = { running: true, phase, cycle, completedCount, message };
+    watch.dispatch = { running: true, phase, cycle, completedCount, message, ...progress() };
     notify({ ...watch.dispatch });
     if (phase !== "scanning") watch.current = { phase, serverId: null, moveIndex: 0, totalMoves: 0 };
   };
@@ -124,6 +127,9 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
           || ids.some(id => !rawIds.includes(id))) throw new Error("배정받은 서버 목록 밖의 조사는 허용되지 않습니다.");
       watch.multiServer = { running: true, mode: "quickReward", distributed: true,
         cycle, totalServers: ids.length, serverIndex: 0, serverIds: [...ids], serverId: null };
+      batchIds = [...ids];
+      batchCompleted = [];
+      batchFailed = [];
       guard = guardFactory({ client, lease, workerId, now, onLost(error) {
         fatal = error;
         watch.lastUnifiedError = error.message;
@@ -133,6 +139,7 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
       for (let index = 0; index < ids.length && running(); index++) {
         if (guard.error()) throw guard.error();
         const serverId = ids[index];
+        currentServerId = serverId;
         watch.multiServer.serverIndex = index + 1;
         watch.multiServer.serverId = serverId;
         recovery?.updateServer?.(serverId, "reward");
@@ -141,6 +148,10 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
         if (guard.error()) throw guard.error();
         if (successfullyScanned(result)) { completed.push(serverId); completedCount++; }
         else if (!result?.stopped) failed.push(serverId);
+        batchCompleted = [...completed];
+        batchFailed = [...failed];
+        currentServerId = null;
+        publish("scanned", `서버 ${serverId} · ${result?.stopped ? "조사 중지" : completed.includes(serverId) ? "완료" : "실패·재시도 예정"}`);
         if (result?.stopped) { watch.running = false; break; }
         if (index + 1 < ids.length) await wait(betweenServerDelay);
       }
@@ -173,7 +184,8 @@ export async function runQuickRewardDispatch({ client, state, topwar, scanServer
       if (watch.multiServer) watch.multiServer.running = false;
       if (fatal) watch.lastUnifiedError = fatal.message || String(fatal);
       try { topwar.clearCollected?.({ keepWatch: true }); } catch {}
-      watch.dispatch = { running: false, phase: fatal ? "error" : "stopped", cycle, completedCount,
+      currentServerId = null;
+      watch.dispatch = { running: false, phase: fatal ? "error" : "stopped", cycle, completedCount, ...progress(),
         message: fatal ? `빠른보상 실패: ${fatal.message}` : `${completedCount}개 서버 처리 완료 · 조사 종료` };
       notify({ ...watch.dispatch });
       watch.current = { phase: "stopped", serverId: null };

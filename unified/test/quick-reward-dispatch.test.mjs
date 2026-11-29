@@ -2,6 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDispatchClient } from "../src/features/quick-reward/client.js";
 import { runQuickRewardDispatch, startLeaseGuard, successfullyScanned } from "../src/features/quick-reward/runner.js";
+import { serverProgressItems } from "../src/features/quick-reward/progress.js";
+
+test("배정 목록의 순서를 유지하고 현재 서버 하나만 강조한다", () => {
+  const detail = { running: true, serverIds: [4, 2, 9, 1], currentServerId: 9,
+    completedServerIds: [4], failedServerIds: [2] };
+  assert.deepEqual(serverProgressItems(detail), [
+    { serverId: 4, state: "completed" }, { serverId: 2, state: "failed" },
+    { serverId: 9, state: "current" }, { serverId: 1, state: "pending" }
+  ]);
+  assert.equal(serverProgressItems({ ...detail, running: false }).some(item => item.state === "current"), false);
+});
+
+test("현재 서버 진행 알림에는 배정 목록과 완료 상태의 독립된 스냅샷을 담는다", async () => {
+  const f = fixture([assigned([1, 2]), { status: "COMPLETE", cycle: 1 }]);
+  await runQuickRewardDispatch(f.options);
+  const scans = f.notices.filter(detail => detail.phase === "scanning");
+  assert.deepEqual(scans.map(detail => detail.currentServerId), [1, 2]);
+  assert.deepEqual(scans[0].serverIds, [1, 2]);
+  assert.deepEqual(scans[0].completedServerIds, []);
+  assert.deepEqual(scans[1].completedServerIds, [1]);
+  assert.deepEqual(f.notices.at(-1).completedServerIds, [1, 2]);
+  assert.equal(f.notices.at(-1).currentServerId, null);
+});
 
 const uploaded = { ok: true, completed: true, rewardUpload: { ok: true }, rewardCount: 0 };
 const assigned = (ids, cycle = 1, token = `lease-${cycle}`) => ({ status: "ASSIGNED", cycle,
