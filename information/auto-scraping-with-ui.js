@@ -11247,6 +11247,7 @@ function inspectCurrentProfileItems() {
         options = {}
     ) {
 
+        const existingTitanPanel = findActiveNodeByName('HeroEquipWearPanel');
         const entry =
             findHeroDetailButton({
                 name:
@@ -11256,7 +11257,7 @@ function inspectCurrentProfileItems() {
             });
 
 
-        if (!entry) {
+        if (!entry && !existingTitanPanel) {
 
             return {
                 ok: true,
@@ -11270,7 +11271,7 @@ function inspectCurrentProfileItems() {
         }
 
 
-        const pressed =
+        const pressed = existingTitanPanel ? { ok: true } :
             await pressGameButton(
                 entry.id,
                 {
@@ -11399,6 +11400,10 @@ function inspectCurrentProfileItems() {
                             }
 
 
+                            const wearComponent = liveRow.node?.getComponent?.('HeroEquipWearItem');
+                            if (wearComponent && 'equipUid' in wearComponent && !wearComponent.equipUid) {
+                                return { ok: true, slot, equipped: false, reason: '장비 ID 없음: 미장착' };
+                            }
                             const openResult =
                                 await pressGameButton(
                                     liveRow.id,
@@ -11437,24 +11442,6 @@ function inspectCurrentProfileItems() {
 
 
                             if (!detail) {
-
-                                if (
-                                    !String(
-                                        liveRow.text ||
-                                        ''
-                                    ).trim()
-                                ) {
-
-                                    return {
-                                        ok: true,
-                                        slot,
-                                        equipped:
-                                            false,
-                                        reason:
-                                            '착용 장비 없음'
-                                    };
-                                }
-
 
                                 return {
                                     ok: false,
@@ -11548,7 +11535,7 @@ function inspectCurrentProfileItems() {
             }
 
 
-            await closeSalePanelByName(
+            if (!options.keepPanelOpen) await closeSalePanelByName(
                 'HeroEquipWearPanel',
                 {
                     timeout:
@@ -11558,7 +11545,7 @@ function inspectCurrentProfileItems() {
             );
 
 
-            await saleWaitForNode(
+            if (!options.keepPanelOpen) await saleWaitForNode(
                 'HeroDetailPopup2024',
                 {
                     timeout:
@@ -11573,6 +11560,68 @@ function inspectCurrentProfileItems() {
         }
     }
 
+
+    function readTitanScanIdentity() {
+        const panel = findActiveNodeByName('HeroEquipWearPanel');
+        if (!panel) return null;
+        const component = panel.getComponent?.('HeroEquipWearPanel') ||
+            (panel._components || []).find(value => componentName(value) === 'HeroEquipWearPanel');
+        const heroId = Number(component?._heroId);
+        if (!Number.isSafeInteger(heroId) || heroId <= 0) return null;
+        const name = collectTextsUnderNode(panel).find(row => /\/wearNode\/namenode\/name$/.test(row.path || ''))?.text || '';
+        const equipment = saleFindNodes(panel, node => /\/wearNode\/ui\/\d+\/Item$/.test(nodePath(node)))
+            .map(node => ({ path: nodePath(node), uid: String(node.getComponent?.('HeroEquipWearItem')?.equipUid || '') }));
+        return { heroId, name, signature: JSON.stringify([heroId, name, equipment]) };
+    }
+
+    async function collectTitanSweep(options = {}) {
+        const first = readTitanScanIdentity();
+        if (!first) return { ok: false, reason: '타이탄 장비 화면을 먼저 열어 주세요.', items: [] };
+        const result = { ok: false, complete: false, startedAt: new Date().toISOString(),
+            scope: '타이탄 화면의 오른쪽 화살표로 전환 가능한 영웅', items: [], reason: null };
+        const visited = new Set();
+        const maxHeroes = Math.min(500, Math.max(1, Number(options.maxHeroes) || 300));
+        try {
+            for (let index = 0; index < maxHeroes && !disposed; index++) {
+                const current = readTitanScanIdentity();
+                if (!current || visited.has(current.heroId)) throw new Error('현재 영웅 식별 실패 또는 예상하지 못한 중복');
+                visited.add(current.heroId);
+                options.onProgress?.({ count: result.items.length, name: current.name, heroId: current.heroId });
+                const data = await collectCurrentHeroTitan({ ...options, keepPanelOpen: true });
+                if (readTitanScanIdentity()?.heroId !== current.heroId) throw new Error('수집 도중 영웅이 변경됐습니다.');
+                result.items.push({ heroId: current.heroId, name: current.name, ...data });
+                if (!data.ok) throw new Error(data.reason || '타이탄 슬롯 수집 실패');
+                const next = saleFindButtonRow(row => row.enabled && row.supported &&
+                    /\/HeroEquipWearPanel\/wearNode\/namenode\/rightBtn$/.test(row.path || '') &&
+                    row.events?.some(event => event.handler === 'onChangeHeroNextBtnClick'));
+                if (!next) throw new Error('오른쪽 전환 버튼 없음: 전체 순회 여부를 확인하지 못했습니다.');
+                const pressed = await pressGameButton(next.id, { waitMs: 100 });
+                if (!pressed?.ok) throw new Error(pressed?.reason || '영웅 전환 실패');
+                const deadline = Date.now() + (options.switchTimeout || 6000);
+                let signature = '', stableSince = 0, changed = null;
+                while (!disposed && Date.now() < deadline) {
+                    const live = readTitanScanIdentity();
+                    if (live && live.heroId !== current.heroId) {
+                        if (live.signature !== signature) { signature = live.signature; stableSince = Date.now(); }
+                        if (Date.now() - stableSince >= 650) { changed = live; break; }
+                    } else { signature = ''; stableSince = 0; }
+                    await saleSleep(80);
+                }
+                if (!changed) throw new Error('영웅 전환 확인 시간 초과');
+                if (changed.heroId === first.heroId) { result.complete = true; result.ok = true; break; }
+                if (visited.has(changed.heroId)) throw new Error('시작 영웅 이외의 중복 영웅으로 전환됐습니다.');
+            }
+            if (!result.complete && !result.reason) result.reason = disposed ? '조사기 종료' : '순회 제한에 도달했습니다.';
+        } catch (error) { result.reason = error?.message || String(error); }
+        finally {
+            // Keep partial results and the current screen available when diagnosis is needed.
+            result.count = result.items.length;
+            result.equippedHeroCount = result.items.filter(item => item.equippedCount > 0).length;
+            result.finishedAt = new Date().toISOString();
+            window.TOPWAR_TITAN_SCAN_DATA = result;
+        }
+        return result;
+    }
 
     function awakenEffectTexts(
         rows,
@@ -22781,6 +22830,9 @@ function inspectCurrentProfileItems() {
             () =>
                 collectCurrentHeroSkills(),
 
+        collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
+        getTitanSweepData: () => window.TOPWAR_TITAN_SCAN_DATA || null,
+
         readHeroDetailIdentity:
             () =>
                 readHeroDetailIdentity(),
@@ -23222,6 +23274,21 @@ function inspectCurrentProfileItems() {
             }
         );
 
+
+    saleToolButton('타이탄 연속 조사', async () => {
+        const result = await api.collectTitanSweep({
+            onProgress: event => log('타이탄 조사', `${event.count + 1}번째 · ${event.name} (${event.heroId})`)
+        });
+        log('타이탄 연속 조사 결과', result);
+        if (!result?.ok) alert(result?.reason || '타이탄 조사 실패');
+        else alert(`타이탄 조사 완료: ${result.count}명 · 장비 보유 ${result.equippedHeroCount}명`);
+    });
+    saleToolButton('타이탄 결과 복사', async () => {
+        const data = api.getTitanSweepData();
+        if (!data) return alert('타이탄 조사 결과가 없습니다.');
+        const copied = await copyTextToClipboard(JSON.stringify(data, null, 2));
+        if (!copied.ok) alert('복사 실패');
+    });
 
     const traitInspectButton =
         saleToolButton(
