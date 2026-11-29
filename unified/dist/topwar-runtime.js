@@ -55640,8 +55640,11 @@ function inspectCurrentProfileItems() {
                  * 실제 캡처된 프로필 버튼
                  */
                 if (
-                    component ===
-                        'NMainUI'
+                    (
+                        component === 'NMainUI' ||
+                        (component === 'PlayerHead' &&
+                         /\/MainUIWrapper\/NMainUIVB\/Top\/mainTopNode\/AuthorBtn\//.test('/' + nodePath(node)))
+                    )
                     &&
                     handler ===
                         'checkUserAuthor'
@@ -55754,7 +55757,7 @@ function inspectCurrentProfileItems() {
         return {
             ok: false,
             reason:
-                'NMainUI.checkUserAuthor가 연결된 AuthorBtn을 찾지 못함',
+                '자기 프로필의 checkUserAuthor 버튼을 찾지 못함',
             current
         };
     }
@@ -55861,8 +55864,7 @@ function inspectCurrentProfileItems() {
 
 
         if (
-            componentName !==
-                'NMainUI'
+            event !== target.event
             ||
             handlerName !==
                 'checkUserAuthor'
