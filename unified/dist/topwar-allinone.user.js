@@ -18876,7 +18876,7 @@ TOPWAR.clearThiefQueue()
       if (!Number.isFinite(targetServerId) || targetServerId <= 0) {
         return { ok: false, completed: false, serverId, reason: "invalid serverId" };
       }
-      if ((TOPWAR.mapSurveyServerIds?.([targetServerId]) ?? [targetServerId]).length === 0) {
+      if (options.dispatched !== true && (TOPWAR.mapSurveyServerIds?.([targetServerId]) ?? [targetServerId]).length === 0) {
         return { ok: false, completed: false, skipped: true, serverId: targetServerId, reason: "non-normal map server excluded" };
       }
 
@@ -19507,6 +19507,14 @@ TOPWAR.clearThiefQueue()
     TOPWAR.rewardCacheFirstOrder = serverIds => prioritizeUnifiedFortCachedServers(serverIds);
 
     async function runUnifiedFinderForServers(serverIds, overrides = {}) {
+      if (window.TOPWAR_QUICK_REWARD_DISPATCH?.enabled?.()) {
+        return window.TOPWAR_QUICK_REWARD_DISPATCH.run({
+          state, topwar: TOPWAR, overrides,
+          scanServer: (serverId, meta) => scanUnifiedFinderServer(serverId,
+            { ...overrides, githubUpload: true, dispatched: true }, meta),
+          order: ids => prioritizeUnifiedFortCachedServers(applyServerOrder(ids)).serverIds
+        });
+      }
     window.TOPWAR_REWARD_TRACKER?.stop?.("unified-reward-finder-start");
       const requestedIds = parseServerIdsStrict(serverIds);
       const allIds = TOPWAR.mapSurveyServerIds?.(requestedIds) ?? requestedIds;
@@ -19790,7 +19798,9 @@ TOPWAR.clearThiefQueue()
       const runningLabel = thiefOnlyRunning
         ? `도둑찾기${watchStopping ? " 중지 중" : ` ${thiefMulti.serverIndex ?? 0}/${thiefMulti.totalServers ?? "-"} · ${thiefMulti.cycle ?? 1}회차`}`
         : quickRewardRunning
-          ? `빠른보상${watchStopping ? " 중지 중" : ` ${watch.current?.moveIndex ?? 0}/${watch.current?.totalMoves ?? "-"}`}`
+          ? watch.multiServer?.distributed
+            ? `빠른보상 공동${watchStopping ? " 중지 중" : ` ${watch.dispatch?.cycle || "-"}회차 · ${watch.dispatch?.phase === "waiting" ? "배정 대기" : `${watch.multiServer.serverIndex || 0}/${watch.multiServer.totalServers || "-"}`}`}`
+            : `빠른보상${watchStopping ? " 중지 중" : ` ${watch.current?.moveIndex ?? 0}/${watch.current?.totalMoves ?? "-"}`}`
         : surveyRunning
           ? `${activeSurveyMode === "map" ? "지도스캔" : "풀스캔"} ${current.index ?? "-"}/${current.total ?? "-"}`
           : realPowerRunning
@@ -19886,9 +19896,10 @@ TOPWAR.clearThiefQueue()
           return;
         }
 
-        const serverIds = await resolveMapSurveyServerIds();
+        const cooperativeQuickReward = window.TOPWAR_QUICK_REWARD_DISPATCH?.enabled?.() === true;
+        const serverIds = cooperativeQuickReward ? [] : await resolveMapSurveyServerIds();
 
-        if (!serverIds.length) {
+        if (!cooperativeQuickReward && !serverIds.length) {
           window.TOPWAR_RECOVERY?.clear?.("reward-no-server");
           alert(explicitInputServerIds().length
             ? "입력한 서버 중 현재 지도 대상 및 담당 필터에 해당하는 서버가 없습니다. 역할을 전체 (필터 없음)로 선택하거나 서버 목록을 확인하세요."
@@ -69877,7 +69888,414 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     status.textContent = "서버전 개인랭킹 도구 연결 완료";
   }
 
+  // src/features/quick-reward/client.js
+  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var newWorkerId = () => globalThis.crypto?.randomUUID?.() || `qr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  function createDispatchClient(settings, { fetchImpl = globalThis.fetch, delay = sleep2, uuid = newWorkerId, timeout = 8e3 } = {}) {
+    const baseUrl = String(settings?.baseUrl || "").replace(/\/+$/, "");
+    if (!baseUrl || !settings?.scannerId || !settings?.key)
+      throw new Error("설정에서 DataHub 조사기 ID와 API 키를 먼저 저장하세요.");
+    return {
+      async request(operation, body, { attempts = 3 } = {}) {
+        const requestId = uuid();
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeout);
+          try {
+            const response = await fetchImpl(`${baseUrl}/api/v1/quick-reward/${operation}`, {
+              method: "POST",
+              mode: "cors",
+              cache: "no-store",
+              credentials: "omit",
+              headers: {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${settings.key}`,
+                "X-Scanner-Id": settings.scannerId,
+                "X-Request-Id": requestId
+              },
+              body: JSON.stringify(body),
+              signal: controller.signal
+            });
+            let value;
+            try {
+              value = await response.json();
+            } catch {
+              if (response.ok) throw new Error("빠른보상 분배 API의 JSON 응답을 읽지 못했습니다.");
+              value = null;
+            }
+            if (!response.ok) {
+              const message = response.status === 404 ? "BE에 빠른보상 분배 API가 없습니다. 전달한 BE 파일을 적용하고 재시작하세요." : response.status === 401 || response.status === 403 ? "DataHub 조사기 ID와 API 키를 확인하세요." : value?.message || value?.error || `HTTP ${response.status}`;
+              const error = new Error(message);
+              error.status = response.status;
+              throw error;
+            }
+            if (!value || typeof value !== "object") throw new Error("빠른보상 분배 응답이 비어 있습니다.");
+            return value;
+          } catch (error) {
+            if (error.status && error.status < 500 || attempt === attempts - 1) throw error;
+          } finally {
+            clearTimeout(timer);
+          }
+          await delay(500 * (attempt + 1));
+        }
+      }
+    };
+  }
+
+  // src/features/quick-reward/runner.js
+  function successfullyScanned(result) {
+    if (result?.ok !== true || result.completed !== true || result.stopped || Number(result.failCount || 0) > 0) return false;
+    if (result.skipped === true && result.scanMode === "fort-fast-empty") return true;
+    return result.rewardUpload?.ok === true && result.rewardUpload?.queued !== true;
+  }
+  function startLeaseGuard({
+    client,
+    lease,
+    workerId,
+    onLost,
+    now = Date.now,
+    setTimer = setInterval,
+    clearTimer = clearInterval
+  }) {
+    let stopped = false, lost = null, pending = null;
+    let nextHeartbeat = now() + Math.max(100, Number(lease.heartbeatIntervalMillis) || 3e4);
+    let expiry = Date.parse(lease.expiresAt);
+    const lose = (error) => {
+      if (lost) return;
+      lost = error;
+      onLost(error);
+    };
+    const tick = () => {
+      if (stopped || lost) return;
+      if (!Number.isFinite(expiry) || now() >= expiry - 1500) {
+        lose(new Error("빠른보상 예약 유지 시간을 초과하여 조사를 중지했습니다."));
+        return;
+      }
+      if (pending || now() < nextHeartbeat) return;
+      nextHeartbeat = now() + Math.max(100, Number(lease.heartbeatIntervalMillis) || 3e4);
+      pending = client.request("heartbeat", { workerId, cycle: lease.cycle, leaseToken: lease.leaseToken }).then((response) => {
+        if (response.status !== "RENEWED" || response.leaseToken !== lease.leaseToken || response.cycle !== lease.cycle)
+          throw new Error("빠른보상 예약 연장 응답이 올바르지 않습니다.");
+        expiry = Date.parse(response.expiresAt);
+        lease.expiresAt = response.expiresAt;
+      }).catch((error) => {
+        if (error.status === 409 || error.status === 401 || error.status === 403) lose(error);
+      }).finally(() => {
+        pending = null;
+      });
+    };
+    const timer = setTimer(tick, 200);
+    tick();
+    return {
+      error: () => lost,
+      async stop() {
+        stopped = true;
+        clearTimer(timer);
+        if (pending) await pending;
+      }
+    };
+  }
+  async function runQuickRewardDispatch({
+    client,
+    state,
+    topwar,
+    scanServer,
+    requestedCount,
+    order = (ids) => ids,
+    notify = () => {
+    },
+    workerId = newWorkerId(),
+    now = Date.now,
+    delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    guardFactory = startLeaseGuard,
+    recovery = globalThis.window?.TOPWAR_RECOVERY,
+    betweenServerDelay = 1e3
+  }) {
+    const watch = state.watch133;
+    if (watch.running || watch.stopping || state.ui?.serverSurvey?.running || state.ui?.serverSurveyBatch?.running)
+      throw new Error("진행 중인 조사를 먼저 중지하세요.");
+    if (!topwar.mapCtrl?.()) throw new Error("월드맵 화면에서 빠른보상을 시작하세요.");
+    const runId = Number(watch.runId || 0) + 1;
+    Object.assign(watch, {
+      runId,
+      running: true,
+      stopping: false,
+      paused: false,
+      quickRewardOnly: true,
+      operation: "quickReward",
+      lastUnifiedError: null,
+      multiServer: { running: true, mode: "quickReward", distributed: true, cycle: 0, totalServers: 0, serverIndex: 0 }
+    });
+    let lease = null, guard = null, fatal = null, completed = [], failed = [], completedCount = 0;
+    let cycle = 0, exchanged = false;
+    const running = () => watch.runId === runId && watch.running && !state.connectionGuard?.disconnected;
+    const publish = (phase, message) => {
+      watch.dispatch = { running: true, phase, cycle, completedCount, message };
+      notify({ ...watch.dispatch });
+      if (phase !== "scanning") watch.current = { phase, serverId: null, moveIndex: 0, totalMoves: 0 };
+    };
+    const wait = async (milliseconds) => {
+      const end = now() + milliseconds;
+      while (running() && now() < end) await delay(Math.min(200, end - now()));
+    };
+    const workBody = () => ({
+      workerId,
+      requestedCount,
+      ...lease ? { cycle: lease.cycle, leaseToken: lease.leaseToken, completedServerIds: [...completed], failedServerIds: [...failed] } : {}
+    });
+    const stopGuard = async () => {
+      const current = guard;
+      if (!current) return;
+      await current.stop();
+      if (current.error()) throw current.error();
+      guard = null;
+    };
+    try {
+      while (running()) {
+        await stopGuard();
+        publish("dispatch", "빠른보상 서버를 배정받는 중…");
+        const response = await client.request("work", workBody());
+        exchanged = true;
+        completed = [];
+        failed = [];
+        lease = null;
+        cycle = Number(response.cycle);
+        if (!Number.isSafeInteger(cycle) || cycle < 0) throw new Error("분배 API의 회차가 올바르지 않습니다.");
+        if (response.status === "COMPLETE") {
+          publish("complete", "전체 서버 조사 완료");
+          break;
+        }
+        if (["WAITING", "WAITING_FOR_SERVER_LIST"].includes(response.status)) {
+          publish("waiting", response.status === "WAITING_FOR_SERVER_LIST" ? "BE의 조사 대상 서버 목록을 기다리는 중…" : `${cycle}회차 · 다른 조사기의 완료를 기다리는 중…`);
+          await wait(Math.min(6e4, Math.max(1e3, Number(response.retryAfterMillis) || 5e3)));
+          continue;
+        }
+        if (response.status !== "ASSIGNED" || typeof response.leaseToken !== "string" || !response.leaseToken)
+          throw new Error("빠른보상 배정 응답이 올바르지 않습니다.");
+        lease = response;
+        const rawIds = response.serverIds;
+        if (!Array.isArray(rawIds) || !rawIds.length || rawIds.length > 500 || rawIds.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(rawIds).size !== rawIds.length)
+          throw new Error("빠른보상 배정 서버 목록이 올바르지 않습니다.");
+        if (!Number.isFinite(Date.parse(response.expiresAt)) || Date.parse(response.expiresAt) <= now() + 1500)
+          throw new Error("수신한 빠른보상 예약이 만료되었습니다. 다시 시작하세요.");
+        if (!running()) break;
+        const ids = order([...rawIds]);
+        if (!Array.isArray(ids) || ids.length !== rawIds.length || new Set(ids).size !== ids.length || ids.some((id) => !rawIds.includes(id))) throw new Error("배정받은 서버 목록 밖의 조사는 허용되지 않습니다.");
+        watch.multiServer = {
+          running: true,
+          mode: "quickReward",
+          distributed: true,
+          cycle,
+          totalServers: ids.length,
+          serverIndex: 0,
+          serverIds: [...ids],
+          serverId: null
+        };
+        guard = guardFactory({ client, lease, workerId, now, onLost(error) {
+          fatal = error;
+          watch.lastUnifiedError = error.message;
+          watch.running = false;
+          watch.stopping = true;
+        } });
+        for (let index = 0; index < ids.length && running(); index++) {
+          if (guard.error()) throw guard.error();
+          const serverId = ids[index];
+          watch.multiServer.serverIndex = index + 1;
+          watch.multiServer.serverId = serverId;
+          recovery?.updateServer?.(serverId, "reward");
+          publish("scanning", `${cycle}회차 · 배정 ${ids.length}개 중 ${index + 1}번째 · 서버 ${serverId}`);
+          const result = await scanServer(serverId, { cycle, serverIndex: index + 1, totalServers: ids.length });
+          if (guard.error()) throw guard.error();
+          if (successfullyScanned(result)) {
+            completed.push(serverId);
+            completedCount++;
+          } else if (!result?.stopped) failed.push(serverId);
+          if (result?.stopped) {
+            watch.running = false;
+            break;
+          }
+          if (index + 1 < ids.length) await wait(betweenServerDelay);
+        }
+      }
+    } catch (error) {
+      fatal = error;
+      watch.lastUnifiedError = error.message || String(error);
+    } finally {
+      try {
+        await stopGuard();
+      } catch (error) {
+        fatal ||= error;
+      }
+      if (lease && !fatal) {
+        try {
+          if (completed.length || failed.length) {
+            const final = await client.request("work", workBody(), { attempts: 1 });
+            lease = final.status === "ASSIGNED" ? final : null;
+          }
+        } catch (error) {
+          fatal ||= error;
+        }
+      }
+      if (lease) {
+        try {
+          await client.request("release", { workerId, cycle: lease.cycle, leaseToken: lease.leaseToken }, { attempts: 1 });
+        } catch (error) {
+          if (error.status !== 409) console.warn("[TopWar QuickReward] 예약 반납 실패. BE에서 만료 후 회수합니다.", error.message);
+        }
+      }
+      if (watch.runId === runId) {
+        Object.assign(watch, {
+          running: false,
+          stopping: false,
+          operation: null,
+          quickRewardOnly: false,
+          quickRewardMap: null,
+          quickRewardServerId: null,
+          quickReward901Count: 0,
+          quickRewardBaseSeen: 0,
+          quickRewardLast901At: null
+        });
+        if (watch.multiServer) watch.multiServer.running = false;
+        if (fatal) watch.lastUnifiedError = fatal.message || String(fatal);
+        try {
+          topwar.clearCollected?.({ keepWatch: true });
+        } catch {
+        }
+        watch.dispatch = {
+          running: false,
+          phase: fatal ? "error" : "stopped",
+          cycle,
+          completedCount,
+          message: fatal ? `빠른보상 실패: ${fatal.message}` : `${completedCount}개 서버 처리 완료 · 조사 종료`
+        };
+        notify({ ...watch.dispatch });
+        watch.current = { phase: "stopped", serverId: null };
+      }
+    }
+    return {
+      ok: !fatal,
+      stopped: true,
+      cycle,
+      completedCount,
+      distributed: true,
+      reason: fatal?.message || null,
+      connected: exchanged
+    };
+  }
+
+  // src/features/quick-reward/index.js
+  var KEY = "TOPWAR_QUICK_REWARD_DISPATCH_SETTINGS_V1";
+  function read() {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+    } catch {
+      saved = {};
+    }
+    const count = Number(saved.batchSize);
+    return { enabled: saved.enabled !== false, batchSize: Number.isInteger(count) && count >= 1 && count <= 500 ? count : 10 };
+  }
+  function installQuickRewardDispatch() {
+    if (window.TOPWAR_QUICK_REWARD_DISPATCH) return;
+    let busy = false;
+    const publish = (detail) => window.dispatchEvent(new CustomEvent("topwar:quick-reward-dispatch", { detail }));
+    window.TOPWAR_QUICK_REWARD_DISPATCH = {
+      enabled: () => read().enabled,
+      settings: read,
+      busy: () => busy,
+      async run({ state, topwar, scanServer, order, overrides = {} }) {
+        if (busy) return { ok: true, distributed: true, alreadyRunning: true };
+        if (window.REALPOWER?.getState?.()?.running) throw new Error("Top100조사를 먼저 중지하세요.");
+        const required = [
+          "getFortCacheEntry",
+          "saveFortLocations",
+          "buildScanCoords",
+          "buildScanPlan",
+          "moveMapToStableUnified",
+          "clearCollected",
+          "collectRewardsFromRecent901",
+          "uploadRewardServerResults"
+        ];
+        const missing = required.filter((name) => typeof topwar[name] !== "function");
+        if (missing.length) throw new Error(`빠른보상 필수 API 누락: ${missing.join(", ")}`);
+        const settings = read();
+        const client = createDispatchClient(window.TOPWAR_DATAHUB?.readSettings?.());
+        busy = true;
+        window.TOPWAR_REWARD_TRACKER?.stop?.("quick-reward-dispatch-start");
+        publish({ running: true, message: "빠른보상 공동 조사를 시작하는 중…" });
+        try {
+          return await runQuickRewardDispatch({
+            client,
+            state,
+            topwar,
+            scanServer,
+            order,
+            requestedCount: settings.batchSize,
+            notify: publish,
+            betweenServerDelay: Math.max(0, Number(overrides.betweenServerDelay ?? 1e3))
+          });
+        } finally {
+          busy = false;
+        }
+      }
+    };
+  }
+  function createQuickRewardDispatchSettings() {
+    const group = document.createElement("section");
+    group.className = "tw-all-settings-group";
+    const title = document.createElement("strong");
+    title.textContent = "빠른보상 공동 조사";
+    const label = document.createElement("label");
+    label.style.cssText = "display:flex;gap:5px;align-items:center;font-size:11px";
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = read().enabled;
+    label.append(enabled, document.createTextNode("BE에서 서버 자동 배정"));
+    const countLabel = document.createElement("label");
+    countLabel.style.cssText = "display:flex;gap:6px;align-items:center;margin-top:7px;font-size:11px";
+    const count = document.createElement("input");
+    count.type = "number";
+    count.min = "1";
+    count.max = "500";
+    count.value = String(read().batchSize);
+    count.style.cssText = "width:65px;background:#292929;color:#eee;border:1px solid #555;border-radius:4px;padding:4px";
+    countLabel.append(document.createTextNode("한 번에 배정받을 서버 수"), count);
+    const help = document.createElement("p");
+    help.style.cssText = "font-size:10px;color:#999;line-height:1.5;margin:6px 0 0";
+    help.textContent = "저장 후 조사 탭의 빠른보상을 누르세요. 공동 조사에서는 BE 전체 대상 목록을 사용하며, 전체 완료 후 다음 회차를 시작합니다. 개수는 BE 허용 범위 안에서 지정하세요.";
+    const message = document.createElement("div");
+    message.className = "tw-all-embedded-result";
+    const save = () => {
+      if (window.TOPWAR_QUICK_REWARD_DISPATCH.busy()) return;
+      const batchSize = Number(count.value);
+      if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) {
+        count.value = String(read().batchSize);
+        message.textContent = "배정 개수는 1~500 사이의 정수로 입력하세요.";
+        return;
+      }
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ enabled: enabled.checked, batchSize }));
+        message.textContent = "빠른보상 설정 저장 완료";
+      } catch {
+        message.textContent = "설정을 저장하지 못했습니다.";
+      }
+    };
+    enabled.addEventListener("change", save);
+    count.addEventListener("change", save);
+    const update = (event) => {
+      const detail = event.detail;
+      enabled.disabled = count.disabled = !!detail.running;
+      message.textContent = detail.message || "";
+    };
+    window.addEventListener("topwar:quick-reward-dispatch", update);
+    enabled.disabled = count.disabled = window.TOPWAR_QUICK_REWARD_DISPATCH.busy();
+    group.append(title, label, countLabel, help, message);
+    return group;
+  }
+
   // src/integration-ui/main.js
+  installQuickRewardDispatch();
   var PANEL_ID = "topwar-unified-control-panel-v26";
   var INSTALL_FLAG = "__TOPWAR_ALLINONE_UI_V1__";
   var TAB_KEY = "TOPWAR_ALLINONE_ACTIVE_TAB";
@@ -70168,6 +70586,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const settings = document.createElement("section");
     settings.className = "tw-all-page";
     settings.dataset.page = "settings";
+    settings.append(createQuickRewardDispatchSettings());
     const tools = createToolsPage();
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {

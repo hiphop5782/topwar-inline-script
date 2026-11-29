@@ -18874,7 +18874,7 @@ TOPWAR.clearThiefQueue()
       if (!Number.isFinite(targetServerId) || targetServerId <= 0) {
         return { ok: false, completed: false, serverId, reason: "invalid serverId" };
       }
-      if ((TOPWAR.mapSurveyServerIds?.([targetServerId]) ?? [targetServerId]).length === 0) {
+      if (options.dispatched !== true && (TOPWAR.mapSurveyServerIds?.([targetServerId]) ?? [targetServerId]).length === 0) {
         return { ok: false, completed: false, skipped: true, serverId: targetServerId, reason: "non-normal map server excluded" };
       }
 
@@ -19505,6 +19505,14 @@ TOPWAR.clearThiefQueue()
     TOPWAR.rewardCacheFirstOrder = serverIds => prioritizeUnifiedFortCachedServers(serverIds);
 
     async function runUnifiedFinderForServers(serverIds, overrides = {}) {
+      if (window.TOPWAR_QUICK_REWARD_DISPATCH?.enabled?.()) {
+        return window.TOPWAR_QUICK_REWARD_DISPATCH.run({
+          state, topwar: TOPWAR, overrides,
+          scanServer: (serverId, meta) => scanUnifiedFinderServer(serverId,
+            { ...overrides, githubUpload: true, dispatched: true }, meta),
+          order: ids => prioritizeUnifiedFortCachedServers(applyServerOrder(ids)).serverIds
+        });
+      }
     window.TOPWAR_REWARD_TRACKER?.stop?.("unified-reward-finder-start");
       const requestedIds = parseServerIdsStrict(serverIds);
       const allIds = TOPWAR.mapSurveyServerIds?.(requestedIds) ?? requestedIds;
@@ -19788,7 +19796,9 @@ TOPWAR.clearThiefQueue()
       const runningLabel = thiefOnlyRunning
         ? `도둑찾기${watchStopping ? " 중지 중" : ` ${thiefMulti.serverIndex ?? 0}/${thiefMulti.totalServers ?? "-"} · ${thiefMulti.cycle ?? 1}회차`}`
         : quickRewardRunning
-          ? `빠른보상${watchStopping ? " 중지 중" : ` ${watch.current?.moveIndex ?? 0}/${watch.current?.totalMoves ?? "-"}`}`
+          ? watch.multiServer?.distributed
+            ? `빠른보상 공동${watchStopping ? " 중지 중" : ` ${watch.dispatch?.cycle || "-"}회차 · ${watch.dispatch?.phase === "waiting" ? "배정 대기" : `${watch.multiServer.serverIndex || 0}/${watch.multiServer.totalServers || "-"}`}`}`
+            : `빠른보상${watchStopping ? " 중지 중" : ` ${watch.current?.moveIndex ?? 0}/${watch.current?.totalMoves ?? "-"}`}`
         : surveyRunning
           ? `${activeSurveyMode === "map" ? "지도스캔" : "풀스캔"} ${current.index ?? "-"}/${current.total ?? "-"}`
           : realPowerRunning
@@ -19884,9 +19894,10 @@ TOPWAR.clearThiefQueue()
           return;
         }
 
-        const serverIds = await resolveMapSurveyServerIds();
+        const cooperativeQuickReward = window.TOPWAR_QUICK_REWARD_DISPATCH?.enabled?.() === true;
+        const serverIds = cooperativeQuickReward ? [] : await resolveMapSurveyServerIds();
 
-        if (!serverIds.length) {
+        if (!cooperativeQuickReward && !serverIds.length) {
           window.TOPWAR_RECOVERY?.clear?.("reward-no-server");
           alert(explicitInputServerIds().length
             ? "입력한 서버 중 현재 지도 대상 및 담당 필터에 해당하는 서버가 없습니다. 역할을 전체 (필터 없음)로 선택하거나 서버 목록을 확인하세요."

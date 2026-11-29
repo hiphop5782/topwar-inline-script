@@ -1,5 +1,8 @@
 import { mountTruckScannerTool } from "../features/trucks/scanner.js";
 import { mountServerWarRankingTool } from "../features/server-war/ranking.js";
+import { installQuickRewardDispatch, createQuickRewardDispatchSettings } from "../features/quick-reward/index.js";
+
+installQuickRewardDispatch();
 
 const PANEL_ID = "topwar-unified-control-panel-v26";
 const INSTALL_FLAG = "__TOPWAR_ALLINONE_UI_V1__";
@@ -306,6 +309,7 @@ function integrate(panel) {
   const settings = document.createElement("section");
   settings.className = "tw-all-page";
   settings.dataset.page = "settings";
+  settings.append(createQuickRewardDispatchSettings());
   const tools = createToolsPage();
 
   for (const child of originalChildren) {
