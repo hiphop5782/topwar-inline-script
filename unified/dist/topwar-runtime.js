@@ -48823,6 +48823,7 @@ function inspectCurrentProfileItems() {
      */
     const TARGET_DETAIL_HERO_IDS =
         new Set([
+        145,
         169,
         174,
         170,
