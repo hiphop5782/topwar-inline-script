@@ -20072,7 +20072,12 @@ ${lastServerListError}`
         return;
       }
 
-      const cooperativeFullScan = normalizedMode === "full" && window.TOPWAR_FULL_SCAN_DISPATCH?.enabled?.() === true;
+      const cooperativeFullScan = normalizedMode === "full";
+      if (cooperativeFullScan && typeof window.TOPWAR_FULL_SCAN_DISPATCH?.run !== "function") {
+        window.TOPWAR_RECOVERY?.clear?.("full-dispatch-not-ready");
+        alert("풀스캔 공동 분배 기능이 준비되지 않았습니다. 게임을 새로고침하세요.");
+        return;
+      }
       const serverIds = cooperativeFullScan ? [] : await resolveMapSurveyServerIds();
       if (!cooperativeFullScan && !serverIds.length) {
         window.TOPWAR_RECOVERY?.clear?.(`${normalizedMode}-no-server`);
@@ -20085,9 +20090,12 @@ ${lastServerListError}`
       }
 
       const topwarApi = window.TOPWAR || TOPWAR;
-      const surveyRunner = topwarApi?.runMultiServerSurvey || runMultiServerSurvey;
+      const surveyRunner = cooperativeFullScan
+        ? topwarApi?.runDispatchedFullScan
+        : topwarApi?.runMultiServerSurvey || runMultiServerSurvey;
       if (typeof surveyRunner !== "function") {
-        alert("서버조사 실행 함수를 찾지 못했습니다. 페이지를 새로고침한 뒤 다시 시도하세요.");
+        window.TOPWAR_RECOVERY?.clear?.(`${normalizedMode}-runner-not-ready`);
+        alert(`${label} 실행 함수를 찾지 못했습니다. 페이지를 새로고침한 뒤 다시 시도하세요.`);
         return;
       }
 
@@ -22114,6 +22122,26 @@ ${lastServerListError}`
     return slimSurveyResult(serverId, result);
   }
 
+  // 올인원 풀스캔 버튼의 전용 진입점. 로컬 서버 목록/역할 필터를 거치지 않는다.
+  TOPWAR.runDispatchedFullScan = function runDispatchedFullScan(options = {}) {
+    if (typeof window.TOPWAR_FULL_SCAN_DISPATCH?.run !== "function") {
+      return Promise.reject(new Error("풀스캔 공동 분배 기능이 준비되지 않았습니다. 게임을 새로고침하세요."));
+    }
+    const fullOptions = { ...options, surveyMode: "full", recoveryMode: "mapReward",
+      includeRewards: true, integratedFinders: true, collectBaseInfo: true,
+      collectAllianceMembers: true, githubUpload: true, softResetAfterServer: false, trackActualInOut: true };
+    return window.TOPWAR_FULL_SCAN_DISPATCH.run({ state, topwar: TOPWAR, options: fullOptions,
+      scanServer: serverId => runOneServer(serverId, { ...fullOptions, dispatchedFullScan: true })
+    }).then(async result => {
+      // 버튼의 전용 경로에서도 기존 종료 시 업로드 대기열 정리를 유지한다.
+      if (fullOptions.flushCompactHistoryAfterEachCycle === true && typeof window.TOPWAR_DATAHUB?.flushQueued === "function") {
+        try { result.compactHistoryFlush = await window.TOPWAR_DATAHUB.flushQueued(100); }
+        catch (error) { result.compactHistoryFlush = { ok: false, error: error?.message || String(error) }; }
+      }
+      return result;
+    });
+  };
+
   TOPWAR.runMultiServerSurvey = async function runMultiServerSurveyClean(options = {}) {
     const normalizedOptions = Array.isArray(options)
       ? { serverIds: options }
@@ -22124,12 +22152,7 @@ ${lastServerListError}`
     }
 
     if (String(normalizedOptions.surveyMode).toLowerCase() === "full" && window.TOPWAR_FULL_SCAN_DISPATCH?.enabled?.()) {
-      return window.TOPWAR_FULL_SCAN_DISPATCH.run({ state, topwar: TOPWAR, options: normalizedOptions,
-        scanServer: serverId => runOneServer(serverId, { ...normalizedOptions,
-          dispatchedFullScan: true, includeRewards: true, integratedFinders: true,
-          collectBaseInfo: true, collectAllianceMembers: true, githubUpload: true,
-          softResetAfterServer: false, trackActualInOut: true })
-      });
+      return TOPWAR.runDispatchedFullScan(normalizedOptions);
     }
 
     const rawServerIds =
