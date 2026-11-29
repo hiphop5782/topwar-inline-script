@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { build } from "esbuild";
+import { connectEarlySocket } from "./remote-runtime.mjs";
 
 const unifiedRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(unifiedRoot, "..");
@@ -87,3 +88,25 @@ const output = [
 
 await writeFile(path.join(dist, "topwar-allinone.user.js"), output, "utf8");
 console.log(`Built dist/topwar-allinone.user.js (${output.length} chars)`);
+
+const runtime = [
+  "/* TOPWAR_REMOTE_RUNTIME_V1 */",
+  connectEarlySocket(coreSource),
+  installerRegistry,
+  uiBuild.outputFiles[0].text,
+  "\nif (!window.TOPWAR || !window.__TOPWAR_EARLY_SOCKET_V1__?.getState().attached) throw new Error('TopWar 본체 또는 초기 소켓 연결 실패');",
+  "window.__TOPWAR_REMOTE_RUNTIME_READY_V1__ = true;"
+].join("\n");
+const refIndex = process.argv.indexOf("--ref");
+const ref = refIndex >= 0 ? process.argv[refIndex + 1] : "codex/cq26-merit-exporter";
+if (!ref || ref.startsWith("--")) throw new Error("--ref 다음에 GitHub 브랜치 또는 커밋을 지정하세요.");
+const runtimeUrl = `https://raw.githubusercontent.com/hiphop5782/topwar-inline-script/${ref.split('/').map(encodeURIComponent).join('/')}/unified/dist/topwar-runtime.js`;
+const earlySocket = await readFile(path.join(unifiedRoot, "src/loader/early-socket.js"), "utf8");
+const remoteLoader = (await readFile(path.join(unifiedRoot, "src/loader/remote-loader.js"), "utf8"))
+  .replace("__TOPWAR_RUNTIME_URL__", JSON.stringify(runtimeUrl));
+const loaderMetadata = metadata.replace("TopWar All-in-One UI", "TopWar All-in-One Loader")
+  .replace("// @version      0.3.1", "// @version      0.4.0")
+  .replace("Existing TopWar tools connected through one component-based UI", "Early WebSocket hook with automatically loaded GitHub runtime");
+await writeFile(path.join(dist, "topwar-runtime.js"), runtime, "utf8");
+await writeFile(path.join(dist, "topwar-loader.user.js"), [loaderMetadata, earlySocket, remoteLoader].join("\n"), "utf8");
+console.log(`Built dist/topwar-loader.user.js + topwar-runtime.js (remote: ${runtimeUrl})`);

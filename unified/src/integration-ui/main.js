@@ -1,10 +1,12 @@
 import { mountTruckScannerTool } from "../features/trucks/scanner.js";
+import { mountServerWarRankingTool } from "../features/server-war/ranking.js";
 
 const PANEL_ID = "topwar-unified-control-panel-v26";
 const INSTALL_FLAG = "__TOPWAR_ALLINONE_UI_V1__";
 const TAB_KEY = "TOPWAR_ALLINONE_ACTIVE_TAB";
 
 const MODULES = [
+  { id: "serverWarRanking", label: "서버전 개인랭킹", nativeMount: mountServerWarRankingTool },
   { id: "truckScanner", label: "화물차 전투력 수집", nativeMount: mountTruckScannerTool },
   { id: "characterTools", label: "캐릭터 판매·영웅 조사", panelIds: ["topwar-nav-v093"] },
   { id: "crossPvp", label: "Cross PVP TOP100", panelIds: ["cross100-standalone-panel"] },
@@ -158,7 +160,6 @@ function mountExistingPanel(module, host) {
 function runModule(module, host, status) {
   if (typeof module.nativeMount === "function") {
     module.nativeMount(host, status);
-    status.textContent = "화물차 수집기 연결 완료";
     return;
   }
 
