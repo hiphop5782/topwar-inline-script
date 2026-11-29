@@ -18655,6 +18655,9 @@ TOPWAR.clearThiefQueue()
       state.watch133.quickRewardOnly = false;
       state.watch133.operation = "thief";
       state.watch133.running = true;
+      state.watch133.thiefProgress = { mode: "thief", runId, running: true, phase: "starting",
+        cycle: 0, totalServers: allIds.length, processedServers: 0,
+        successfulServers: 0, failedServers: 0, resumedServers: 0, currentServerId: null };
       state.watch133.multiServer = {
         running: true,
         mode: "thief",
@@ -18677,6 +18680,10 @@ TOPWAR.clearThiefQueue()
         while (state.watch133.running) {
           cycle++;
           const ids = cycle === 1 ? resumedIds : allIds;
+          const resumedServers = cycle === 1 ? Math.max(0, allIds.length - resumedIds.length) : 0;
+          state.watch133.thiefProgress = { mode: "thief", runId, running: true, phase: "starting",
+            cycle, totalServers: allIds.length, processedServers: resumedServers,
+            successfulServers: 0, failedServers: 0, resumedServers, currentServerId: null };
           state.watch133.multiServer = {
             ...state.watch133.multiServer,
             cycle,
@@ -18705,6 +18712,8 @@ TOPWAR.clearThiefQueue()
               totalServers: ids.length
             };
 
+            state.watch133.thiefProgress.currentServerId = serverId;
+            state.watch133.thiefProgress.phase = "scanning";
             const result = await TOPWAR.watchPointTypeAndNotify(
               getDefaultWatchOptions(serverId, {
                 ...overrides,
@@ -18717,16 +18726,29 @@ TOPWAR.clearThiefQueue()
             // 완전 확인 시 서버 snapshot을 백엔드에 업로드한다. 중복 업로드 금지.
             state.watch133.lastThiefServerResult = result;
 
+            // 표시용 통계만 갱신한다. 수집/업로드/다음 서버 선택은 기존 경로를 유지한다.
+            if (state.watch133.running && result?.stopped !== true && !state.connectionGuard?.disconnected) {
+              state.watch133.thiefProgress.processedServers++;
+              if (result?.ok === true && result?.completed === true && !result?.uploadError && result?.lastUpload?.ok !== false)
+                state.watch133.thiefProgress.successfulServers++;
+              else state.watch133.thiefProgress.failedServers++;
+              state.watch133.thiefProgress.currentServerId = null;
+              state.watch133.thiefProgress.phase = "betweenServers";
+            }
+
             if (!state.watch133.running) break;
             if (result?.error) console.warn("[TopWar V2.10.5.1] 도둑찾기 서버 처리 오류:", { serverId, result });
             if (index < ids.length - 1) await TOPWAR.sleep?.(Number(overrides.betweenServerDelay ?? 500));
           }
 
           if (!state.watch133.running) break;
+          state.watch133.thiefProgress.phase = "cycleWaiting";
           await TOPWAR.sleep?.(Number(overrides.betweenCycleDelay ?? 1000));
         }
       } finally {
         if (state.watch133.runId === runId) {
+          state.watch133.thiefProgress.running = false;
+          state.watch133.thiefProgress.phase = state.connectionGuard?.disconnected ? "connectionFailure" : "stopped";
           if (state.watch133.multiServer) state.watch133.multiServer.running = false;
           state.watch133.running = false;
           state.watch133.stopping = false;
@@ -70660,6 +70682,111 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     getProgress: () => window.TOPWAR_FULL_SCAN_DISPATCH?.progress?.()
   });
 
+  // src/features/thief/progress.js
+  var finite = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+  var bounded = (value, max) => Math.min(max, Math.max(0, finite(value)));
+  function thiefProgressSnapshot(state) {
+    const watch = state?.watch133;
+    const progress = watch?.thiefProgress;
+    if (!progress || progress.runId !== watch.runId || progress.mode !== "thief") return null;
+    if (watch.operation && watch.operation !== "thief") return null;
+    if (state.fullScan?.running || state.ui?.serverSurvey?.running || state.ui?.serverSurveyBatch?.running) return null;
+    const total = Math.max(0, Math.trunc(finite(progress.totalServers)));
+    const processed = Math.trunc(bounded(progress.processedServers, total));
+    const currentId = progress.currentServerId;
+    const current = watch.current || {};
+    const sameServer = currentId != null && Number(current.serverId) === Number(currentId);
+    const totalMoves = sameServer ? Math.max(0, Math.trunc(finite(current.totalMoves))) : 0;
+    const moves = totalMoves ? Math.trunc(bounded(current.moveIndex, totalMoves)) : 0;
+    const fraction = currentId != null && totalMoves > 0 ? moves / totalMoves : 0;
+    const raw = total ? (processed + Math.min(fraction, total - processed)) / total * 100 : 0;
+    const percent = processed === total && total > 0 ? 100 : Math.min(99.9, Math.floor(raw * 10) / 10);
+    return {
+      runId: progress.runId,
+      cycle: progress.cycle || 0,
+      running: !!progress.running && !!watch.running && !watch.stopping,
+      stopping: !!watch.stopping,
+      phase: progress.phase,
+      total,
+      processed,
+      currentServerId: currentId,
+      moves,
+      totalMoves,
+      percent,
+      successful: Math.trunc(bounded(progress.successfulServers, total)),
+      failed: Math.trunc(bounded(progress.failedServers, total)),
+      resumed: Math.trunc(bounded(progress.resumedServers, total))
+    };
+  }
+  function createThiefProgressBar() {
+    const group = document.createElement("section");
+    group.id = "tw-thief-progress";
+    group.hidden = true;
+    group.style.cssText = "margin-top:6px;padding:8px;border:1px solid #65512d;border-radius:6px;background:#28251f";
+    const heading = document.createElement("div");
+    heading.style.cssText = "display:flex;justify-content:space-between;gap:7px;font-size:11px;color:#eee;margin-bottom:7px";
+    const title = document.createElement("span");
+    const value = document.createElement("strong");
+    value.style.color = "#fbbf24";
+    heading.append(title, value);
+    const track = document.createElement("div");
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-label", "도둑찾기 현재 회차 전체 진행률");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.style.cssText = "height:11px;border-radius:6px;background:#44403a;overflow:hidden";
+    const fill = document.createElement("div");
+    fill.style.cssText = "height:100%;width:0;background:#eab308;border-radius:6px";
+    track.append(fill);
+    const caption = document.createElement("div");
+    caption.style.cssText = "font-size:10px;color:#d5cebf;margin-top:6px;line-height:1.5";
+    const detail = document.createElement("div");
+    detail.style.cssText = "font-size:9px;color:#aaa08f;margin-top:2px;line-height:1.4";
+    group.append(heading, track, caption, detail);
+    let signature = "", cycleKey = "", wasConnected = false;
+    const render = () => {
+      const snapshot = thiefProgressSnapshot(window.TOPWAR?.state);
+      group.hidden = !snapshot;
+      const nextSignature = JSON.stringify(snapshot);
+      if (!snapshot || signature === nextSignature) return;
+      signature = nextSignature;
+      const nextCycle = `${snapshot.runId}:${snapshot.cycle}`;
+      fill.style.transition = nextCycle === cycleKey ? "width .2s linear" : "none";
+      cycleKey = nextCycle;
+      fill.style.width = `${snapshot.percent}%`;
+      track.setAttribute("aria-valuenow", String(snapshot.percent));
+      track.setAttribute("aria-valuetext", `${snapshot.percent}% · ${snapshot.processed}/${snapshot.total} 서버 처리`);
+      title.textContent = `도둑찾기 전체 진행 · ${snapshot.cycle || "-"}회차${snapshot.running ? "" : snapshot.stopping ? " · 중지 중" : snapshot.phase === "connectionFailure" ? " · 연결 오류" : " · 중지"}`;
+      value.textContent = `${snapshot.percent.toFixed(1)}%`;
+      caption.textContent = `${snapshot.processed.toLocaleString()} / ${snapshot.total.toLocaleString()} 서버 처리`;
+      if (snapshot.currentServerId != null)
+        caption.textContent += ` · S${snapshot.currentServerId} ${snapshot.running ? "조사 중" : "에서 중지"}`;
+      else if (snapshot.phase === "cycleWaiting") caption.textContent += " · 다음 회차 대기";
+      const parts = [];
+      if (snapshot.totalMoves) parts.push(`현재 서버 지도 ${snapshot.moves}/${snapshot.totalMoves}`);
+      if (snapshot.running && snapshot.currentServerId != null && snapshot.totalMoves && snapshot.moves === snapshot.totalMoves)
+        parts.push("최종 확인·업로드 중");
+      parts.push(`정상 ${snapshot.successful} · 실패 ${snapshot.failed}`);
+      if (snapshot.resumed) parts.push(`복구 진도 ${snapshot.resumed}개 포함`);
+      detail.textContent = parts.join(" · ");
+    };
+    const dispose = () => {
+      clearInterval(timer);
+      window.removeEventListener("beforeunload", dispose);
+    };
+    const timer = setInterval(() => {
+      if (group.isConnected) wasConnected = true;
+      else if (wasConnected) {
+        dispose();
+        return;
+      }
+      render();
+    }, 250);
+    window.addEventListener("beforeunload", dispose, { once: true });
+    render();
+    return group;
+  }
+
   // src/integration-ui/main.js
   installQuickRewardDispatch();
   installFullScanDispatch();
@@ -70965,6 +71092,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const quickRewardActions = survey.querySelector("#tw26-scan-actions");
     if (quickRewardActions) quickRewardActions.after(createQuickRewardServerList());
     if (quickRewardActions) quickRewardActions.after(createFullScanServerList());
+    if (quickRewardActions) quickRewardActions.after(createThiefProgressBar());
     const serverOrderLabels = {
       sequential: "번호순",
       popular: "인기순",

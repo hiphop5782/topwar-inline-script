@@ -18653,6 +18653,9 @@ TOPWAR.clearThiefQueue()
       state.watch133.quickRewardOnly = false;
       state.watch133.operation = "thief";
       state.watch133.running = true;
+      state.watch133.thiefProgress = { mode: "thief", runId, running: true, phase: "starting",
+        cycle: 0, totalServers: allIds.length, processedServers: 0,
+        successfulServers: 0, failedServers: 0, resumedServers: 0, currentServerId: null };
       state.watch133.multiServer = {
         running: true,
         mode: "thief",
@@ -18675,6 +18678,10 @@ TOPWAR.clearThiefQueue()
         while (state.watch133.running) {
           cycle++;
           const ids = cycle === 1 ? resumedIds : allIds;
+          const resumedServers = cycle === 1 ? Math.max(0, allIds.length - resumedIds.length) : 0;
+          state.watch133.thiefProgress = { mode: "thief", runId, running: true, phase: "starting",
+            cycle, totalServers: allIds.length, processedServers: resumedServers,
+            successfulServers: 0, failedServers: 0, resumedServers, currentServerId: null };
           state.watch133.multiServer = {
             ...state.watch133.multiServer,
             cycle,
@@ -18703,6 +18710,8 @@ TOPWAR.clearThiefQueue()
               totalServers: ids.length
             };
 
+            state.watch133.thiefProgress.currentServerId = serverId;
+            state.watch133.thiefProgress.phase = "scanning";
             const result = await TOPWAR.watchPointTypeAndNotify(
               getDefaultWatchOptions(serverId, {
                 ...overrides,
@@ -18715,16 +18724,29 @@ TOPWAR.clearThiefQueue()
             // 완전 확인 시 서버 snapshot을 백엔드에 업로드한다. 중복 업로드 금지.
             state.watch133.lastThiefServerResult = result;
 
+            // 표시용 통계만 갱신한다. 수집/업로드/다음 서버 선택은 기존 경로를 유지한다.
+            if (state.watch133.running && result?.stopped !== true && !state.connectionGuard?.disconnected) {
+              state.watch133.thiefProgress.processedServers++;
+              if (result?.ok === true && result?.completed === true && !result?.uploadError && result?.lastUpload?.ok !== false)
+                state.watch133.thiefProgress.successfulServers++;
+              else state.watch133.thiefProgress.failedServers++;
+              state.watch133.thiefProgress.currentServerId = null;
+              state.watch133.thiefProgress.phase = "betweenServers";
+            }
+
             if (!state.watch133.running) break;
             if (result?.error) console.warn("[TopWar V2.10.5.1] 도둑찾기 서버 처리 오류:", { serverId, result });
             if (index < ids.length - 1) await TOPWAR.sleep?.(Number(overrides.betweenServerDelay ?? 500));
           }
 
           if (!state.watch133.running) break;
+          state.watch133.thiefProgress.phase = "cycleWaiting";
           await TOPWAR.sleep?.(Number(overrides.betweenCycleDelay ?? 1000));
         }
       } finally {
         if (state.watch133.runId === runId) {
+          state.watch133.thiefProgress.running = false;
+          state.watch133.thiefProgress.phase = state.connectionGuard?.disconnected ? "connectionFailure" : "stopped";
           if (state.watch133.multiServer) state.watch133.multiServer.running = false;
           state.watch133.running = false;
           state.watch133.stopping = false;

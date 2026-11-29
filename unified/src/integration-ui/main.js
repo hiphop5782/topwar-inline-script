@@ -3,6 +3,7 @@ import { mountServerWarRankingTool } from "../features/server-war/ranking.js";
 import { installQuickRewardDispatch, createQuickRewardDispatchSettings } from "../features/quick-reward/index.js";
 import { createQuickRewardServerList } from "../features/quick-reward/progress.js";
 import { installFullScanDispatch, createFullScanSettings, createFullScanServerList } from "../features/full-scan/index.js";
+import { createThiefProgressBar } from "../features/thief/progress.js";
 
 installQuickRewardDispatch();
 installFullScanDispatch();
@@ -325,6 +326,7 @@ function integrate(panel) {
   const quickRewardActions = survey.querySelector("#tw26-scan-actions");
   if (quickRewardActions) quickRewardActions.after(createQuickRewardServerList());
   if (quickRewardActions) quickRewardActions.after(createFullScanServerList());
+  if (quickRewardActions) quickRewardActions.after(createThiefProgressBar());
   const serverOrderLabels = {
     sequential: "번호순",
     popular: "인기순",
