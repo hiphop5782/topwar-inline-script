@@ -47599,6 +47599,63 @@ function inspectCurrentProfileItems() {
         return result;
     }
 
+    async function inspectAccountBag() {
+        const panelRoots = () => {
+            const nodes = [];
+            walk(scene(), node => {
+                if (isActive(node) && /\/CONTENT\/[^/]+$/.test(nodePath(node))) nodes.push(node);
+            });
+            return nodes;
+        };
+        const before = new Set(panelRoots().map(nodePath));
+        const button = saleFindButtonRow(row => row.enabled && row.supported &&
+            /\/(?:NMainUI|NMainUIVB)\/RightBottom\/btnBag(?:\/btnBag)?$/.test(row.path || '') &&
+            row.events?.some(event => event.handler === 'onClick' || event.handler === 'onBagClick'));
+        if (!button) return {ok: false, reason: '대기화면의 가방 버튼을 찾지 못했습니다.'};
+        const pressed = await pressGameButton(button.id, {waitMs: 300});
+        if (!pressed?.ok) return {ok: false, reason: pressed?.reason || '가방 버튼 실행 실패'};
+        let panels = [];
+        const deadline = Date.now() + 5000;
+        while (!disposed && Date.now() < deadline) {
+            panels = panelRoots().filter(node => !before.has(nodePath(node)));
+            if (panels.length) break;
+            await saleSleep(100);
+        }
+        if (!panels.length) return {ok: false, reason: '버튼 호출 후 새 가방 패널 확인 실패'};
+        await saleSleep(700);
+        const result = {ok: true, collectedAt: new Date().toISOString(), button: describeGameButton(button),
+            panels: [], nodes: []};
+        for (const panel of panels) {
+            result.panels.push(nodePath(panel));
+            walk(panel, node => {
+                if (!isActive(node)) return;
+                const path = nodePath(node);
+                const components = (node._components || []).map(component => {
+                    const fields = {};
+                    const read = (object, prefix = '', depth = 0) => {
+                        if (!object || depth > 1) return;
+                        for (const key of Object.keys(object)) {
+                            if (!/id|item|prop|data|count|num|type|quality|index|tab|select|level/i.test(key)) continue;
+                            let value; try { value = object[key]; } catch { continue; }
+                            if (value == null || ['string','number','boolean'].includes(typeof value)) fields[prefix + key] = value;
+                            else if (Array.isArray(value)) fields[prefix + key] = {arrayLength: value.length};
+                            else if (/^_?data$/.test(key)) read(value, prefix + key + '.', depth + 1);
+                        }
+                    };
+                    read(component);
+                    return {type: componentName(component), fields};
+                });
+                const labels = collectTextsUnderNode(node, 1).filter(row => row.path === path).map(row => row.text);
+                const button = node.getComponent?.(window.cc?.Button);
+                const events = (button?.clickEvents || []).map(event => ({component: event.component || event._componentName || '', handler: event.handler,
+                    customEventData: event.customEventData}));
+                if (components.length || labels.length || events.length) result.nodes.push({path, labels, components, events});
+            });
+        }
+        window.TOPWAR_BAG_DIAGNOSTIC_DATA = result;
+        return result;
+    }
+
     async function collectAccountTitanSweep(options = {}) {
         try {
             if (!findActiveNodeByName('HeroEquipWearPanel')) {
@@ -58827,6 +58884,7 @@ function inspectCurrentProfileItems() {
                 collectCurrentHeroSkills(),
 
         collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
+        inspectAccountBag: () => runProfileTask(() => inspectAccountBag()),
         getTitanSweepData: () => window.TOPWAR_TITAN_SCAN_DATA || null,
 
         readHeroDetailIdentity:
@@ -59270,6 +59328,15 @@ function inspectCurrentProfileItems() {
             }
         );
 
+
+    saleToolButton('가방 열기·조사', async () => {
+        const result = await api.inspectAccountBag();
+        log('가방 구조 조사', result);
+        if (!result?.ok) return alert(result?.reason || '가방 조사 실패');
+        const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
+        alert(copied.ok ? '가방을 열고 구조를 조사했습니다. 복사된 결과를 보내주세요.' :
+            '가방 구조 조사 완료. 콘솔에서 TOPWAR_BAG_DIAGNOSTIC_DATA를 복사해 주세요.');
+    });
 
     saleToolButton('타이탄 연속 조사', async () => {
         const result = await api.collectTitanSweep({
