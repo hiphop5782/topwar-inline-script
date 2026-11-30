@@ -47835,8 +47835,57 @@ function inspectCurrentProfileItems() {
         return result;
     }
 
+    function readBagSubtabData(pageRoot, tab, subtab) {
+        const component = pageRoot.getComponent?.(tab === 3 ? 'BagDecoratorPagePanel' : 'BagHeroPagePanel');
+        if (!component) throw new Error('가방 하위 목록 데이터 컴포넌트 없음');
+        const sets = [], records = [], seen = new Set();
+        const flatten = value => {
+            if (!value || typeof value !== 'object' || seen.has(value)) return;
+            seen.add(value);
+            if (Number(value._itemId) > 0 && Number.isFinite(Number(value._amount))) { records.push(value); return; }
+            if (Array.isArray(value)) for (const child of value) flatten(child);
+        };
+        if (tab === 3 && subtab === 1) {
+            if (!component._suitInfo || typeof component._suitInfo !== 'object') throw new Error('장식 세트 계층 원본 없음');
+            for (const [setId, members] of Object.entries(component._suitInfo)) {
+                const before = records.length;
+                // A decoration can belong to multiple sets; preserve every membership.
+                seen.clear();
+                flatten(members);
+                const headers = (component._itemList || []).filter(value => value && !Array.isArray(value));
+                const config = headers.find(value => Number(value.id) === Number(setId));
+                const reference = records[before];
+                const nameKey = config?.name || config?.title || null;
+                // Reuse the verified pure localization method; never select or compose a decoration.
+                let name = null;
+                if (nameKey && typeof reference?.GetName === 'function') {
+                    try { name = reference.GetName.call({_data:{name:nameKey, type:-1}}) || null; } catch {}
+                }
+                sets.push({setId: String(setId), name, nameKey,
+                    groupIds: String(config?.group_content || '').split('|').filter(Boolean).map(Number),
+                    memberIds: records.slice(before).map(record => Number(record._itemId))});
+            }
+        } else {
+            const source = tab === 3 ? component._itemList : component._bagList;
+            if (!Array.isArray(source)) throw new Error('가방 하위 목록 원본 배열 없음');
+            flatten(source);
+            if (source.length && !records.length) throw new Error('목록은 있으나 아이템 데이터 구조를 해석하지 못함');
+        }
+        const items = records.map(record => {
+            const itemId = Number(record._itemId), count = Number(record._amount);
+            const name = typeof record.GetName === 'function' ? String(record.GetName() || '').trim() : '';
+            if (!Number.isSafeInteger(itemId) || !Number.isFinite(count) || count < 0 || !name)
+                throw new Error(`하위 목록 아이템 이름/수량 확인 실패: ${itemId}`);
+            return {itemId, count, name, kind:tab === 3 ? 'building' : 'item',
+                type:record.Type ?? null, quality:record._data?.quality ?? null,
+                level:record._data?.level ?? null, groupId:record._GroupId ?? record._data?.group ?? null,
+                source:'BAG_PAGE_DATA'};
+        });
+        return {items, sets:sets.map(set => ({...set, items:set.memberIds.map(id=>items.find(item=>item.itemId===id)).filter(Boolean)}))};
+    }
+
     async function collectAccountInventory() {
-        const result = {ok: false, complete: false, collectedAt: new Date().toISOString(), tabs: [], items: [], errors: []};
+        const result = {ok: false, complete: false, collectedAt: new Date().toISOString(), tabs: [], items: [], decorationSets: [], errors: []};
         const items = new Map();
         try {
             if (!findActiveNodeByName('BagPanel')) {
@@ -47871,6 +47920,30 @@ function inspectCurrentProfileItems() {
                     tabResult = {tab, subtab, label: subRow.text || '', complete: false, itemIds: []};
                     mainTabResult.subtabs.push(tabResult);
                 }
+                if (pageCount === 2) {
+                    const raw = readBagSubtabData(pageRoot, tab, subtab);
+                    for (const item of raw.items) {
+                        const key = `${item.kind}:${item.itemId}`, location = `${tab}:${subtab}`;
+                        if (!tabResult.itemIds.includes(item.itemId)) tabResult.itemIds.push(item.itemId);
+                        if (!mainTabResult.itemIds.includes(item.itemId)) mainTabResult.itemIds.push(item.itemId);
+                        const existing = items.get(key);
+                        if (existing) {
+                            if (existing.count !== item.count) throw new Error(`아이템 ${item.itemId} 수량 불일치`);
+                            if (!existing.tabs.includes(tab)) existing.tabs.push(tab);
+                            if (!existing.locations.includes(location)) existing.locations.push(location);
+                        } else items.set(key, {...item, tabs:[tab], locations:[location]});
+                    }
+                    if (tab === 3 && subtab === 1) {
+                        result.decorationSets = raw.sets;
+                        tabResult.setCount = raw.sets.length;
+                        for (const set of raw.sets) if (!set.name) result.errors.push({setId:set.setId, reason:'장식 세트 이름 확인 실패'});
+                    }
+                    tabResult.source = 'BAG_PAGE_DATA';
+                    tabResult.expectedItemCount = raw.items.length;
+                    tabResult.missingItemIds = [];
+                    tabResult.complete = true;
+                    continue;
+                }
                 let scroll = null;
                 walk(pageRoot, node => { if (isActive(node) && node.name === 'New ScrollView') scroll = node.getComponent?.(window.cc.ScrollView) || scroll; });
                 if (!scroll?.scrollToOffset || !scroll.getMaxScrollOffset) throw new Error('가방 스크롤 구조 확인 실패');
@@ -47893,7 +47966,8 @@ function inspectCurrentProfileItems() {
                         const type = Number(component._ItemType);
                         const count = Number(bagItemData?._amount ?? component._itemCount);
                         if (!Number.isSafeInteger(id) || !Number.isFinite(count) || count < 0) throw new Error('아이템 ID/수량 확인 실패');
-                        const key = `${type}:${id}`;
+                        const kind = bagItemData?.Type === 1 ? 'building' : 'item';
+                        const key = `${kind}:${id}`;
                         if (!tabResult.itemIds.includes(id)) tabResult.itemIds.push(id);
                         if (!mainTabResult.itemIds.includes(id)) mainTabResult.itemIds.push(id);
                         if (items.has(key)) {
@@ -47903,7 +47977,7 @@ function inspectCurrentProfileItems() {
                             if (!items.get(key).locations.includes(location)) items.get(key).locations.push(location);
                             continue;
                         }
-                        const item = {itemId: id, displayItemId, type, count, quality: component._quality ?? null, name: null, tabs: [tab],
+                        const item = {itemId: id, displayItemId, type, kind, count, quality: component._quality ?? null, name: null, tabs: [tab],
                             locations: [`${tab}:${pageCount === 2 ? subtab : 0}`]};
                         items.set(key, item);
                         const button = node.getComponent?.(window.cc.Button);
