@@ -11752,6 +11752,81 @@ function inspectCurrentProfileItems() {
         return result;
     }
 
+    const BUILDING_FEATURE_ENTRIES = Object.freeze({
+        formation: {label: '군진', group: 3111, method: 'BtnFormationClick', panel: 'NFightFormationAdvMain'},
+        mecha: {label: 'HT(메카)', group: 8900, method: 'btnMechaOnClick', panel: 'MechaMainPanel'},
+        beasts: {label: '초능력동물', group: 8100, method: 'onEnigmaBeastListClick'}
+    });
+
+    async function inspectBuildingFeature(feature) {
+        const entry = BUILDING_FEATURE_ENTRIES[feature];
+        if (!entry) return {ok:false, reason:'확인되지 않은 건물 기능'};
+        const result = {ok:false, feature, label:entry.label, building:null, panels:[], nodes:[], errors:[]};
+        const activePanels = () => {
+            const nodes=[];
+            walk(scene(), node => {if(isActive(node) && /\/CONTENT\/[^/]+$/.test(nodePath(node))) nodes.push(node);});
+            return nodes;
+        };
+        try {
+            if (detect().state !== STATE.BASE || activePanels().length) {
+                throw new Error('열린 창을 닫고 기지 화면에서 실행해 주세요.');
+            }
+            const candidates=[];
+            walk(scene(), node => {
+                if(!isActive(node) || !/\/HomeMap\/BuildingNode\//.test(nodePath(node))) return;
+                const building=node.getComponent?.('BuildingItem');
+                if(Number(building?._GroupId ?? building?.buildingGroupId) === entry.group) candidates.push(building);
+            });
+            if(candidates.length !== 1) throw new Error(`${entry.label} 대상 건물 ${candidates.length}개: 유일하게 식별하지 못함`);
+            const building=candidates[0];
+            if(typeof building[entry.method] !== 'function') throw new Error('확인된 진입 함수 없음');
+            result.building={group:entry.group, id:building._ItemId,
+                uid:String(building._UserBuildingId || building._Id || ''), name:building._ItemName,
+                path:nodePath(building.node), method:entry.method};
+            // Only navigation functions verified from the user's client are allowed here.
+            building[entry.method]();
+            const deadline=Date.now()+6000;
+            let panels=[];
+            while(!disposed && Date.now()<deadline) {
+                panels=activePanels();
+                if(panels.length && (!entry.panel || panels.some(node=>node.name===entry.panel))) break;
+                await saleSleep(100);
+            }
+            if(!panels.length || (entry.panel && !panels.some(node=>node.name===entry.panel))) throw new Error('예상 기능 화면 진입 확인 실패');
+            await saleSleep(700);
+            for(const panel of panels) {
+                result.panels.push(nodePath(panel));
+                walk(panel,node=>{
+                    if(!isActive(node)) return;
+                    const components=(node._components||[]).filter(component=>!/^cc\.|^sp\./.test(componentName(component))).map(component=>{
+                        const fields={};
+                        for(const key of Object.keys(component)) {
+                            if(!/data|list|id|level|rank|type|count|name|select|index|equip|formation|mecha|beast/i.test(key)) continue;
+                            let value;try{value=component[key];}catch{continue;}
+                            if(value===null || ['string','number','boolean'].includes(typeof value)) fields[key]=value;
+                            else if(Array.isArray(value)) fields[key]={length:value.length,sample:value.slice(0,3).map(item=>{
+                                if(!item || typeof item!=='object') return item;
+                                return Object.fromEntries(Object.entries(item).filter(([key,value])=>
+                                    /id|level|rank|count|name|type|quality|star/i.test(key) && (value==null||['string','number','boolean'].includes(typeof value))));
+                            })};
+                        }
+                        return {type:componentName(component),fields};
+                    });
+                    const labels=[window.cc?.Label,window.cc?.RichText].filter(Boolean)
+                        .map(type=>node.getComponent?.(type)?.string).filter(Boolean);
+                    const button=node.getComponent?.(window.cc?.Button);
+                    const toggle=node.getComponent?.(window.cc?.Toggle);
+                    const events=[...(button?.clickEvents||[]),...(toggle?.checkEvents||[])].map(event=>({
+                        component:event.component||event._componentName||'',handler:event.handler,customEventData:event.customEventData}));
+                    if(components.length||labels.length||events.length) result.nodes.push({path:nodePath(node),components,labels,events});
+                });
+            }
+            result.ok=true;
+        } catch(error) {result.errors.push(error?.message||String(error));}
+        window.TOPWAR_BUILDING_FEATURE_DIAGNOSTIC=result;
+        return result;
+    }
+
     async function inspectAccountBag() {
         const panelRoots = () => {
             const nodes = [];
@@ -23149,6 +23224,7 @@ function inspectCurrentProfileItems() {
 
         collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
         inspectAccountBag: () => runProfileTask(() => inspectAccountBag()),
+        inspectBuildingFeature: feature => runProfileTask(() => inspectBuildingFeature(feature)),
         inspectAccountBasicInfo: () => runProfileTask(() => inspectAccountBasicInfo()),
         collectAccountInventory: () => runProfileTask(() => collectAccountInventory()),
         getTitanSweepData: () => window.TOPWAR_TITAN_SCAN_DATA || null,
@@ -23594,6 +23670,16 @@ function inspectCurrentProfileItems() {
             }
         );
 
+
+    for (const [feature, entry] of Object.entries(BUILDING_FEATURE_ENTRIES)) {
+        saleToolButton(`${entry.label} 화면 조사`, async () => {
+            const result = await api.inspectBuildingFeature(feature);
+            log(`${entry.label} 화면 조사`, result);
+            const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert((result.ok ? `${entry.label} 화면 진입·구조 조사 완료` : `조사 실패: ${result.errors?.join(' · ') || result.reason}`) +
+                (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
+        });
+    }
 
     saleToolButton('프로필 기본정보 확인', async () => {
         const result = await api.inspectAccountBasicInfo();
