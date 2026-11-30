@@ -6449,7 +6449,7 @@ function inspectCurrentProfileItems() {
         { key: 'awakening', label: '영웅 각성', implemented: true },
 
         // 아직 후속 Collector가 필요한 항목.
-        { key: 'inventory', label: '보유 아이템 / 재화 정보', implemented: false }
+        { key: 'inventory', label: '보유 가방 아이템 정보', implemented: true }
     ]);
 
     const SALE_PROFILE_CATEGORIES = Object.freeze({
@@ -15644,6 +15644,22 @@ function inspectCurrentProfileItems() {
         );
 
 
+        let inventoryData = {ok: false, complete: false, skipped: true, count: 0, items: [],
+            errors: [{reason: '프로필·영웅 조사 또는 화면 정리가 완료되지 않아 가방 조사를 건너뜀'}]};
+        if (profileData?.ok && heroCollectStep?.ok && heroDetailData?.traversalOk && heroDetailData?.closed) {
+            notify('inventory', 'running');
+            try {
+                inventoryData = await collectAccountInventory();
+            } catch (error) {
+                inventoryData = {ok: false, complete: false, count: 0, items: [], errors: [{reason: error?.message || String(error)}]};
+            }
+        }
+        notify('inventory', inventoryData.ok ? 'done' : 'error', {
+            displayText: `${inventoryData.count || 0}종` + (inventoryData.ok ? ' 수집 완료' : ' · 수집 미완료'),
+            count: inventoryData.count || 0,
+            reason: inventoryData.errors?.map(error => error.reason).join(' · ') || null
+        });
+
         const saleData = {
             /*
              * 전체 수집 성공은 핵심 구조(프로필 + 영웅 목록 + 영웅 순회) 기준.
@@ -15652,10 +15668,12 @@ function inspectCurrentProfileItems() {
             ok:
                 !!profileData?.ok &&
                 !!heroCollectStep?.ok &&
-                !!heroDetailData?.traversalOk,
+                !!heroDetailData?.traversalOk && !!inventoryData.complete && inventoryData.close?.ok === true,
 
             qualityOk:
-                !!heroDetailData?.qualityOk,
+                !!heroDetailData?.qualityOk && !!inventoryData.ok,
+
+            inventory: inventoryData,
 
             schemaVersion:
                 SALE_SCHEMA_VERSION,
@@ -15847,9 +15865,7 @@ function inspectCurrentProfileItems() {
                 }
             },
 
-            pendingCollectors: [
-                'inventory'
-            ]
+            pendingCollectors: inventoryData.ok ? [] : ['inventory']
         };
 
         window.TOPWAR_CHARACTER_SALE_DATA =
