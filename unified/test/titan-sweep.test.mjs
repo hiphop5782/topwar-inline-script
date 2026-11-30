@@ -98,3 +98,28 @@ test('account collection opens Titan once, runs one sweep and closes equipment p
     assert.deepEqual(calls, ['equipment', 'sweep', 'HeroEquipWearPanel']);
     assert.equal(progress[0][0], 'equipment');
 });
+
+for (const succeeds of [true, false]) test(`account Titan fallback verifies missing heroes and preserves failure (${succeeds})`, async () => {
+    const active = new Set(['HeroEquipWearPanel']);
+    const checked = [];
+    const context = {
+        findActiveNodeByName: name => active.has(name) ? {} : null,
+        collectTitanSweep: async () => ({ok: false, complete: false, completion: 'BOTH_DIRECTION_LIMITS',
+            missingHeroIds: [239, 240, 241], items: [{heroId: 145, ok: true, equippedCount: 6}]}),
+        closeSalePanelByName: async name => active.delete(name),
+        openHeroFromListItem: async hero => {checked.push(hero.heroIdCandidate); return {ok: true};},
+        collectCurrentHeroTitan: async options => {
+            assert.equal(options.expectedHeroId, checked.at(-1));
+            return {ok: succeeds, available: succeeds ? false : null, unknown: !succeeds, slots: []};
+        }
+    };
+    vm.createContext(context);
+    const start = source.indexOf('    async function collectAccountTitanSweep(');
+    vm.runInContext(source.slice(start, source.indexOf('    function awakenEffectTexts(', start)), context);
+    const result = await context.collectAccountTitanSweep({fallbackHeroItems: [239,240,241].map(id => ({heroIdCandidate:id, name:String(id)}))});
+    assert.deepEqual(checked, [239,240,241]);
+    assert.equal(result.complete, succeeds);
+    assert.equal(result.ok, succeeds);
+    assert.equal(result.missingHeroIds.length, succeeds ? 0 : 3);
+    assert.equal(result.count, 4);
+});

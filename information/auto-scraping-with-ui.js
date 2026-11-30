@@ -11327,11 +11327,12 @@ function inspectCurrentProfileItems() {
         }
 
 
-        const slots =
-            [];
-
+        const slots = [];
 
         try {
+            if (options.expectedHeroId != null && readTitanScanIdentity()?.heroId !== Number(options.expectedHeroId)) {
+                return { ok: false, available: null, unknown: true, reason: '타이탄 패널의 영웅 ID가 조사 대상과 다름', slots: [] };
+            }
 
             for (
                 let slot = 1;
@@ -11657,7 +11658,35 @@ function inspectCurrentProfileItems() {
                 const panel = await saleWaitForNode('HeroEquipWearPanel', { timeout: 5000 });
                 if (!panel) return { ok: false, complete: false, items: [], reason: '타이탄 순회 패널 확인 실패' };
             }
-            return await collectTitanSweep({ ...options, onProgress: event => options.onProgress?.('equipment', event) });
+            const result = await collectTitanSweep({ ...options, onProgress: event => options.onProgress?.('equipment', event) });
+            if (result.missingHeroIds?.length && ['BOTH_DIRECTION_LIMITS', 'CYCLE'].includes(result.completion)) {
+                result.fallbackChecks = [];
+                const missing = [...result.missingHeroIds];
+                for (const heroId of missing) {
+                    for (const name of ['HeroEquipDetailPop', 'HeroEquipWearPanel']) {
+                        if (findActiveNodeByName(name)) await closeSalePanelByName(name);
+                    }
+                    const hero = options.fallbackHeroItems?.find(item => Number(item.heroIdCandidate) === Number(heroId));
+                    if (!hero) { result.fallbackChecks.push({heroId, ok: false, reason: '영웅 목록 정보 없음'}); continue; }
+                    const opened = await openHeroFromListItem(hero, options);
+                    if (!opened?.ok) {
+                        result.fallbackChecks.push({heroId, ok: false, reason: opened?.reason || '영웅 직접 진입 실패'});
+                        continue;
+                    }
+                    options.onProgress?.('equipment', { heroId, name: hero.name, fallback: true });
+                    const data = await collectCurrentHeroTitan({ ...options, expectedHeroId: heroId, keepPanelOpen: false });
+                    result.fallbackChecks.push({heroId, ok: data.ok === true, reason: data.reason || null});
+                    result.items.push({heroId, name: hero.name, ...data, source: 'DIRECT_HERO_FALLBACK'});
+                }
+                result.missingHeroIds = missing.filter(id => !result.fallbackChecks.some(row => row.heroId === id && row.ok));
+                result.complete = result.missingHeroIds.length === 0;
+                result.ok = result.complete;
+                result.reason = result.complete ? null : `타이탄 추가 확인 실패: ${result.missingHeroIds.join(', ')}`;
+                result.count = result.items.length;
+                result.equippedHeroCount = result.items.filter(row => row.equippedCount > 0).length;
+                result.finishedAt = new Date().toISOString();
+            }
+            return result;
         } finally {
             for (const name of ['HeroEquipDetailPop', 'HeroEquipWearPanel']) {
                 if (findActiveNodeByName(name)) await closeSalePanelByName(name);
@@ -13266,7 +13295,7 @@ function inspectCurrentProfileItems() {
                     if (!entryReady?.ok) throw new Error(entryReady?.reason || '타이탄 시작 영웅 진입 실패');
                 }
                 titanSweepResult = await collectAccountTitanSweep({ ...options,
-                    expectedHeroIds: known.map(hero => Number(hero.heroIdCandidate)) });
+                    expectedHeroIds: known.map(hero => Number(hero.heroIdCandidate)), fallbackHeroItems: known });
                 // Equipment hero switching may also change the underlying detail hero.
                 const restored = await openHeroFromListItem(known[0], options);
                 if (!restored?.ok) throw new Error(restored?.reason || '타이탄 조사 후 영웅 상세 복귀 실패');
