@@ -11739,7 +11739,12 @@ function inspectCurrentProfileItems() {
                         if (component && Number(component._ItemId) > 0) props.push({node, component});
                     });
                     for (const {node, component} of props) {
-                        const id = Number(component._ItemId), type = Number(component._ItemType), count = Number(component._itemCount);
+                        // PropItem may display a substitute icon ID; BagItem owns the actual bag selection ID.
+                        const bagItemData = component.clickObj?.itemData;
+                        const displayItemId = Number(component._ItemId);
+                        const id = Number(bagItemData?._itemId ?? displayItemId);
+                        const type = Number(component._ItemType);
+                        const count = Number(bagItemData?._amount ?? component._itemCount);
                         if (!Number.isSafeInteger(id) || !Number.isFinite(count) || count < 0) throw new Error('아이템 ID/수량 확인 실패');
                         const key = `${type}:${id}`;
                         if (!tabResult.itemIds.includes(id)) tabResult.itemIds.push(id);
@@ -11748,7 +11753,7 @@ function inspectCurrentProfileItems() {
                             if (!items.get(key).tabs.includes(tab)) items.get(key).tabs.push(tab);
                             continue;
                         }
-                        const item = {itemId: id, type, count, quality: component._quality ?? null, name: null, tabs: [tab]};
+                        const item = {itemId: id, displayItemId, type, count, quality: component._quality ?? null, name: null, tabs: [tab]};
                         items.set(key, item);
                         const button = node.getComponent?.(window.cc.Button);
                         const event = button?.clickEvents?.find(event => event.handler === 'Click_ShowDeatil');

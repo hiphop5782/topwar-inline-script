@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source = readFileSync(new URL('../../information/auto-scraping-with-ui.js', import.meta.url), 'utf8');
-function harness(count = 3568) {
+function harness(count = 3568, realId = null) {
     const bag = {curItemID: null};
     const clicks = [];
     const panel = {getComponent: () => bag};
     const scroll = {scrollToOffset() {}, getMaxScrollOffset: () => ({y:0}), getScrollOffset: () => ({y:0})};
     const prop = {path: 'Home/BagPanel/New ScrollView/view/content/Item/PropItem',
         getComponent(type) {
-            if (type === 'PropItem') return {_ItemId:1700039, _ItemType:23, _itemCount:count, _quality:5};
+            if (type === 'PropItem') return {_ItemId:1700039, _ItemType:23, _itemCount:count, _quality:5,
+                ...(realId ? {clickObj:{itemData:{_itemId:realId,_amount:count}}} : {})};
             if (type === 'Button') return {clickEvents:[
-                {handler:'Click_ShowDeatil', emit() {clicks.push('select');bag.curItemID=1700039;}},
+                {handler:'Click_ShowDeatil', emit() {clicks.push('select');bag.curItemID=realId || 1700039;}},
                 {handler:'UseItem', emit() {throw Error('Must never use items');}}
             ]};
         }};
@@ -46,4 +47,13 @@ test('invalid inventory counts do not produce successful collection',async()=>{
     const result=await context.collectAccountInventory();
     assert.equal(result.ok,false);
     assert.match(result.errors[0].reason,/수량/);
+});
+test('inventory resolves a display icon ID to the actual BagItem selection ID', async()=>{
+    const {context}=harness(603,60202);
+    const result=await context.collectAccountInventory();
+    assert.equal(result.ok,true);
+    assert.equal(result.items[0].itemId,60202);
+    assert.equal(result.items[0].displayItemId,1700039);
+    assert.equal(result.items[0].count,603);
+    assert.equal(result.items[0].name,'구조 편지');
 });
