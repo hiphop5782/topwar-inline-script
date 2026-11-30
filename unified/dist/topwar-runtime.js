@@ -47656,6 +47656,93 @@ function inspectCurrentProfileItems() {
         return result;
     }
 
+    async function collectAccountInventory() {
+        const result = {ok: false, complete: false, collectedAt: new Date().toISOString(), tabs: [], items: [], errors: []};
+        const items = new Map();
+        try {
+            if (!findActiveNodeByName('BagPanel')) {
+                const opened = await inspectAccountBag();
+                if (!opened.ok) throw new Error(opened.reason);
+            }
+            for (let tab = 1; tab <= 5 && !disposed; tab++) {
+                const row = saleFindButtonRow(row => row.enabled && row.supported &&
+                    (row.path || '').endsWith('/BagPanel/ToggleContainer/toggle' + tab));
+                if (!row) throw new Error(`가방 ${tab}번 탭 버튼 없음`);
+                const pressed = await pressGameButton(row.id, {waitMs: 600});
+                if (!pressed?.ok) throw new Error(pressed?.reason || `가방 ${tab}번 탭 전환 실패`);
+                const panel = findActiveNodeByName('BagPanel');
+                const toggle = row.node?.getComponent?.(window.cc.Toggle);
+                if (!panel || toggle?.isChecked === false) throw new Error(`가방 ${tab}번 탭 선택 확인 실패`);
+                const tabResult = {tab, label: row.text || '', complete: false, itemIds: []};
+                result.tabs.push(tabResult);
+                let scroll = null;
+                walk(panel, node => { if (isActive(node) && node.name === 'New ScrollView') scroll = node.getComponent?.(window.cc.ScrollView) || scroll; });
+                if (!scroll?.scrollToOffset || !scroll.getMaxScrollOffset) throw new Error('가방 스크롤 구조 확인 실패');
+                let offset = 0;
+                for (let page = 0; page < 300 && !disposed; page++) {
+                    const max = Math.max(0, Number(scroll.getMaxScrollOffset().y) || 0);
+                    scroll.scrollToOffset(window.cc.v2(0, Math.min(offset, max)), 0);
+                    await saleSleep(350);
+                    const props = [];
+                    walk(panel, node => {
+                        if (!isActive(node) || !/\/BagPanel\/New ScrollView\/view\/content\//.test(nodePath(node))) return;
+                        const component = node.getComponent?.('PropItem');
+                        if (component && Number(component._ItemId) > 0) props.push({node, component});
+                    });
+                    for (const {node, component} of props) {
+                        const id = Number(component._ItemId), type = Number(component._ItemType), count = Number(component._itemCount);
+                        if (!Number.isSafeInteger(id) || !Number.isFinite(count) || count < 0) throw new Error('아이템 ID/수량 확인 실패');
+                        const key = `${type}:${id}`;
+                        if (!tabResult.itemIds.includes(id)) tabResult.itemIds.push(id);
+                        if (items.has(key)) {
+                            if (items.get(key).count !== count) throw new Error(`아이템 ${id} 수량이 조사 도중 변경됨`);
+                            if (!items.get(key).tabs.includes(tab)) items.get(key).tabs.push(tab);
+                            continue;
+                        }
+                        const item = {itemId: id, type, count, quality: component._quality ?? null, name: null, tabs: [tab]};
+                        items.set(key, item);
+                        const button = node.getComponent?.(window.cc.Button);
+                        const event = button?.clickEvents?.find(event => event.handler === 'Click_ShowDeatil');
+                        if (!event?.emit) { result.errors.push({itemId: id, reason: '아이템 설명 선택 이벤트 없음'}); continue; }
+                        event.emit([button]);
+                        const deadline = Date.now() + 2000;
+                        while (!disposed && Date.now() < deadline) {
+                            const livePanel = findActiveNodeByName('BagPanel');
+                            const bag = livePanel?.getComponent?.('BagPanel');
+                            if (!livePanel) throw new Error('아이템 선택 후 가방 화면이 닫힘');
+                            if (Number(bag?.curItemID) === id) {
+                                item.name = collectTextsUnderNode(livePanel).find(row =>
+                                    /\/bottomBg\/selItemD\/New Layout\/name$/.test(row.path || ''))?.text || null;
+                                if (item.name) break;
+                            }
+                            await saleSleep(100);
+                        }
+                        if (!item.name) result.errors.push({itemId: id, reason: '선택 아이템 이름 확인 실패'});
+                    }
+                    const liveMax = Math.max(0, Number(scroll.getMaxScrollOffset().y) || 0);
+                    const actual = Number(scroll.getScrollOffset?.().y);
+                    if (!Number.isFinite(actual)) throw new Error('가방 스크롤 위치 확인 실패');
+                    if (Math.abs(actual - Math.min(offset, max)) > 5) throw new Error('가방 스크롤 이동 확인 실패');
+                    if (actual >= liveMax - 2) { tabResult.complete = true; break; }
+                    const viewport = scroll.node?.getChildByName?.('view')?.height || scroll.node?.height;
+                    if (!(viewport > 0)) throw new Error('가방 표시 영역 크기 확인 실패');
+                    offset = Math.min(liveMax, actual + viewport * 0.7);
+                }
+                if (!tabResult.complete) throw new Error(`가방 ${tab}번 탭 끝까지 조사하지 못함`);
+            }
+            result.complete = result.tabs.length === 5 && result.tabs.every(tab => tab.complete) && !disposed;
+            result.ok = result.complete && result.errors.length === 0;
+        } catch (error) { result.errors.push({reason: error?.message || String(error)}); }
+        finally {
+            result.items = [...items.values()];
+            result.count = result.items.length;
+            if (findActiveNodeByName('BagPanel')) result.close = await closeSalePanelByName('BagPanel');
+            if (result.close?.ok === false) { result.ok = false; result.errors.push({reason: '가방 닫기 실패'}); }
+            window.TOPWAR_INVENTORY_DATA = result;
+        }
+        return result;
+    }
+
     async function collectAccountTitanSweep(options = {}) {
         try {
             if (!findActiveNodeByName('HeroEquipWearPanel')) {
@@ -58885,6 +58972,7 @@ function inspectCurrentProfileItems() {
 
         collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
         inspectAccountBag: () => runProfileTask(() => inspectAccountBag()),
+        collectAccountInventory: () => runProfileTask(() => collectAccountInventory()),
         getTitanSweepData: () => window.TOPWAR_TITAN_SCAN_DATA || null,
 
         readHeroDetailIdentity:
@@ -59328,6 +59416,14 @@ function inspectCurrentProfileItems() {
             }
         );
 
+
+    saleToolButton('가방 아이템 조사', async () => {
+        const result = await api.collectAccountInventory();
+        log('가방 아이템 조사', result);
+        const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
+        alert(`가방 조사 ${result.ok ? '완료' : '부분 실패'}: ${result.count || 0}종\n` +
+            (copied.ok ? '결과를 복사했습니다.' : '콘솔의 TOPWAR_INVENTORY_DATA를 확인해 주세요.'));
+    });
 
     saleToolButton('가방 열기·조사', async () => {
         const result = await api.inspectAccountBag();
