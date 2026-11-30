@@ -6,8 +6,8 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../../information/auto-scraping-with-ui.js', import.meta.url), 'utf8');
 const start = source.indexOf('    async function collectTitanSweep(');
 const end = source.indexOf('    function awakenEffectTexts(', start);
-function setup(ids, { failed = false, frozen = false } = {}) {
-    let index = 0, clock = 0;
+function setup(ids, { failed = false, frozen = false, bounded = false, initial = 0 } = {}) {
+    let index = initial, clock = 0;
     const context = { disposed: false, window: {},
         Date: class extends Date { static now() { return clock; } },
         readTitanScanIdentity: () => ids.length ? ({ heroId: ids[index], name: String(ids[index]), signature: String(ids[index]) }) : null,
@@ -15,8 +15,19 @@ function setup(ids, { failed = false, frozen = false } = {}) {
             assert.equal(options.keepPanelOpen, true);
             return { ok: !failed, equippedCount: 6, slots: Array(6).fill({ ok: true }) };
         },
-        saleFindButtonRow: () => ({ id: 'next' }),
-        pressGameButton: async () => { if (!frozen) index = (index + 1) % ids.length; return { ok: true }; },
+        saleFindButtonRow: predicate => {
+            const rows = ['right', 'left'].map(direction => ({ id: direction, enabled: true, supported: true,
+                path: '/HeroEquipWearPanel/wearNode/namenode/' + direction + 'Btn',
+                events: [{handler: direction === 'right' ? 'onChangeHeroNextBtnClick' : 'onChangeHeroPreBtnClick'}] }));
+            return rows.find(predicate);
+        },
+        pressGameButton: async id => {
+            if (!frozen) {
+                const next = index + (id === 'left' ? -1 : 1);
+                index = bounded ? Math.max(0, Math.min(ids.length - 1, next)) : (next + ids.length) % ids.length;
+            }
+            return { ok: true };
+        },
         saleSleep: async ms => { clock += ms; }
     };
     vm.createContext(context);
@@ -46,6 +57,21 @@ test('Titan sweep requires the equipment screen', async () => {
     const result = await setup([]).collectTitanSweep();
     assert.equal(result.ok, false);
     assert.match(result.reason, /먼저/);
+});
+
+test('bounded hero arrows scan both sides from a middle hero without duplicate equipment reads', async () => {
+    const result = await setup([169, 174, 145, 101], {bounded: true, initial: 2}).collectTitanSweep({switchTimeout: 1000});
+    assert.equal(result.complete, true);
+    assert.equal(result.count, 4);
+    assert.equal(new Set(result.items.map(row => row.heroId)).size, 4);
+    assert.equal(result.boundaries.length, 2);
+});
+
+test('an incomplete expected hero set cannot pass as a completed Titan scan', async () => {
+    const result = await setup([145, 174]).collectTitanSweep({expectedHeroIds: [145, 174, 169]});
+    assert.equal(result.complete, false);
+    assert.equal(result.ok, false);
+    assert.match(result.reason, /169/);
 });
 
 test('account collection opens Titan once, runs one sweep and closes equipment panels', async () => {

@@ -11578,27 +11578,35 @@ function inspectCurrentProfileItems() {
         const first = readTitanScanIdentity();
         if (!first) return { ok: false, reason: '타이탄 장비 화면을 먼저 열어 주세요.', items: [] };
         const result = { ok: false, complete: false, startedAt: new Date().toISOString(),
-            scope: '타이탄 화면의 오른쪽 화살표로 전환 가능한 영웅', items: [], reason: null };
+            scope: '타이탄 화면의 좌우 화살표로 전환 가능한 영웅', items: [], reason: null, boundaries: [] };
         const visited = new Set();
+        let direction = 'right', moves = 0;
         const maxHeroes = Math.min(500, Math.max(1, Number(options.maxHeroes) || 300));
         try {
-            for (let index = 0; index < maxHeroes && !disposed; index++) {
+            for (let index = 0; index < maxHeroes * 3 && !disposed; index++) {
                 const current = readTitanScanIdentity();
-                if (!current || visited.has(current.heroId)) throw new Error('현재 영웅 식별 실패 또는 예상하지 못한 중복');
+                if (!current) throw new Error('현재 영웅 식별 실패');
+                if (!visited.has(current.heroId)) {
+                if (visited.size >= maxHeroes) throw new Error('영웅 수 제한에 도달했습니다.');
                 visited.add(current.heroId);
                 options.onProgress?.({ count: result.items.length, name: current.name, heroId: current.heroId });
                 const data = await collectCurrentHeroTitan({ ...options, keepPanelOpen: true });
                 if (readTitanScanIdentity()?.heroId !== current.heroId) throw new Error('수집 도중 영웅이 변경됐습니다.');
                 result.items.push({ heroId: current.heroId, name: current.name, ...data });
                 if (!data.ok) throw new Error(data.reason || '타이탄 슬롯 수집 실패');
+                }
+                const buttonName = direction === 'right' ? 'rightBtn' : 'leftBtn';
+                const handler = direction === 'right' ? 'onChangeHeroNextBtnClick' : 'onChangeHeroPreBtnClick';
                 const next = saleFindButtonRow(row => row.enabled && row.supported &&
-                    /\/HeroEquipWearPanel\/wearNode\/namenode\/rightBtn$/.test(row.path || '') &&
-                    row.events?.some(event => event.handler === 'onChangeHeroNextBtnClick'));
-                if (!next) throw new Error('오른쪽 전환 버튼 없음: 전체 순회 여부를 확인하지 못했습니다.');
+                    (row.path || '').endsWith('/HeroEquipWearPanel/wearNode/namenode/' + buttonName) &&
+                    row.events?.some(event => event.handler === handler));
+                if (!next) throw new Error('전환 버튼 없음: 전체 순회 여부를 확인하지 못했습니다.');
+                let changed = null;
+                for (let attempt = 0; attempt < 2 && !changed; attempt++) {
                 const pressed = await pressGameButton(next.id, { waitMs: 100 });
                 if (!pressed?.ok) throw new Error(pressed?.reason || '영웅 전환 실패');
                 const deadline = Date.now() + (options.switchTimeout || 6000);
-                let signature = '', stableSince = 0, changed = null;
+                let signature = '', stableSince = 0;
                 while (!disposed && Date.now() < deadline) {
                     const live = readTitanScanIdentity();
                     if (live && live.heroId !== current.heroId) {
@@ -11607,11 +11615,27 @@ function inspectCurrentProfileItems() {
                     } else { signature = ''; stableSince = 0; }
                     await saleSleep(80);
                 }
-                if (!changed) throw new Error('영웅 전환 확인 시간 초과');
-                if (changed.heroId === first.heroId) { result.complete = true; result.ok = true; break; }
-                if (visited.has(changed.heroId)) throw new Error('시작 영웅 이외의 중복 영웅으로 전환됐습니다.');
+                if (!changed && readTitanScanIdentity()?.signature !== current.signature)
+                    throw new Error('영웅 전환 후 화면 상태 불안정');
+                }
+                if (!changed) {
+                    result.boundaries.push({ direction, heroId: current.heroId, confirmations: 2 });
+                    if (direction === 'right') { direction = 'left'; continue; }
+                    if (moves === 0) throw new Error('영웅 전환 확인 시간 초과: 양쪽 전환이 모두 동작하지 않음');
+                    result.complete = true; result.ok = true; result.completion = 'BOTH_DIRECTION_LIMITS'; break;
+                }
+                moves++;
+                if (direction === 'right' && changed.heroId === first.heroId) {
+                    result.complete = true; result.ok = true; result.completion = 'CYCLE'; break;
+                }
             }
             if (!result.complete && !result.reason) result.reason = disposed ? '조사기 종료' : '순회 제한에 도달했습니다.';
+            const missing = (options.expectedHeroIds || []).filter(id => !visited.has(Number(id)));
+            if (missing.length) {
+                result.missingHeroIds = missing;
+                result.complete = false; result.ok = false;
+                result.reason = `타이탄 순회 대상 누락: ${missing.join(', ')}`;
+            }
         } catch (error) { result.reason = error?.message || String(error); }
         finally {
             // Keep partial results and the current screen available when diagnosis is needed.
@@ -13241,7 +13265,8 @@ function inspectCurrentProfileItems() {
                     const entryReady = await openHeroFromListItem(titanEntryHero, options);
                     if (!entryReady?.ok) throw new Error(entryReady?.reason || '타이탄 시작 영웅 진입 실패');
                 }
-                titanSweepResult = await collectAccountTitanSweep(options);
+                titanSweepResult = await collectAccountTitanSweep({ ...options,
+                    expectedHeroIds: known.map(hero => Number(hero.heroIdCandidate)) });
                 // Equipment hero switching may also change the underlying detail hero.
                 const restored = await openHeroFromListItem(known[0], options);
                 if (!restored?.ok) throw new Error(restored?.reason || '타이탄 조사 후 영웅 상세 복귀 실패');
