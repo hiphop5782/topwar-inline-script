@@ -47574,6 +47574,24 @@ function inspectCurrentProfileItems() {
         return result;
     }
 
+    async function collectAccountTitanSweep(options = {}) {
+        try {
+            if (!findActiveNodeByName('HeroEquipWearPanel')) {
+                const entry = findHeroDetailButton({ name: 'btn_heroEquip', handler: 'onClickHeroEquipBtn' });
+                if (!entry) return { ok: false, complete: false, items: [], reason: '타이탄 순회 진입 버튼 없음' };
+                const pressed = await pressGameButton(entry.id, { waitMs: 250 });
+                if (!pressed?.ok) return { ok: false, complete: false, items: [], reason: pressed?.reason || '타이탄 진입 실패' };
+                const panel = await saleWaitForNode('HeroEquipWearPanel', { timeout: 5000 });
+                if (!panel) return { ok: false, complete: false, items: [], reason: '타이탄 순회 패널 확인 실패' };
+            }
+            return await collectTitanSweep({ ...options, onProgress: event => options.onProgress?.('equipment', event) });
+        } finally {
+            for (const name of ['HeroEquipDetailPop', 'HeroEquipWearPanel']) {
+                if (findActiveNodeByName(name)) await closeSalePanelByName(name);
+            }
+        }
+    }
+
     function awakenEffectTexts(
         rows,
         copyOnly = null
@@ -48898,6 +48916,7 @@ function inspectCurrentProfileItems() {
         heroItems,
         options = {}
     ) {
+        let titanSweepResult = null;
 
         const allKnown =
             Array.isArray(
@@ -49166,6 +49185,18 @@ function inspectCurrentProfileItems() {
 
             navigation.openFirst =
                 first;
+
+            if (first.ok) {
+                const titanEntryHero = [...known].sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0))[0];
+                if (titanEntryHero && titanEntryHero !== known[0]) {
+                    const entryReady = await openHeroFromListItem(titanEntryHero, options);
+                    if (!entryReady?.ok) throw new Error(entryReady?.reason || '타이탄 시작 영웅 진입 실패');
+                }
+                titanSweepResult = await collectAccountTitanSweep(options);
+                // Equipment hero switching may also change the underlying detail hero.
+                const restored = await openHeroFromListItem(known[0], options);
+                if (!restored?.ok) throw new Error(restored?.reason || '타이탄 조사 후 영웅 상세 복귀 실패');
+            }
 
 
             if (!first.ok) {
@@ -49909,75 +49940,16 @@ function inspectCurrentProfileItems() {
                         traitCompletion;
 
 
-                    let titanStep =
-                        null;
-
-
-                    let titan =
-                        null;
-
-
-                    if (!titanEligible) {
-
-                        titan = {
-                            ok: true,
-                            available: false,
-                            skipped: true,
-                            reason:
-                                '타이탄 조건 미충족: 5성 · 120레벨 필요',
-                            eligibility: {
-                                star:
-                                    heroStar,
-                                level:
-                                    heroLevel
-                            },
-                            slots: [],
-                            attempts: []
-                        };
-                    } else {
-
-                        titanStep =
-                            await runCollectorStepWithRetries(
-                                `${identity.name} 타이탄`,
-                                () =>
-                                    collectCurrentHeroTitan({
-                                        ...options,
-                                        maxRetries:
-                                            options.maxRetries ??
-                                            3
-                                    }),
-                                {
-                                    maxRetries:
-                                        options.maxRetries ??
-                                        3,
-                                    retryDelay:
-                                        options.retryDelay ??
-                                        350,
-                                    isSuccess:
-                                        value =>
-                                            value?.ok ===
-                                            true
-                                }
-                            );
-
-
-                        titan =
-                            titanStep.value || {
-                                ok: false,
-                                available:
-                                    true,
-                                reason:
-                                    titanStep.reason ||
-                                    '타이탄 수집 실패',
-                                slots:
-                                    []
-                            };
-
-
-                        titan.attempts =
-                            titanStep
-                                .attempts;
-                    }
+                    const heroIdForTitan = Number(byName.get(identity.name)?.heroIdCandidate);
+                    const titan = titanSweepResult?.items?.find(item => Number(item.heroId) === heroIdForTitan) || {
+                        ok: titanSweepResult?.complete === true,
+                        available: null,
+                        skipped: titanSweepResult?.complete === true,
+                        unknown: titanSweepResult?.complete !== true,
+                        reason: titanSweepResult?.complete ? '타이탄 화면 전환 대상에 없는 영웅' :
+                            (titanSweepResult?.reason || '타이탄 순회 미완료'),
+                        slots: []
+                    };
 
 
                     if (
@@ -50573,6 +50545,22 @@ function inspectCurrentProfileItems() {
                 ?.ok;
 
 
+        if (titanSweepResult) {
+            const rows = titanSweepResult.items || [];
+            summary.titan = {
+                mode: 'EQUIPMENT_SCREEN_SWEEP',
+                complete: titanSweepResult.complete === true,
+                processedCount: rows.length,
+                available: rows.filter(row => row.ok && row.available === true).length,
+                unavailable: rows.filter(row => row.ok && row.available === false).length,
+                skipped: 0,
+                failed: rows.filter(row => !row.ok).length,
+                unknown: titanSweepResult.complete ? 0 : 1,
+                equippedHeroCount: rows.filter(row => row.equippedCount > 0).length,
+                reason: titanSweepResult.reason || null
+            };
+        }
+
         const qualityOk =
             summary.skills.failed ===
                 0 &&
@@ -50609,6 +50597,7 @@ function inspectCurrentProfileItems() {
             qualityOk,
             closed,
             fatalError,
+            titanScan: titanSweepResult,
             count:
                 items.length,
             collectedCount:
@@ -51501,6 +51490,8 @@ function inspectCurrentProfileItems() {
                     heroDetailData
                         ?.summary ||
                     null,
+
+                titanScan: heroDetailData?.titanScan || null,
 
                 fatalError:
                     heroDetailData

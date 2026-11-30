@@ -47,3 +47,28 @@ test('Titan sweep requires the equipment screen', async () => {
     assert.equal(result.ok, false);
     assert.match(result.reason, /먼저/);
 });
+
+test('account collection opens Titan once, runs one sweep and closes equipment panels', async () => {
+    const calls = [];
+    const active = new Set();
+    const context = {
+        findActiveNodeByName: name => active.has(name) ? {} : null,
+        findHeroDetailButton: () => ({id: 'equipment'}),
+        pressGameButton: async id => { calls.push(id); active.add('HeroEquipWearPanel'); return {ok: true}; },
+        saleWaitForNode: async () => ({}),
+        collectTitanSweep: async options => {
+            calls.push('sweep'); options.onProgress({count: 1});
+            return {ok: true, complete: true, items: [{heroId: 145}]};
+        },
+        closeSalePanelByName: async name => { calls.push(name); active.delete(name); }
+    };
+    vm.createContext(context);
+    const start = source.indexOf('    async function collectAccountTitanSweep(');
+    const end = source.indexOf('    function awakenEffectTexts(', start);
+    vm.runInContext(source.slice(start, end), context);
+    const progress = [];
+    const result = await context.collectAccountTitanSweep({onProgress: (...args) => progress.push(args)});
+    assert.equal(result.complete, true);
+    assert.deepEqual(calls, ['equipment', 'sweep', 'HeroEquipWearPanel']);
+    assert.equal(progress[0][0], 'equipment');
+});
