@@ -11901,10 +11901,27 @@ function inspectCurrentProfileItems() {
                 const panel = findActiveNodeByName('BagPanel');
                 const toggle = row.node?.getComponent?.(window.cc.Toggle);
                 if (!panel || toggle?.isChecked === false) throw new Error(`가방 ${tab}번 탭 선택 확인 실패`);
-                const tabResult = {tab, label: row.text || '', complete: false, itemIds: []};
-                result.tabs.push(tabResult);
+                const mainTabResult = {tab, label: row.text || '', complete: false, itemIds: [], subtabs: []};
+                result.tabs.push(mainTabResult);
+                const pageCount = tab === 3 || tab === 4 ? 2 : 1;
+                for (let subtab = 1; subtab <= pageCount; subtab++) {
+                let tabResult = mainTabResult;
+                const rootSuffix = tab === 3 ? '/BagPanel/BuildingNode' : tab === 4 ? '/BagPanel/BagHeroNode' : '/BagPanel';
+                let pageRoot = panel;
+                if (pageCount === 2) {
+                    const subRow = saleFindButtonRow(row => row.enabled && row.supported &&
+                        (row.path || '').endsWith(rootSuffix + '/ToggleContainer/toggle' + subtab));
+                    if (!subRow) throw new Error(`가방 ${tab}-${subtab} 하위 탭 버튼 없음`);
+                    const changed = await pressGameButton(subRow.id, {waitMs: 650});
+                    if (!changed?.ok || subRow.node?.getComponent?.(window.cc.Toggle)?.isChecked === false)
+                        throw new Error(`가방 ${tab}-${subtab} 하위 탭 전환 실패`);
+                    pageRoot = subRow.node?.parent?.parent;
+                    if (!pageRoot || !nodePath(pageRoot).endsWith(rootSuffix)) throw new Error('가방 하위 목록 루트 확인 실패');
+                    tabResult = {tab, subtab, label: subRow.text || '', complete: false, itemIds: []};
+                    mainTabResult.subtabs.push(tabResult);
+                }
                 let scroll = null;
-                walk(panel, node => { if (isActive(node) && node.name === 'New ScrollView') scroll = node.getComponent?.(window.cc.ScrollView) || scroll; });
+                walk(pageRoot, node => { if (isActive(node) && node.name === 'New ScrollView') scroll = node.getComponent?.(window.cc.ScrollView) || scroll; });
                 if (!scroll?.scrollToOffset || !scroll.getMaxScrollOffset) throw new Error('가방 스크롤 구조 확인 실패');
                 let offset = 0;
                 for (let page = 0; page < 300 && !disposed; page++) {
@@ -11912,8 +11929,8 @@ function inspectCurrentProfileItems() {
                     scroll.scrollToOffset(window.cc.v2(0, Math.min(offset, max)), 0);
                     await saleSleep(350);
                     const props = [];
-                    walk(panel, node => {
-                        if (!isActive(node) || !/\/BagPanel\/New ScrollView\/view\/content\//.test(nodePath(node))) return;
+                    walk(pageRoot, node => {
+                        if (!isActive(node) || !withinGameRoot(node, scroll.content || scroll.node)) return;
                         const component = node.getComponent?.('PropItem');
                         if (component && Number(component._ItemId) > 0) props.push({node, component});
                     });
@@ -11927,12 +11944,16 @@ function inspectCurrentProfileItems() {
                         if (!Number.isSafeInteger(id) || !Number.isFinite(count) || count < 0) throw new Error('아이템 ID/수량 확인 실패');
                         const key = `${type}:${id}`;
                         if (!tabResult.itemIds.includes(id)) tabResult.itemIds.push(id);
+                        if (!mainTabResult.itemIds.includes(id)) mainTabResult.itemIds.push(id);
                         if (items.has(key)) {
                             if (items.get(key).count !== count) throw new Error(`아이템 ${id} 수량이 조사 도중 변경됨`);
                             if (!items.get(key).tabs.includes(tab)) items.get(key).tabs.push(tab);
+                            const location = `${tab}:${pageCount === 2 ? subtab : 0}`;
+                            if (!items.get(key).locations.includes(location)) items.get(key).locations.push(location);
                             continue;
                         }
-                        const item = {itemId: id, displayItemId, type, count, quality: component._quality ?? null, name: null, tabs: [tab]};
+                        const item = {itemId: id, displayItemId, type, count, quality: component._quality ?? null, name: null, tabs: [tab],
+                            locations: [`${tab}:${pageCount === 2 ? subtab : 0}`]};
                         items.set(key, item);
                         const button = node.getComponent?.(window.cc.Button);
                         const event = button?.clickEvents?.find(event => event.handler === 'Click_ShowDeatil');
@@ -11961,7 +11982,32 @@ function inspectCurrentProfileItems() {
                     if (!(viewport > 0)) throw new Error('가방 표시 영역 크기 확인 실패');
                     offset = Math.min(liveMax, actual + viewport * 0.7);
                 }
+                if (pageCount === 2) {
+                    const pageComponent = pageRoot.getComponent?.(tab === 3 ? 'BagDecoratorPagePanel' : 'BagHeroPagePanel');
+                    const sourceList = tab === 3 ? pageComponent?._itemList : pageComponent?._bagList;
+                    const expected = new Set(), seen = new Set(), stack = [sourceList];
+                    while (stack.length && seen.size < 50000) {
+                        const value = stack.pop();
+                        if (!value || typeof value !== 'object' || seen.has(value)) continue;
+                        if ((window.cc.Node && value instanceof window.cc.Node) ||
+                            (window.cc.Component && value instanceof window.cc.Component)) continue;
+                        seen.add(value);
+                        if (Number(value._itemId) > 0 && Number(value._amount) > 0) expected.add(Number(value._itemId));
+                        stack.push(...Object.values(value).filter(child => child && typeof child === 'object'));
+                    }
+                    tabResult.sourceRecordCount = Array.isArray(sourceList) ? sourceList.length : null;
+                    tabResult.expectedItemCount = expected.size;
+                    tabResult.missingItemIds = [...expected].filter(id => !tabResult.itemIds.includes(id));
+                    if (stack.length || tabResult.missingItemIds.length ||
+                        (Array.isArray(sourceList) && sourceList.length > 0 && tabResult.itemIds.length === 0)) {
+                        tabResult.complete = false;
+                        throw new Error(`가방 ${tab}-${subtab} 목록 누락: ${tabResult.missingItemIds.join(', ') || '목록 원본과 표시 항목 확인 필요'}`);
+                    }
+                }
                 if (!tabResult.complete) throw new Error(`가방 ${tab}번 탭 끝까지 조사하지 못함`);
+                }
+                mainTabResult.complete = pageCount === 1 ? mainTabResult.complete :
+                    mainTabResult.subtabs.length === 2 && mainTabResult.subtabs.every(page => page.complete);
             }
             result.complete = result.tabs.length === 5 && result.tabs.every(tab => tab.complete) && !disposed;
             result.ok = result.complete && result.errors.length === 0;
