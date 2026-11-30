@@ -42630,13 +42630,24 @@ function inspectCurrentProfileItems() {
     }
 
     async function inspectAccountBasicInfo() {
+        // Opening the profile hides the main HUD, including the current VIP badge.
+        const hudVip = collectProfileVipDisplay();
+        const topBarDisplay = [];
+        walk(scene(), node => {
+            if (!isActive(node) || !/\/NMainUIVB\/Top\/mainTopNode(?:\/|$)/.test(nodePath(node))) return;
+            const sprite = node.getComponent?.(window.cc?.Sprite);
+            const labels = [window.cc?.Label, window.cc?.RichText].filter(Boolean)
+                .map(type => node.getComponent?.(type)?.string).filter(Boolean);
+            if (sprite?.spriteFrame || labels.length) topBarDisplay.push({path: nodePath(node), labels,
+                sprite: sprite?.spriteFrame?.name || sprite?.spriteFrame?._name || null});
+        });
         const opened = await openOwnProfile({timeout: 4000});
         if (!opened?.ok) return opened;
         await saleSleep(700);
-        const labels = collectProfileHeaderLabels();
+        const labels = [...collectProfileHeaderLabels(), ...hudVip.rows];
         const account = resolveAccountBasicInfo(labels);
-        const vipDisplay = collectProfileVipDisplay().display;
-        return {ok: account.missingFields.length === 0, account, labels, vipDisplay};
+        const vipDisplay = [...hudVip.display, ...collectProfileVipDisplay().display];
+        return {ok: account.missingFields.length === 0, account, labels, vipDisplay, topBarDisplay};
     }
 
     function classifyProfileHeaderLabels(labels) {
@@ -50907,6 +50918,7 @@ function inspectCurrentProfileItems() {
 
     async function collectCharacterSaleData(options = {}) {
         const startedAt = Date.now();
+        const initialHudVip = collectProfileVipDisplay().rows;
 
         const maxRetries =
             Math.max(
@@ -51704,7 +51716,7 @@ function inspectCurrentProfileItems() {
             reason: inventoryData.errors?.map(error => error.reason).join(' · ') || null
         });
 
-        const accountBasic = resolveAccountBasicInfo(headerLabels);
+        const accountBasic = resolveAccountBasicInfo([...headerLabels, ...initialHudVip]);
         notify('profileBasic', accountBasic.missingFields.length ? 'error' : 'done', {
             displayText: accountBasic.missingFields.length ? `미확인: ${accountBasic.missingFields.join(', ')}` :
                 `${accountBasic.nickname} · S${accountBasic.server} · VIP ${accountBasic.vip}`,
