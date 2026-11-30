@@ -42491,6 +42491,7 @@ function inspectCurrentProfileItems() {
 
         walk(panel, node => {
             const path = nodePath(node);
+            if (!isActive(node)) return;
 
             /*
              * 판매 기본정보 후보만 보기 위해 외관 아이템 리스트 영역은 제외.
@@ -42524,6 +42525,21 @@ function inspectCurrentProfileItems() {
                 }
             } catch {}
 
+            // Some clients render VIP as a sprite rather than a Label.
+            if (/vip/i.test(path)) {
+                const sprite = node.getComponent?.(window.cc?.Sprite);
+                const frameName = String(sprite?.spriteFrame?.name || sprite?.spriteFrame?._name || '');
+                const match = frameName.match(/^vip[_-]?(\d{1,2})$/i);
+                if (match) candidates.push({type: 'vip-sprite', text: match[1]});
+            }
+            for (const component of node._components || []) {
+                for (const key of ['vipLevel', '_vipLevel', 'vipLv', '_vipLv']) {
+                    const value = component[key];
+                    if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 99) {
+                        candidates.push({type: 'vip-field:' + key, text: String(value)});
+                    }
+                }
+            }
             for (const item of candidates) {
                 const key = JSON.stringify([path, item.type, item.text]);
                 if (seen.has(key)) continue;
@@ -42539,6 +42555,50 @@ function inspectCurrentProfileItems() {
         });
 
         return rows;
+    }
+
+    function resolveAccountBasicInfo(labels) {
+        const rows = labels || [];
+        const evidence = {};
+        const textAt = (key, pattern) => {
+            const found = rows.filter(row => pattern.test(row.path || ''));
+            const values = [...new Set(found.map(row => String(row.text || '').replace(/<[^>]*>/g, '').trim()).filter(Boolean))];
+            evidence[key] = found;
+            return values.length === 1 ? values[0] : null;
+        };
+        const integer = value => {
+            if (value == null || !/^\d[\d,\s]*$/.test(value)) return null;
+            const number = Number(value.replace(/[,\s]/g, ''));
+            return Number.isSafeInteger(number) ? number : null;
+        };
+        const nickname = textAt('nickname', /\/NameLayout\/LabName$/);
+        const serverText = textAt('server', /\/desNode\/serverNode\/value$/);
+        const level = integer(textAt('level', /\/desNode\/levelNode\/value$/));
+        const power = integer(textAt('power', /\/(?:desNode|titleBg1\/NewNode)\/powerNode\/value$/));
+        const vipRows = rows.filter(row => /^vip-field:|^vip-sprite$/.test(row.type || '') ||
+            (/vip/i.test(row.path || '') && /^(?:VIP\s*)?\d{1,2}$/i.test(String(row.text || '').replace(/<[^>]*>/g, '').trim())));
+        const vipValues = [...new Set(vipRows.map(row => Number(String(row.text).replace(/<[^>]*>/g, '').replace(/VIP/ig, '').trim())))];
+        evidence.vip = vipRows;
+        const vip = vipValues.length === 1 && Number.isInteger(vipValues[0]) ? vipValues[0] : null;
+        const serverMatch = serverText?.match(/^S\s*(\d+)$/i);
+        const account = {nickname, server: serverMatch ? Number(serverMatch[1]) : null, level, vip, power};
+        return {...account, missingFields: Object.keys(account).filter(key => account[key] == null), evidence};
+    }
+
+    async function inspectAccountBasicInfo() {
+        const opened = await openOwnProfile({timeout: 4000});
+        if (!opened?.ok) return opened;
+        await saleSleep(700);
+        const labels = collectProfileHeaderLabels();
+        const account = resolveAccountBasicInfo(labels);
+        const vipDisplay = [];
+        walk(profileModule.findProfileRoot(), node => {
+            if (!isActive(node) || !/vip/i.test(nodePath(node))) return;
+            const sprite = node.getComponent?.(window.cc?.Sprite);
+            vipDisplay.push({path: nodePath(node), sprite: sprite?.spriteFrame?.name || sprite?.spriteFrame?._name || null,
+                components: (node._components || []).map(component => componentName(component))});
+        });
+        return {ok: account.missingFields.length === 0, account, labels, vipDisplay};
     }
 
     function classifyProfileHeaderLabels(labels) {
@@ -51606,6 +51666,12 @@ function inspectCurrentProfileItems() {
             reason: inventoryData.errors?.map(error => error.reason).join(' · ') || null
         });
 
+        const accountBasic = resolveAccountBasicInfo(headerLabels);
+        notify('profileBasic', accountBasic.missingFields.length ? 'error' : 'done', {
+            displayText: accountBasic.missingFields.length ? `미확인: ${accountBasic.missingFields.join(', ')}` :
+                `${accountBasic.nickname} · S${accountBasic.server} · VIP ${accountBasic.vip}`,
+            missingFields: accountBasic.missingFields
+        });
         const saleData = {
             /*
              * 전체 수집 성공은 핵심 구조(프로필 + 영웅 목록 + 영웅 순회) 기준.
@@ -51617,7 +51683,7 @@ function inspectCurrentProfileItems() {
                 !!heroDetailData?.traversalOk && !!inventoryData.complete && inventoryData.close?.ok === true,
 
             qualityOk:
-                !!heroDetailData?.qualityOk && !!inventoryData.ok,
+                !!heroDetailData?.qualityOk && !!inventoryData.ok && accountBasic.missingFields.length === 0,
 
             inventory: inventoryData,
 
@@ -51651,11 +51717,7 @@ function inspectCurrentProfileItems() {
             },
 
             account: {
-                nickname: null,
-                server: null,
-                level: null,
-                vip: null,
-                power: null,
+                ...accountBasic,
 
                 candidates:
                     basicCandidates
@@ -58988,6 +59050,7 @@ function inspectCurrentProfileItems() {
 
         collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
         inspectAccountBag: () => runProfileTask(() => inspectAccountBag()),
+        inspectAccountBasicInfo: () => runProfileTask(() => inspectAccountBasicInfo()),
         collectAccountInventory: () => runProfileTask(() => collectAccountInventory()),
         getTitanSweepData: () => window.TOPWAR_TITAN_SCAN_DATA || null,
 
@@ -59432,6 +59495,14 @@ function inspectCurrentProfileItems() {
             }
         );
 
+
+    saleToolButton('프로필 기본정보 확인', async () => {
+        const result = await api.inspectAccountBasicInfo();
+        log('프로필 기본정보', result);
+        const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
+        alert((result.ok ? '기본정보 확인 완료' : `기본정보 추가 확인 필요: ${result.account?.missingFields?.join(', ') || result.reason}`) +
+            (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
+    });
 
     saleToolButton('가방 아이템 조사', async () => {
         const result = await api.collectAccountInventory();
