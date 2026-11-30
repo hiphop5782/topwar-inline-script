@@ -42554,7 +42554,44 @@ function inspectCurrentProfileItems() {
             }
         });
 
+        rows.push(...collectProfileVipDisplay().rows);
         return rows;
+    }
+
+    function collectProfileVipDisplay() {
+        const rows = [], display = [];
+        walk(scene(), node => {
+            if (!isActive(node)) return;
+            const path = nodePath(node);
+            const components = node._components || [];
+            const sprite = node.getComponent?.(window.cc?.Sprite);
+            const frameName = String(sprite?.spriteFrame?.name || sprite?.spriteFrame?._name || '');
+            const relevant = /vip/i.test(path) || /vip/i.test(frameName) ||
+                components.some(component => /vip/i.test(componentName(component)));
+            if (!relevant) return;
+            const fields = [];
+            for (const component of components) {
+                for (const key of Object.keys(component)) {
+                    if (!/vip|level|rank/i.test(key)) continue;
+                    const value = component[key];
+                    if (value == null || ['string','number','boolean'].includes(typeof value)) {
+                        fields.push({component: componentName(component), key, value});
+                    }
+                    if (/^_?vip(?:Level|Lv)$/i.test(key) && typeof value === 'number' &&
+                        Number.isInteger(value) && value >= 0 && value <= 99) {
+                        rows.push({name: node.name, path, type: 'vip-field:' + key, text: String(value)});
+                    }
+                }
+            }
+            for (const type of [window.cc?.Label, window.cc?.RichText].filter(Boolean)) {
+                const label = node.getComponent?.(type);
+                if (label?.string) rows.push({name: node.name, path, type: 'vip-label', text: String(label.string)});
+            }
+            const match = frameName.match(/^vip[_-]?(\d{1,2})$/i);
+            if (match) rows.push({name: node.name, path, type: 'vip-sprite', text: match[1]});
+            display.push({path, sprite: frameName || null, components: components.map(componentName), fields});
+        });
+        return {rows, display};
     }
 
     function resolveAccountBasicInfo(labels) {
@@ -42572,16 +42609,18 @@ function inspectCurrentProfileItems() {
             return Number.isSafeInteger(number) ? number : null;
         };
         const nickname = textAt('nickname', /\/NameLayout\/LabName$/);
+        const uidText = textAt('uid', /\/(?:desNode|titleBg1\/NewNode)\/idNode\/value$/);
+        const uid = uidText && /^\d+$/.test(uidText) ? uidText : null;
         const serverText = textAt('server', /\/desNode\/serverNode\/value$/);
         const level = integer(textAt('level', /\/desNode\/levelNode\/value$/));
         const power = integer(textAt('power', /\/(?:desNode|titleBg1\/NewNode)\/powerNode\/value$/));
         const vipRows = rows.filter(row => /^vip-field:|^vip-sprite$/.test(row.type || '') ||
-            (/vip/i.test(row.path || '') && /^(?:VIP\s*)?\d{1,2}$/i.test(String(row.text || '').replace(/<[^>]*>/g, '').trim())));
+            ((row.type === 'vip-label' || /vip/i.test(row.path || '')) && /^(?:VIP\s*)?\d{1,2}$/i.test(String(row.text || '').replace(/<[^>]*>/g, '').trim())));
         const vipValues = [...new Set(vipRows.map(row => Number(String(row.text).replace(/<[^>]*>/g, '').replace(/VIP/ig, '').trim())))];
         evidence.vip = vipRows;
         const vip = vipValues.length === 1 && Number.isInteger(vipValues[0]) ? vipValues[0] : null;
         const serverMatch = serverText?.match(/^S\s*(\d+)$/i);
-        const account = {nickname, server: serverMatch ? Number(serverMatch[1]) : null, level, vip, power};
+        const account = {uid, nickname, server: serverMatch ? Number(serverMatch[1]) : null, level, vip, power};
         return {...account, missingFields: Object.keys(account).filter(key => account[key] == null), evidence};
     }
 
@@ -42591,13 +42630,7 @@ function inspectCurrentProfileItems() {
         await saleSleep(700);
         const labels = collectProfileHeaderLabels();
         const account = resolveAccountBasicInfo(labels);
-        const vipDisplay = [];
-        walk(profileModule.findProfileRoot(), node => {
-            if (!isActive(node) || !/vip/i.test(nodePath(node))) return;
-            const sprite = node.getComponent?.(window.cc?.Sprite);
-            vipDisplay.push({path: nodePath(node), sprite: sprite?.spriteFrame?.name || sprite?.spriteFrame?._name || null,
-                components: (node._components || []).map(component => componentName(component))});
-        });
+        const vipDisplay = collectProfileVipDisplay().display;
         return {ok: account.missingFields.length === 0, account, labels, vipDisplay};
     }
 
