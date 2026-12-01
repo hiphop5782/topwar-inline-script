@@ -6431,6 +6431,7 @@ function inspectCurrentProfileItems() {
     const SALE_SCHEMA_VERSION = '0.9.3';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
+        { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
         { key: 'profileBasic', label: '프로필 기본 정보', implemented: true },
         { key: 'toggle1', label: '보유 외관 정보', implemented: true },
         { key: 'toggle3', label: '보유 대열 정보', implemented: true },
@@ -6449,7 +6450,8 @@ function inspectCurrentProfileItems() {
         { key: 'awakening', label: '영웅 각성', implemented: true },
 
         // 아직 후속 Collector가 필요한 항목.
-        { key: 'inventory', label: '보유 가방 아이템 정보', implemented: true }
+        { key: 'inventory', label: '보유 가방 아이템 정보', implemented: true },
+        { key: 'decorationCatalog', label: '장식 도감·세트 정보', implemented: true }
     ]);
 
     const SALE_PROFILE_CATEGORIES = Object.freeze({
@@ -11884,6 +11886,74 @@ function inspectCurrentProfileItems() {
         return result;
     }
 
+    async function prepareAccountBase(options = {}) {
+        const result={ok:false,from:detect().state,closed:[]};
+        const known=['HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
+            'HeroDetailPopup2024','HeroListPopup2023','BagPanel','ShoppingMallPanel','UserInfoMainPanel',
+            'NFightFormationAdvMain','MechaMainPanel','EnigmaBeastListPanel'];
+        const panels=()=>{
+            const values=[];
+            walk(scene(),node=>{if(isActive(node)&&/\/CONTENT\/[^/]+$/.test(nodePath(node)))values.push(node);});
+            return values;
+        };
+        for(let attempt=0;attempt<known.length;attempt++){
+            const opened=panels();
+            const name=known.find(name=>opened.some(node=>node.name===name));
+            if(!name)break;
+            const closed=name==='UserInfoMainPanel'?await closeOwnProfile({timeout:3000}):await closeSalePanelByName(name,{timeout:3000});
+            result.closed.push({name,ok:closed?.ok===true});
+            if(!closed?.ok)return {...result,reason:`${name} 닫기 실패`};
+        }
+        const blockers=panels().filter(node=>!(
+            (detect().state===STATE.WORLD_MAP&&node.name==='WorldServerListPanel') ||
+            (detect().state===STATE.WORLD_MINIMAP&&node.name==='NWorldMinimap3D')));
+        if(blockers.length)return {...result,reason:`화면 이동 전 열린 창 확인 필요: ${blockers.map(node=>node.name).join(', ')}`};
+        const moved=await goto(STATE.BASE,options);
+        result.movement=moved;
+        if(!moved?.ok||detect().state!==STATE.BASE)return {...result,reason:moved?.reason||'기지 이동 확인 실패'};
+        const remaining=panels();
+        if(remaining.length)return {...result,reason:`기지 진입 후 열린 창 확인 필요: ${remaining.map(node=>node.name).join(', ')}`};
+        const base=await saleWaitForNode('BuildingNode',{timeout:6000,minVisibleMs:650});
+        if(!base||!/\/HomeMap\/BuildingNode$/.test(nodePath(base)))return {...result,reason:'기지 건물 화면 준비 확인 실패'};
+        return {...result,ok:true,state:STATE.BASE};
+    }
+
+    function classifyDecorationEffect(name) {
+        const text=String(name||'').replace(/<[^>]*>/g,'');
+        const rules=[
+            ['march','출정',/출정|출진|출전|행군|march|deploy|出征|出战/i],
+            ['defense','방어 편성',/방어\s*(?:편성|시|중)|기지\s*방어|주둔|garrison|defend|防守|驻防/i],
+            ['damageIncrease','데미지 증가',/(?:데미지|피해|damage|伤害).*(?:증가|증폭|increase|bonus|提升|加成)/i],
+            ['damageReduction','데미지 감면',/(?:데미지|피해|damage|伤害).*(?:감면|감소|reduction|decrease|减免|降低)/i],
+            ['attack','공격력',/공격력|attack|攻击/i],
+            ['health','생명력',/생명력|체력|health|生命/i],
+            ['armor','방어도',/방어도|armor|defen[cs]e stat|护甲/i],
+            ['land','육군',/육군|land|陆军/i],['navy','해군',/해군|navy|海军/i],['air','공군',/공군|air force|空军/i]
+        ];
+        return rules.filter(([, ,pattern])=>pattern.test(text)).map(([key,label])=>({key,label}));
+    }
+
+    function groupDecorationEffects(decorations, sets) {
+        const unique=new Map();
+        for(const item of [...decorations,...sets.flatMap(set=>set.items)]){
+            const previous=unique.get(item.groupId);
+            if(!previous||(item.currentLevel||0)>(previous.currentLevel||0))unique.set(item.groupId,item);
+        }
+        const groups=new Map();
+        for(const item of unique.values())for(const effect of item.effects||[]){
+            const tags=effect.tags.length?effect.tags:[{key:'unclassified',label:'미분류'}];
+            for(const tag of tags){
+                if(!groups.has(tag.key))groups.set(tag.key,{...tag,items:[]});
+                const group=groups.get(tag.key);
+                let entry=group.items.find(entry=>entry.groupId===item.groupId);
+                if(!entry){entry={groupId:item.groupId,buildingId:item.buildingId,name:item.name,owned:item.owned,
+                    currentLevel:item.currentLevel,effects:[]};group.items.push(entry);}
+                entry.effects.push(effect);
+            }
+        }
+        return [...groups.values()];
+    }
+
     function readCatalogDecoration(record, translate) {
         const count = Number(record.HasNum);
         const level = Number(record.Level);
@@ -11894,7 +11964,13 @@ function inspectCurrentProfileItems() {
         const nameKey = record.Name;
         const name = translate(nameKey);
         if (!name || name === nameKey) throw new Error(`장식 이름 번역 확인 실패: ${nameKey}`);
-        return {buildingId:id, groupId, name, nameKey, owned:count > 0, ownedCountAtLevel:count,
+        const effects=(record.Buffs||[]).map(buff=>{
+            const description=translate(buff.str);
+            return {id:buff.id,nameKey:buff.str,description,translated:!!description&&description!==buff.str,
+                value:buff.num,valueType:buff.valuetype,displayValue:buff.numStr,
+                tags:classifyDecorationEffect(description)};
+        });
+        return {buildingId:id, groupId, name, nameKey, owned:count > 0, ownedCountAtLevel:count,effects,
             currentLevel:count > 0 ? level : null, displayLevel:level,
             maxLevel:Number(record.MaxLevel), quality:record._quality ?? null, star:record._star ?? null};
     }
@@ -11904,6 +11980,9 @@ function inspectCurrentProfileItems() {
             categories:[], decorations:[], sets:[], errors:[]};
         let mall = null;
         try {
+            const preparation=await prepareAccountBase();
+            result.preparation=preparation;
+            if(!preparation.ok)throw new Error(preparation.reason);
             const openPanels=[];
             walk(scene(),node=>{if(isActive(node)&&/\/CONTENT\/[^/]+$/.test(nodePath(node)))openPanels.push(node);});
             if(detect().state!==STATE.BASE||openPanels.length) throw new Error('열린 창을 닫고 기지 화면에서 실행해 주세요.');
@@ -11992,6 +12071,9 @@ function inspectCurrentProfileItems() {
                     nextLevelOwnedCount:info.hasNum,requiredGroupCount:info.allNum,
                     ownedGroupCount:members.filter(item=>item.owned).length,items:members});
             }
+            result.effectGroups=groupDecorationEffects(result.decorations,result.sets);
+            result.effectClassificationWarnings=[...result.decorations,...result.sets.flatMap(set=>set.items)]
+                .flatMap(item=>(item.effects||[]).filter(effect=>!effect.translated).map(effect=>({groupId:item.groupId,effectId:effect.id,nameKey:effect.nameKey})));
             result.complete=!disposed;result.ok=result.complete;
         }catch(error){result.errors.push({reason:error?.message||String(error)});}
         finally{
@@ -15284,7 +15366,7 @@ function inspectCurrentProfileItems() {
 
     async function collectCharacterSaleData(options = {}) {
         const startedAt = Date.now();
-        const initialHudVip = collectProfileVipDisplay().rows;
+        let initialHudVip = [];
 
         const maxRetries =
             Math.max(
@@ -15318,6 +15400,18 @@ function inspectCurrentProfileItems() {
                     });
                 } catch {}
             };
+
+        notify('basePreparation','running');
+        const basePreparation=await prepareAccountBase(options);
+        notify('basePreparation',basePreparation.ok?'done':'error',basePreparation);
+        if(!basePreparation.ok){
+            const failure={ok:false,qualityOk:false,stage:'BASE_PREPARATION',reason:basePreparation.reason,
+                navigation:{basePreparation},schemaVersion:SALE_SCHEMA_VERSION,collectedAt:new Date().toISOString(),
+                pendingCollectors:['profile','heroes','inventory','decorationCatalog']};
+            window.TOPWAR_CHARACTER_SALE_DATA=failure;
+            return failure;
+        }
+        initialHudVip=collectProfileVipDisplay().rows;
 
         /*
          * 프로필이 실제로 열린 시점에 기본 Label을 먼저 확보한다.
@@ -16082,6 +16176,16 @@ function inspectCurrentProfileItems() {
             reason: inventoryData.errors?.map(error => error.reason).join(' · ') || null
         });
 
+        let decorationCatalogData={ok:false,complete:false,skipped:true,errors:[{reason:'앞 단계 화면 정리 미완료'}]};
+        if(inventoryData.close?.ok===true){
+            notify('decorationCatalog','running');
+            decorationCatalogData=await collectDecorationCatalog();
+        }
+        notify('decorationCatalog',decorationCatalogData.ok?'done':'error',{
+            displayText:`일반 ${decorationCatalogData.count||0}종 · 세트 ${decorationCatalogData.setCount||0}개`,
+            reason:decorationCatalogData.errors?.map(error=>error.reason).join(' · ')||null
+        });
+
         const accountBasic = resolveAccountBasicInfo([...headerLabels, ...initialHudVip]);
         notify('profileBasic', accountBasic.missingFields.length ? 'error' : 'done', {
             displayText: accountBasic.missingFields.length ? `미확인: ${accountBasic.missingFields.join(', ')}` :
@@ -16096,12 +16200,16 @@ function inspectCurrentProfileItems() {
             ok:
                 !!profileData?.ok &&
                 !!heroCollectStep?.ok &&
-                !!heroDetailData?.traversalOk && !!inventoryData.complete && inventoryData.close?.ok === true,
+                !!heroDetailData?.traversalOk && !!inventoryData.complete && inventoryData.close?.ok === true &&
+                !!decorationCatalogData.complete && decorationCatalogData.close?.ok===true,
 
             qualityOk:
-                !!heroDetailData?.qualityOk && !!inventoryData.ok && accountBasic.missingFields.length === 0,
+                !!heroDetailData?.qualityOk && !!inventoryData.ok && !!decorationCatalogData.ok &&
+                !decorationCatalogData.effectClassificationWarnings?.length && accountBasic.missingFields.length === 0,
 
             inventory: inventoryData,
+            decorationCatalog: decorationCatalogData,
+            navigation: {basePreparation, finalState:detect().state},
 
             schemaVersion:
                 SALE_SCHEMA_VERSION,
@@ -16289,7 +16397,7 @@ function inspectCurrentProfileItems() {
                 }
             },
 
-            pendingCollectors: inventoryData.ok ? [] : ['inventory']
+            pendingCollectors: [...(inventoryData.ok?[]:['inventory']),...(decorationCatalogData.ok?[]:['decorationCatalog'])]
         };
 
         window.TOPWAR_CHARACTER_SALE_DATA =

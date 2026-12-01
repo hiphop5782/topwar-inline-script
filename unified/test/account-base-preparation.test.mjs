@@ -1,0 +1,42 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../../information/auto-scraping-with-ui.js',import.meta.url),'utf8');
+function setup(initial, names=[], closeFails=false){
+    let state=initial;
+    const panels=names.map(name=>({name,path:'Home/UICanvas/PopLayer/Frame/CONTENT/'+name}));
+    const moves=[],closed=[];
+    const close=async name=>{closed.push(name);if(closeFails)return {ok:false};panels.splice(panels.findIndex(node=>node.name===name),1);return {ok:true};};
+    const context={STATE:{BASE:'BASE'},detect:()=>({state}),scene:()=>({}),walk:(root,fn)=>panels.forEach(fn),
+        isActive:()=>true,nodePath:node=>node.path,
+        closeSalePanelByName:close,closeOwnProfile:()=>close('UserInfoMainPanel'),
+        goto:async target=>{moves.push(target);state=target;return {ok:true};},
+        saleWaitForNode:async()=>({path:'Home/Canvas/HomeMap/BuildingNode'})};
+    vm.createContext(context);
+    const start=source.indexOf('    async function prepareAccountBase(');
+    vm.runInContext(source.slice(start,source.indexOf('    function classifyDecorationEffect(',start)),context);
+    return {context,moves,closed};
+}
+for(const state of ['BASE','WORLD','WORLD_MINIMAP','WORLD_MAP'])test(`account collection prepares a verified base from ${state}`,async()=>{
+    const {context,moves}=setup(state);
+    const result=await context.prepareAccountBase();
+    assert.equal(result.ok,true);
+    assert.deepEqual(moves,['BASE']);
+});
+test('account preparation closes known child panels before moving',async()=>{
+    const {context,closed}=setup('WORLD',['HeroEquipDetailPop','HeroEquipWearPanel','HeroDetailPopup2024']);
+    assert.equal((await context.prepareAccountBase()).ok,true);
+    assert.deepEqual(closed,['HeroEquipDetailPop','HeroEquipWearPanel','HeroDetailPopup2024']);
+});
+test('failed close stops movement and prevents opening the next collector',async()=>{
+    const {context,moves}=setup('WORLD',['BagPanel'],true);
+    assert.equal((await context.prepareAccountBase()).ok,false);
+    assert.equal(moves.length,0);
+});
+test('unrecognized open windows remain a reported blocker',async()=>{
+    const {context}=setup('BASE',['UnknownPanel']);
+    const result=await context.prepareAccountBase();
+    assert.equal(result.ok,false);
+    assert.match(result.reason,/UnknownPanel/);
+});
