@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.3';
+    const VERSION = '0.9.4';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.3';
+    const VERSION = '0.9.4';
 
 
     const TAB_ORDER = [
@@ -4707,7 +4707,7 @@
      * ============================================================ */
 
 
-    function collectTexts(node) {
+    function collectTexts(node, visibleOnly = false) {
 
         const values =
             [];
@@ -4716,6 +4716,8 @@
         walk(
             node,
             cur => {
+
+                if (visibleOnly && !saleNodeIsVisiblyActive(cur)) return;
 
                 try {
 
@@ -5234,9 +5236,7 @@
 
 
                     const texts =
-                        collectTexts(
-                            node
-                        );
+                        collectTexts(node, true);
 
 
                     return {
@@ -6428,7 +6428,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.3';
+    const SALE_SCHEMA_VERSION = '0.9.4';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -9639,9 +9639,10 @@ function inspectCurrentProfileItems() {
         if (!skillRoot) {
 
             return {
-                ok: true,
+                ok: false,
                 available:
-                    false,
+                    null,
+                status: 'UNKNOWN',
                 reason:
                     'HeroDetailSkillNode 없음',
                 count:
@@ -11060,6 +11061,53 @@ function inspectCurrentProfileItems() {
     }
 
 
+    // Keep each rendered buff row separate: sibling buffitem nodes share paths.
+    function collectTitanOptionGroup(root, section) {
+        const items = [];
+        walk(root, node => {
+            if (node.name !== 'buffitem' || !saleNodeIsVisiblyActive(node) ||
+                !nodePath(node).includes('/' + section + '/')) return;
+            const labels = [];
+            walk(node, child => {
+                if (!saleNodeIsVisiblyActive(child)) return;
+                if (!['buffdes', 'num1', 'num2'].includes(child.name)) return;
+                const texts = readNodeTextComponents(child).filter(row => row.type !== 'RICHTEXT_CHILD');
+                const text = texts.find(row => row.type === 'cc.RichText')?.text || texts[0]?.text;
+                if (text) labels.push({field: child.name, text});
+            }, {includeInactive: true});
+            const names = labels.filter(row => row.field === 'buffdes').map(row => row.text);
+            const values = labels.filter(row => row.field !== 'buffdes');
+            items.push({index: items.length, name: names.length === 1 ? names[0] : null,
+                values, qualityOk: names.length === 1 && values.length > 0});
+        }, {includeInactive: true});
+        const names = [], values = [];
+        for (const item of items) for (const value of item.values) {
+            names.push(item.name); values.push(value.text);
+        }
+        return {items, names, values, qualityOk: (section !== 'basebuffNode' || items.length > 0) &&
+            items.every(item => item.qualityOk)};
+    }
+
+    function auditHeroCollection(items, titanScan) {
+        const issues = [];
+        for (const hero of items) {
+            for (const field of ['level', 'power']) {
+                if (hero.detail?.[field] == null) issues.push({code: 'DETAIL_FIELD_MISSING', hero: hero.name, field});
+            }
+            if (hero.skills?.available == null || hero.skills?.ok === false)
+                issues.push({code: 'SKILLS_UNCONFIRMED', hero: hero.name, reason: hero.skills?.reason});
+        }
+        for (const hero of titanScan?.items || []) for (const slot of hero.slots || []) {
+            if (!slot.equipped) continue;
+            for (const field of ['baseOptions', 'randomOptions']) {
+                const group = slot[field];
+                if (!group || group.qualityOk === false || group.names?.length !== group.values?.length)
+                    issues.push({code: 'EQUIPMENT_OPTIONS_UNCONFIRMED', hero: hero.name, slot: slot.slot, field});
+            }
+        }
+        return issues;
+    }
+
     function collectTitanDetailData(
         slot
     ) {
@@ -11147,58 +11195,7 @@ function inspectCurrentProfileItems() {
         }
 
 
-        const optionGroup =
-            section => {
-
-                const names =
-                    rows.filter(
-                        row =>
-                            row.name ===
-                                'buffdes' &&
-                            String(
-                                row.path ||
-                                ''
-                            ).includes(
-                                `/${section}/`
-                            )
-                    );
-
-                const values =
-                    rows.filter(
-                        row =>
-                            (
-                                row.name ===
-                                    'num1' ||
-                                row.name ===
-                                    'num2'
-                            ) &&
-                            String(
-                                row.path ||
-                                ''
-                            ).includes(
-                                `/${section}/`
-                            )
-                    );
-
-
-                return {
-                    names:
-                        saleUniqueStrings(
-                            names.map(
-                                row =>
-                                    row.text
-                            )
-                        ),
-                    values:
-                        saleUniqueStrings(
-                            values.map(
-                                row =>
-                                    row.text
-                            )
-                        )
-                };
-            };
-
+        const optionGroup = section => collectTitanOptionGroup(root, section);
 
         const effectName =
             saleTextBy(
@@ -14988,6 +14985,8 @@ function inspectCurrentProfileItems() {
                         {
                             ...base,
                             detail: {
+                                resolvedLevel: identity.level ?? base.level ?? null,
+                                levelSource: identity.level != null ? 'DETAIL' : base.level != null ? 'LIST' : null,
                                 name:
                                     identity.name,
                                 tags:
@@ -15316,7 +15315,8 @@ function inspectCurrentProfileItems() {
             };
         }
 
-        const qualityOk =
+        const qualityIssues = auditHeroCollection(items, titanSweepResult);
+        const qualityOk = qualityIssues.length === 0 &&
             summary.skills.failed ===
                 0 &&
             summary.trait.failed ===
@@ -15350,6 +15350,7 @@ function inspectCurrentProfileItems() {
                 complete &&
                 !fatalError,
             qualityOk,
+            qualityIssues,
             closed,
             fatalError,
             titanScan: titanSweepResult,
@@ -16300,6 +16301,11 @@ function inspectCurrentProfileItems() {
                         ?.fatalError ??
                     null,
 
+                qualityIssues: heroDetailData?.qualityIssues || [],
+                listCount: heroData?.count ?? 0,
+                detailCount: heroDetailData?.items?.length ?? 0,
+                detailScope: 'HERO_ID_WHITELIST',
+                listItems: heroData?.items || [],
                 detailQualityIssues: {
                     skillsFailed:
                         heroDetailData?.summary?.skills?.failed ??
@@ -23444,7 +23450,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.3',
+        integrationVersion: '0.9.4',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
