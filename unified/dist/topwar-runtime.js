@@ -47835,6 +47835,128 @@ function inspectCurrentProfileItems() {
         return result;
     }
 
+    function readCatalogDecoration(record, translate) {
+        const count = Number(record.HasNum);
+        const level = Number(record.Level);
+        const id = Number(record._id), groupId = Number(record.GroupId);
+        if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(groupId) || groupId <= 0 ||
+            !Number.isFinite(count) || count < 0 || !Number.isInteger(level) || level < 1)
+            throw new Error('장식 도감 ID/보유 수/레벨 확인 실패');
+        const nameKey = record.Name;
+        const name = translate(nameKey);
+        if (!name || name === nameKey) throw new Error(`장식 이름 번역 확인 실패: ${nameKey}`);
+        return {buildingId:id, groupId, name, nameKey, owned:count > 0, ownedCountAtLevel:count,
+            currentLevel:count > 0 ? level : null, displayLevel:level,
+            maxLevel:Number(record.MaxLevel), quality:record._quality ?? null, star:record._star ?? null};
+    }
+
+    async function collectDecorationCatalog() {
+        const result = {ok:false, complete:false, collectedAt:new Date().toISOString(),
+            categories:[], decorations:[], sets:[], errors:[]};
+        let mall = null;
+        try {
+            const openPanels=[];
+            walk(scene(),node=>{if(isActive(node)&&/\/CONTENT\/[^/]+$/.test(nodePath(node)))openPanels.push(node);});
+            if(detect().state!==STATE.BASE||openPanels.length) throw new Error('열린 창을 닫고 기지 화면에서 실행해 주세요.');
+            let nameReader=null;
+            const bagOpened=await inspectAccountBag();
+            if(!bagOpened.ok)throw new Error(bagOpened.reason);
+            try {
+                walk(findActiveNodeByName('BagPanel'),node=>{
+                    if(nameReader)return;
+                    const record=node.getComponent?.('BagItem')?.itemData || node.getComponent?.('PropItem')?.clickObj?.itemData;
+                    if(typeof record?.GetName==='function' && /this\._data\.name/.test(String(record.GetName)))nameReader=record.GetName;
+                });
+                if(!nameReader)throw new Error('확인된 아이템 이름 번역 함수 없음');
+            } finally {
+                const closed=await closeSalePanelByName('BagPanel');
+                if(!closed?.ok)throw new Error('이름 판독 준비 후 가방 닫기 실패');
+            }
+            const translate=key=>key?String(nameReader.call({_data:{name:key,type:-1}})||'').trim():'';
+            const buildings=[];
+            walk(scene(),node=>{
+                if(!isActive(node)||!/\/HomeMap\/BuildingNode\//.test(nodePath(node)))return;
+                const building=node.getComponent?.('BuildingItem');
+                if(Number(building?._GroupId)===2400)buildings.push(building);
+            });
+            if(buildings.length!==1||typeof buildings[0].OnTreasureBoxClick!=='function')throw new Error('장식 박물관 진입 건물 식별 실패');
+            buildings[0].OnTreasureBoxClick();
+            mall=await saleWaitForNode('ShoppingMallPanel',{timeout:5000});
+            if(!mall)throw new Error('장식 도감 메인 화면 진입 실패');
+            const main=mall.getComponent('ShoppingMallPanel');
+            async function select(index,type){
+                main.OnTogglePageClick(null,index);
+                const deadline=Date.now()+7000;let found;
+                while(!disposed&&Date.now()<deadline){
+                    walk(mall,node=>{if(isActive(node))found=node.getComponent?.(type)||found;});
+                    if(found)break;await saleSleep(100);
+                }
+                if(!found)throw new Error(`${type} 표시 확인 실패`);
+                await saleSleep(650);return found;
+            }
+            const handbook=await select(2,'NBuildingHandbookPanel');
+            if(!Array.isArray(handbook._zswToggleData))throw new Error('장식 도감 분류 배열 없음');
+            const unique=new Map();let reference=null;
+            for(const category of handbook._zswToggleData){
+                if(!(category.kv instanceof Map))throw new Error('장식 그룹 목록 구조 불일치');
+                result.categories.push({id:category.id,name:translate(category.title),nameKey:category.title,
+                    groupIds:[...category.kv.keys()],subgroups:(category.subGroup||[]).map(sub=>({
+                        id:sub.subId,name:translate(sub.subTitle),nameKey:sub.subTitle,groupIds:[...(sub.subKv?.keys?.()||[])]}))});
+                for(const [groupId,record] of category.kv){
+                    reference ||= record;
+                    if(!unique.has(groupId))unique.set(groupId,readCatalogDecoration(record,translate));
+                }
+            }
+            result.decorations=[...unique.values()];
+            const suits=await select(3,'DecorationSuitPanelV1');
+            if(!Array.isArray(suits._infoList))throw new Error('장식 세트 원본 배열 없음');
+            for(const info of suits._infoList){
+                const config=info.suitCfg;
+                const groupIds=String(config?.group_content||'').split('|').filter(Boolean).map(Number);
+                const baseIds=String(config?.content||'').split('|').filter(Boolean).map(Number);
+                if(groupIds.length!==baseIds.length)throw new Error(`세트 ${info.suitId} 구성 ID 개수 불일치`);
+                const members=[];
+                for(let index=0;index<groupIds.length;index++){
+                    const groupId=groupIds[index];
+                    let item=unique.get(groupId);
+                    if(!item){
+                        const factory=reference?.constructor?.getDataByID;
+                        if(typeof factory!=='function')throw new Error(`세트 장식 데이터 조회 함수 없음: ${groupId}`);
+                        const seed=factory.call(reference.constructor,baseIds[index]);
+                        if(!seed||Number(seed.GroupId)!==groupId)throw new Error(`세트 구성 장식 조회 실패: ${groupId}`);
+                        const maxLevel=Number(seed.MaxLevel);
+                        if(!Number.isInteger(maxLevel)||maxLevel<1||maxLevel>100)throw new Error(`세트 장식 최대 레벨 확인 실패: ${groupId}`);
+                        let highest=null;
+                        for(let level=1;level<=maxLevel;level++){
+                            const data=seed.getCurrGroupDataByLevel(level);
+                            if(!data)continue;
+                            const candidate=readCatalogDecoration(data,translate);
+                            if(candidate.owned)highest=candidate;
+                        }
+                        item=highest||readCatalogDecoration(seed,translate);
+                    }
+                    members.push(item);
+                }
+                const name=translate(config?.name);
+                if(!name||name===config?.name)throw new Error(`장식 세트 이름 판독 실패: ${info.suitId}`);
+                result.sets.push({setId:info.suitId,name,nameKey:config.name,level:info.curLevel,
+                    nextLevelOwnedCount:info.hasNum,requiredGroupCount:info.allNum,
+                    ownedGroupCount:members.filter(item=>item.owned).length,items:members});
+            }
+            result.complete=!disposed;result.ok=result.complete;
+        }catch(error){result.errors.push({reason:error?.message||String(error)});}
+        finally{
+            result.count=result.decorations.length;result.setCount=result.sets.length;
+            result.ownedCount=result.decorations.filter(item=>item.owned).length;
+            if(mall&&findActiveNodeByName('ShoppingMallPanel')){
+                result.close=await closeSalePanelByName('ShoppingMallPanel');
+                if(!result.close?.ok){result.ok=false;result.errors.push({reason:'장식 도감 닫기 실패'});}
+            }
+            window.TOPWAR_DECORATION_CATALOG=result;
+        }
+        return result;
+    }
+
     function readBagSubtabData(pageRoot, tab, subtab) {
         const component = pageRoot.getComponent?.(tab === 3 ? 'BagDecoratorPagePanel' : 'BagHeroPagePanel');
         if (!component) throw new Error('가방 하위 목록 데이터 컴포넌트 없음');
@@ -59298,6 +59420,7 @@ function inspectCurrentProfileItems() {
         inspectBuildingFeature: feature => runProfileTask(() => inspectBuildingFeature(feature)),
         inspectAccountBasicInfo: () => runProfileTask(() => inspectAccountBasicInfo()),
         collectAccountInventory: () => runProfileTask(() => collectAccountInventory()),
+        collectDecorationCatalog: () => runProfileTask(() => collectDecorationCatalog()),
         getTitanSweepData: () => window.TOPWAR_TITAN_SCAN_DATA || null,
 
         readHeroDetailIdentity:
@@ -59758,6 +59881,14 @@ function inspectCurrentProfileItems() {
         const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
         alert((result.ok ? '기본정보 확인 완료' : `기본정보 추가 확인 필요: ${result.account?.missingFields?.join(', ') || result.reason}`) +
             (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
+    });
+
+    saleToolButton('장식 도감 수집', async () => {
+        const result=await api.collectDecorationCatalog();
+        log('장식 도감 수집',result);
+        const copied=await copyTextToClipboard(JSON.stringify(result,null,2));
+        alert(`장식 도감 ${result.ok?'완료':'부분 실패'}: 일반 ${result.count||0}개 · 세트 ${result.setCount||0}개\n`+
+            (result.errors?.map(error=>error.reason).join('\n')||'')+(copied.ok?'\n결과를 복사했습니다.':''));
     });
 
     saleToolButton('가방 아이템 조사', async () => {
