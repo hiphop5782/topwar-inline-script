@@ -44,3 +44,37 @@ test('profile texts exclude inactive current-use labels', () => {
     const result = local.collectTexts({children: [label('기지'), label('현재 사용', false)]}, true);
     assert.deepEqual(Array.from(result), ['기지']);
 });
+
+function awakenedHero() {
+    const prefix = '/HeroDetailPopup2024/HeroDetailUIMainCtrl/moveNode/';
+    return {name: '세라', level: 120, skills: {ok: true, available: true}, detail: {
+        level: null, power: 123, resolvedLevel: 120, levelSource: 'LIST', levelEvidence: [],
+        levelDiagnostics: {nodes: [
+            {path: prefix + 'bgAwaken', visible: true},
+            {path: prefix + 'bgAwaken/lvAwaken', visible: true, texts: [{text: '20'}]},
+            {path: prefix + 'bgnormal/Lvlayout/heroLevelLabel', visible: false, texts: [{text: '120레벨'}]}
+        ]}
+    }};
+}
+test('confirmed awakening display accepts separately sourced normal level', () => {
+    const hero = awakenedHero();
+    assert.equal(context.auditHeroCollection([hero], null).length, 0);
+    const display = context.resolveHeroLevelDisplay(hero.detail);
+    assert.equal(display.levelDisplayMode, 'AWAKENING');
+    assert.equal(display.displayedAwakeningLevel, 20);
+    assert.equal(hero.detail.resolvedLevel, 120);
+    assert.equal(hero.detail.level, null);
+});
+test('missing list level, inactive awakening display and conflicting evidence keep warnings', () => {
+    const cases = [
+        hero => {hero.detail.resolvedLevel = null;},
+        hero => {hero.detail.levelDiagnostics.nodes[0].visible = false;},
+        hero => {hero.detail.levelEvidence = [{value: 100}, {value: 120}];},
+        hero => {hero.detail.levelDiagnostics.nodes[1].texts.push({text: '30'});},
+        hero => {hero.level = 100;}
+    ];
+    for (const change of cases) {
+        const hero = awakenedHero(); change(hero);
+        assert.equal(context.auditHeroCollection([hero], null)[0].code, 'DETAIL_FIELD_MISSING');
+    }
+});

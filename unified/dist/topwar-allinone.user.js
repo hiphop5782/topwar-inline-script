@@ -35967,7 +35967,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.5';
+    const VERSION = '0.9.6';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -40472,7 +40472,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
      * ============================================================ */
 
 
-    const VERSION = '0.9.5';
+    const VERSION = '0.9.6';
 
 
     const TAB_ORDER = [
@@ -42381,7 +42381,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.5';
+    const SALE_SCHEMA_VERSION = '0.9.6';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -47072,10 +47072,29 @@ function inspectCurrentProfileItems() {
             items.every(item => item.qualityOk)};
     }
 
+    function resolveHeroLevelDisplay(detail) {
+        const nodes = detail?.levelDiagnostics?.nodes || [];
+        const prefix = '/HeroDetailUIMainCtrl/moveNode/';
+        const awakened = nodes.some(node => node.visible === true && node.path?.endsWith(prefix + 'bgAwaken'));
+        const hiddenNormal = nodes.some(node => node.visible === false &&
+            node.path?.endsWith(prefix + 'bgnormal/Lvlayout/heroLevelLabel'));
+        const values = nodes.filter(node => node.visible === true && node.path?.endsWith(prefix + 'bgAwaken/lvAwaken'))
+            .flatMap(node => node.texts || []).map(row => String(row.text || '').trim())
+            .filter(text => /^\d+$/.test(text)).map(Number).filter(value => Number.isSafeInteger(value) && value > 0);
+        const unique = [...new Set(values)];
+        const confirmed = awakened && hiddenNormal && unique.length === 1 && !(detail?.levelEvidence?.length);
+        return {levelDisplayMode: confirmed ? 'AWAKENING' : detail?.level != null ? 'NORMAL' : 'UNKNOWN',
+            displayedAwakeningLevel: confirmed ? unique[0] : null};
+    }
+
     function auditHeroCollection(items, titanScan) {
         const issues = [];
         for (const hero of items) {
             for (const field of ['level', 'power']) {
+                const confirmedListLevel = field === 'level' && resolveHeroLevelDisplay(hero.detail).levelDisplayMode === 'AWAKENING' &&
+                    hero.detail?.levelSource === 'LIST' && Number.isSafeInteger(hero.detail?.resolvedLevel) &&
+                    hero.detail.resolvedLevel > 0 && hero.detail.resolvedLevel === hero.level;
+                if (confirmedListLevel) continue;
                 if (hero.detail?.[field] == null) issues.push({code: 'DETAIL_FIELD_MISSING', hero: hero.name, field});
             }
             if (hero.skills?.available == null || hero.skills?.ok === false)
@@ -50970,6 +50989,7 @@ function inspectCurrentProfileItems() {
                         {
                             ...base,
                             detail: {
+                                ...resolveHeroLevelDisplay(identity),
                                 levelEvidence: identity.levelEvidence || [],
                                 levelDiagnostics: identity.levelDiagnostics || null,
                                 resolvedLevel: identity.level ?? base.level ?? null,
@@ -59452,7 +59472,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.5',
+        integrationVersion: '0.9.6',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
