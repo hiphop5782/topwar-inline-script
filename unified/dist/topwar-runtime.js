@@ -35972,7 +35972,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.4';
+    const VERSION = '0.9.5';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -40477,7 +40477,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
      * ============================================================ */
 
 
-    const VERSION = '0.9.4';
+    const VERSION = '0.9.5';
 
 
     const TAB_ORDER = [
@@ -42386,7 +42386,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.4';
+    const SALE_SCHEMA_VERSION = '0.9.5';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -45426,6 +45426,35 @@ function inspectCurrentProfileItems() {
     }
 
 
+    function heroDetailFieldEvidence(root, kind) {
+        const nodes = [];
+        walk(root, node => {
+            const path = nodePath(node);
+            const relevant = kind === 'level' ? /level|awaken/i.test(node.name || '') : /skill|lock/i.test(path);
+            if (!relevant || nodes.length >= 120) return;
+            nodes.push({name: node.name, path, active: node.active !== false,
+                visible: saleNodeIsVisiblyActive(node), texts: readNodeTextComponents(node),
+                components: (node._components || []).map(componentName).filter(Boolean)});
+        });
+        return {kind, nodes, buttons: gameButtonRows().filter(row =>
+            row.path?.startsWith(nodePath(root) + '/') && /skill|level|awaken/i.test(row.path))
+            .map(describeGameButton).slice(0, 30)};
+    }
+
+    function readHeroDetailLevel(root) {
+        const candidates = [];
+        walk(root, node => {
+            if (node.name !== 'heroLevelLabel' || !saleNodeIsVisiblyActive(node)) return;
+            for (const row of readNodeTextComponents(node)) {
+                const value = parseNumberText(row.text);
+                if (Number.isFinite(value) && value > 0) candidates.push({value, text: row.text, path: nodePath(node)});
+            }
+        });
+        const values = new Set(candidates.map(row => row.value));
+        return {level: values.size === 1 ? candidates[0].value : null,
+            levelText: values.size === 1 ? candidates[0].text : '', candidates};
+    }
+
     function readHeroDetailIdentity() {
 
         const root =
@@ -45495,13 +45524,8 @@ function inspectCurrentProfileItems() {
             );
 
 
-        const levelText =
-            saleTextBy(
-                rows,
-                row =>
-                    row.name ===
-                        'heroLevelLabel'
-            );
+        const levelInfo = readHeroDetailLevel(root);
+        const levelText = levelInfo.levelText;
 
 
         /*
@@ -45551,6 +45575,8 @@ function inspectCurrentProfileItems() {
                 tags[0] ||
                 null,
             levelText,
+            levelEvidence: levelInfo.candidates,
+            levelDiagnostics: levelInfo.level == null ? heroDetailFieldEvidence(root, 'level') : null,
             level:
                 parseNumberText(
                     levelText
@@ -45588,10 +45614,11 @@ function inspectCurrentProfileItems() {
         }
 
 
-        const skillRoot =
-            findActiveNodeByName(
-                'HeroDetailSkillNode'
-            );
+        const roots = [];
+        walk(detailRoot, node => {
+            if (node.name === 'HeroDetailSkillNode' && saleNodeIsVisiblyActive(node)) roots.push(node);
+        });
+        const skillRoot = roots.length === 1 ? roots[0] : null;
 
 
         if (!skillRoot) {
@@ -45601,8 +45628,9 @@ function inspectCurrentProfileItems() {
                 available:
                     null,
                 status: 'UNKNOWN',
+                diagnostics: heroDetailFieldEvidence(detailRoot, 'skills'),
                 reason:
-                    'HeroDetailSkillNode 없음',
+                    roots.length > 1 ? 'HeroDetailSkillNode 후보가 여러 개임' : 'HeroDetailSkillNode 없음',
                 count:
                     0,
                 items:
@@ -45626,6 +45654,9 @@ function inspectCurrentProfileItems() {
             );
 
 
+        if (!skillNodes.length) return {ok: false, available: null, status: 'UNKNOWN',
+            reason: '스킬 패널은 있으나 슬롯 구조를 확인하지 못함', count: 0, items: [],
+            diagnostics: heroDetailFieldEvidence(detailRoot, 'skills')};
         const items = [];
         const slotStates = [];
 
@@ -50944,6 +50975,8 @@ function inspectCurrentProfileItems() {
                         {
                             ...base,
                             detail: {
+                                levelEvidence: identity.levelEvidence || [],
+                                levelDiagnostics: identity.levelDiagnostics || null,
                                 resolvedLevel: identity.level ?? base.level ?? null,
                                 levelSource: identity.level != null ? 'DETAIL' : base.level != null ? 'LIST' : null,
                                 name:
@@ -59424,7 +59457,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.4',
+        integrationVersion: '0.9.5',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
