@@ -1,0 +1,42 @@
+topwar:
+  security:
+    scanner-keys:
+      city-01: replace-with-a-long-random-key
+      city-02: replace-with-a-different-long-random-key
+      map-01: replace-with-a-different-long-random-key
+      top100-01: replace-with-a-different-long-random-key
+  github:
+    enabled: false
+    token: ${TOPWAR_GITHUB_TOKEN:}
+    minimum-interval: 30s
+    destinations:
+      city-rewards:
+        owner: your-github-owner
+        repository: topwar-reward-finder
+        branch: main
+        path: data/city-rewards.json
+        local-path: rewards/city-rewards.json
+      thieves:
+        owner: your-github-owner
+        repository: your-thief-repository
+        branch: main
+        path: data/thieves.json
+        local-path: thieves/thieves.json
+      seasonal-server-list-current:
+        owner: your-github-owner
+        repository: topwar-json
+        branch: main
+        path: servers/servers-object.json
+        local-path: server-lists/servers-object.json
+      seasonal-server-list-popular:
+        owner: your-github-owner
+        repository: topwar-json
+        branch: main
+        path: servers/servers-object-popular.json
+        local-path: server-lists/servers-object-popular.json
+      seasonal-server-list-compact:
+        owner: your-github-owner
+        repository: topwar-json
+        branch: main
+        path: servers/servers-object-compact.json
+        local-path: server-lists/servers-object-compact.json

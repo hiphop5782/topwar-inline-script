@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.hacademy.datahub.service.QuickRewardDispatchServiceTest
+-------------------------------------------------------------------------------
+Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.622 s -- in com.hacademy.datahub.service.QuickRewardDispatchServiceTest
