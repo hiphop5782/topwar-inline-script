@@ -41316,6 +41316,9 @@ function inspectCurrentProfileItems() {
         options = {}
     ) {
 
+        const notice = await dismissProfileLikeNotice();
+        if (!notice.ok) return {ok: false, reason: notice.reason, items: []};
+
         const load =
             await loadTab(
                 tab,
@@ -41509,6 +41512,10 @@ function inspectCurrentProfileItems() {
             Date.now() <
                 deadline
         ) {
+
+            const notice = await dismissProfileLikeNotice();
+            if (!notice.ok) return {ok: false, reason: notice.reason, stage: 'PROFILE_LIKE_NOTICE'};
+            if (notice.dismissed) { stableSignature = ''; stableSince = 0; }
 
             const profile =
                 findProfileRoot();
@@ -47831,7 +47838,7 @@ function inspectCurrentProfileItems() {
 
     async function prepareAccountBase(options = {}) {
         const result={ok:false,from:detect().state,closed:[]};
-        const known=['HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
+        const known=['ActivityPlayerLikePop','HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
             'HeroDetailPopup2024','HeroListPopup2023','BagPanel','ShoppingMallPanel','UserInfoMainPanel',
             'NFightFormationAdvMain','MechaMainPanel','EnigmaBeastListPanel'];
         const panels=()=>{
@@ -47843,7 +47850,8 @@ function inspectCurrentProfileItems() {
             const opened=panels();
             const name=known.find(name=>opened.some(node=>node.name===name));
             if(!name)break;
-            const closed=name==='UserInfoMainPanel'?await closeOwnProfile({timeout:3000}):await closeSalePanelByName(name,{timeout:3000});
+            const closed=name==='ActivityPlayerLikePop'?await dismissProfileLikeNotice():
+                name==='UserInfoMainPanel'?await closeOwnProfile({timeout:3000}):await closeSalePanelByName(name,{timeout:3000});
             result.closed.push({name,ok:closed?.ok===true});
             if(!closed?.ok)return {...result,reason:`${name} 닫기 실패`};
         }
@@ -56509,6 +56517,21 @@ function inspectCurrentProfileItems() {
     );
 }
 
+
+    async function dismissProfileLikeNotice() {
+        const panel = 'ActivityPlayerLikePop';
+        if (!findActiveNodeByName(panel)) return {ok: true, dismissed: false};
+        const button = saleFindButtonRow(row => row.enabled && row.supported && row.name === 'Btnok' &&
+            /\/ActivityPlayerLikePop\/Effectnode\/bg\/Layout\/Btnok$/.test(row.path || '') &&
+            row.events?.some(event => event.handler === 'close'));
+        if (!button) return {ok: false, reason: '좋아요 알림의 확인 닫기 핸들러를 찾지 못했습니다.'};
+        const pressed = await pressGameButton(button.id, {waitMs: 150});
+        if (!pressed?.ok) return {ok: false, reason: pressed?.reason || '좋아요 알림 닫기 실행 실패'};
+        const deadline = Date.now() + 2000;
+        while (!disposed && findActiveNodeByName(panel) && Date.now() < deadline) await saleSleep(80);
+        const closed = !disposed && !findActiveNodeByName(panel);
+        return {ok: closed, dismissed: closed, reason: closed ? null : '좋아요 알림이 닫히지 않았습니다.'};
+    }
 
     async function openOwnProfile(options = {}) {
 
