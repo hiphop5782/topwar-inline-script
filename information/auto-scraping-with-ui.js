@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.10';
+    const VERSION = '0.9.11';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.10';
+    const VERSION = '0.9.11';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.10';
+    const SALE_SCHEMA_VERSION = '0.9.11';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -23527,7 +23527,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.10',
+        integrationVersion: '0.9.11',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24008,19 +24008,19 @@ function inspectCurrentProfileItems() {
 
     const completedTools = document.createElement('details');
     const completedSummary = document.createElement('summary');
-    completedSummary.textContent = '완료된 도구 표시';
+    completedSummary.textContent = '숨긴 도구 표시';
     completedSummary.style.cssText = 'cursor:pointer;padding:6px 0';
     const completedButtons = document.createElement('div');
     completedButtons.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:5px';
     completedTools.append(completedSummary, completedButtons);
     salePanel.appendChild(completedTools);
-    const completedToolsKey = 'TOPWAR_NAV.completedSaleToolsVisible.v1';
+    const completedToolsKey = 'TOPWAR_NAV.completedSaleToolsVisible.v2';
     try { completedTools.open = localStorage.getItem(completedToolsKey) === 'true'; } catch {}
     completedTools.addEventListener('toggle', () => {
-        completedSummary.textContent = completedTools.open ? '완료된 도구 숨기기' : '완료된 도구 표시';
+        completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', 'JSON 복사', '동물만 조사']);
+    const activeToolLabels = new Set(['판매 정보 수집', '동물만 조사']);
 
     function saleToolButton(
         label,
