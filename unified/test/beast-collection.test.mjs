@@ -1,0 +1,39 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const context = vm.createContext({window: {}});
+vm.runInContext(fs.readFileSync(new URL('../../information/beast-collection.js', import.meta.url), 'utf8'), context);
+const api = context.window.TOPWAR_BEAST_COLLECTION;
+test('full inventory retains exact 64-bit IDs without evaluating getters', () => {
+    const record = {_data: {id: {_low: -1004982774, _high: 1026142688, _unsigned: false}, potential: 1234}};
+    Object.defineProperty(record, 'strId', {get() {throw new Error('must not invoke');}});
+    const result = api.normalizeBeasts([record]);
+    assert.equal(result.items[0].id, '4407249289279516170');
+    assert.equal(result.items[0].potential, 1234);
+    assert.equal(result.items[0].name, null);
+    assert.equal(result.qualityOk, false);
+    assert.equal(api.exactId(4407249289279516170), null);
+});
+test('duplicate IDs cannot silently replace an owned animal', () => {
+    const result = api.normalizeBeasts([{_data: {id: '123'}}, {_data: {id: '123'}}]);
+    assert.equal(result.ok, false);
+    assert.equal(result.count, 1);
+});
+const inventory = () => api.normalizeBeasts([{_data: {id: '123'}}, {_data: {id: '456'}}]);
+const fields = () => ({ok: true, qualityOk: true, fields: [1, 2, 3, 4, 5].map(id => ({id,
+    unlockStatus: id < 4 ? 'OPEN' : 'LOCKED', slots: id === 1 ? [{id: 1, occupied: true, beastId: '123'}] : []}))});
+test('slot join preserves animal identity and determines unequipped only with complete coverage', () => {
+    const result = api.joinBeastSlots(inventory(), fields());
+    assert.equal(result.fields[0].slots[0].beast.id, '123');
+    assert.equal(result.inventory.items[0].placementStatus, 'EQUIPPED');
+    assert.equal(result.inventory.items[1].placementStatus, 'UNEQUIPPED');
+});
+test('unconfirmed fields or unresolved occupied slots prevent false unequipped claims', () => {
+    const unconfirmed = fields(); unconfirmed.fields[3].unlockStatus = 'UNKNOWN';
+    assert.equal(api.joinBeastSlots(inventory(), unconfirmed).inventory.items[1].placementStatus, 'UNKNOWN');
+    const missing = fields(); missing.fields[0].slots[0].beastId = '999';
+    const result = api.joinBeastSlots(inventory(), missing);
+    assert.equal(result.warnings[0].code, 'BEAST_NOT_IN_INVENTORY');
+    assert.equal(result.inventory.items[1].placementStatus, 'UNKNOWN');
+});

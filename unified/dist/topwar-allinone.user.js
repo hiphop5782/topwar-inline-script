@@ -35944,6 +35944,244 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
 ;(() => {
   "use strict";
   const installers = {"characterTools": function install_characterTools() {
+/* Read-only inventory snapshots and joins. Never dispatches equip, recycle, breed or upgrade actions. */
+(() => {
+    'use strict';
+    function own(object, key) { return object && Object.getOwnPropertyDescriptor(object, key)?.value; }
+    function plain(value, depth = 0, seen = new Set()) {
+        if (value == null || ['string', 'boolean'].includes(typeof value)) return value;
+        if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+        if (typeof value !== 'object' || depth > 8 || seen.has(value)) return null;
+        seen.add(value);
+        let result;
+        if (Array.isArray(value)) result = value.map(child => plain(child, depth + 1, seen));
+        else {
+            result = {};
+            for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
+                if (!('value' in descriptor) || typeof descriptor.value === 'function' ||
+                    /^(node|parent|_parent|_components)$|token|password|secret/i.test(key)) continue;
+                result[key] = plain(descriptor.value, depth + 1, seen);
+            }
+        }
+        seen.delete(value);
+        return result;
+    }
+    function exactId(value) {
+        if (typeof value === 'string' && /^\d+$/.test(value)) return BigInt(value).toString();
+        if (Number.isSafeInteger(value) && value >= 0) return String(value);
+        if (value && typeof value === 'object') {
+            const low = own(value, '_low'), high = own(value, '_high');
+            if (Number.isInteger(low) && Number.isInteger(high)) {
+                let bits = (BigInt(high >>> 0) << 32n) | BigInt(low >>> 0);
+                if (own(value, '_unsigned') !== true && high < 0) bits -= 1n << 64n;
+                return bits >= 0n ? bits.toString() : null;
+            }
+        }
+        return null;
+    }
+    function normalizeBeasts(records, visible = []) {
+        const items = [], errors = [], warnings = [], seen = new Set();
+        for (const [index, record] of records.entries()) {
+            const raw = own(record, '_data') || own(record, 'data') || record;
+            const id = exactId(own(record, 'strId')) || exactId(own(raw, 'id'));
+            if (!id || id === '0' || seen.has(id)) {errors.push({code: 'INVALID_OR_DUPLICATE_BEAST_ID', index, id}); continue;}
+            seen.add(id);
+            const evidence = visible.find(row => row.id === id);
+            const item = {id, raw: plain(raw), fields: plain(record), visibleEvidence: evidence || null,
+                name: evidence?.name || null, level: own(raw, 'level') ?? null,
+                quality: own(raw, 'quality') ?? null, potential: own(raw, 'potential') ?? null};
+            item.missingFields = ['name', 'level', 'quality', 'potential'].filter(key => item[key] == null);
+            if (item.missingFields.length) warnings.push({code: 'BEAST_FIELDS_UNCONFIRMED', id, fields: item.missingFields});
+            items.push(item);
+        }
+        return {ok: errors.length === 0, qualityOk: !errors.length && !warnings.length, count: items.length,
+            sourceCount: records.length, items, errors, warnings};
+    }
+    function joinBeastSlots(inventory, fields) {
+        const warnings = [], placements = new Map(), byId = new Map(inventory.items.map(item => [item.id, item]));
+        const joined = fields.fields.map(field => ({...field, slots: (field.slots || []).map(slot => {
+            if (field.unlockStatus !== 'OPEN' || slot.isOther) return {...slot, beast: null, linkStatus: 'FIELD_UNCONFIRMED'};
+            const id = exactId(slot.beastId);
+            if (!slot.occupied) return {...slot, beast: null, linkStatus: 'EMPTY'};
+            if (!id || !byId.has(id)) {warnings.push({code: 'BEAST_NOT_IN_INVENTORY', fieldId: field.id, slotId: slot.id, id});
+                return {...slot, beast: null, linkStatus: 'UNRESOLVED'};}
+            if (!placements.has(id)) placements.set(id, []);
+            placements.get(id).push({fieldId: field.id, slotId: slot.id});
+            return {...slot, beast: byId.get(id), linkStatus: 'MATCHED'};
+        })}));
+        const complete = fields.ok === true && inventory.ok === true && !warnings.length && joined.length === 5 &&
+            joined.every(field => ['OPEN', 'LOCKED'].includes(field.unlockStatus) &&
+                field.slots.every(slot => ['EMPTY', 'MATCHED'].includes(slot.linkStatus)));
+        const items = inventory.items.map(item => ({...item, placements: placements.get(item.id) || [],
+            placementStatus: placements.has(item.id) ? 'EQUIPPED' : complete ? 'UNEQUIPPED' : 'UNKNOWN'}));
+        return {ok: inventory.ok === true && fields.ok === true, qualityOk: inventory.qualityOk === true &&
+            fields.qualityOk === true && !warnings.length, fields: joined, inventory: {...inventory, items},
+            unassignedStatusComplete: complete, unequippedIds: items.filter(item => item.placementStatus === 'UNEQUIPPED').map(item => item.id),
+            fieldWarnings: fields.warnings || [], fieldErrors: fields.errors || [], warnings};
+    }
+    function activePanel(name) {
+        const cc = window.cc, found = [], seen = new Set(), stack = [cc?.director?.getScene()];
+        while (stack.length) {
+            const node = stack.pop(); if (!node || seen.has(node)) continue;
+            seen.add(node); stack.push(...(node.children || []));
+            if (node.name === name && node.activeInHierarchy !== false) found.push(node);
+        }
+        if (found.length !== 1) throw new Error(`${name} 화면을 하나만 열어 주세요.`);
+        return found[0];
+    }
+    function schema(record) {
+        const result = {};
+        for (let proto = record, depth = 0; proto && depth < 3 && proto !== Object.prototype; proto = Object.getPrototypeOf(proto), depth++) {
+            for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(proto))) {
+                if (key === 'constructor' || result[key]) continue;
+                const fn = descriptor.get || (typeof descriptor.value === 'function' ? descriptor.value : null);
+                if (fn) result[key] = Function.prototype.toString.call(fn).slice(0, 16000);
+            }
+        }
+        return result;
+    }
+    let inventory = null;
+    const api = {version: '0.1.0', exactId, normalizeBeasts, joinBeastSlots,
+        captureInventory() {
+            const panel = activePanel('EnigmaBeastListPanel');
+            const records = panel.getComponent('EnigmaBeastListPanel')?._data;
+            if (!Array.isArray(records)) throw new Error('보유 동물 원본 목록이 없습니다.');
+            const visible = [], stack = [panel];
+            while (stack.length) {
+                const node = stack.pop();
+                if (node.activeInHierarchy === false) continue;
+                stack.push(...(node.children || []));
+                const component = node.getComponent?.('EnigmaBeastItem');
+                if (!component) continue;
+                const record = own(component, '_data');
+                const raw = own(record, '_data') || record;
+                const id = exactId(own(record, 'strId')) || exactId(own(raw, 'id'));
+                if (!id) continue;
+                const texts = [], descendants = [node];
+                while (descendants.length) {
+                    const child = descendants.pop();
+                    if (child.activeInHierarchy === false) continue;
+                    descendants.push(...(child.children || []));
+                    for (const type of [window.cc.Label, window.cc.RichText].filter(Boolean)) {
+                        const text = child.getComponent?.(type)?.string;
+                        if (text) texts.push({node: child.name, text: String(text)});
+                    }
+                }
+                visible.push({id, texts, fields: plain(component)});
+            }
+            inventory = {...normalizeBeasts(records, visible), collectedAt: new Date().toISOString(),
+                source: 'EnigmaBeastListPanel._data', recordSchema: schema(records[0])};
+            window.TOPWAR_BEAST_INVENTORY_DATA = inventory;
+            return inventory;
+        },
+        linkFields(fields = window.TOPWAR_BEAST_FIELD_DATA) {
+            if (!inventory) throw new Error('초능력 동물 목록에서 보유 동물을 먼저 수집해 주세요.');
+            if (!fields?.fields) throw new Error('초능력 영역 슬롯을 먼저 수집해 주세요.');
+            const result = {...joinBeastSlots(inventory, fields), version: '0.1.0', collectedAt: new Date().toISOString(),
+                inventoryCollectedAt: inventory.collectedAt, fieldsCollectedAt: fields.collectedAt};
+            window.TOPWAR_BEAST_COLLECTION_DATA = result;
+            return result;
+        }
+    };
+    window.TOPWAR_BEAST_COLLECTION = api;
+})();
+
+window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
+    function snapshotBeastFields(fields) {
+        const result = {ok: false, qualityOk: false, fields: [], frontThreeLevelTotal: null, errors: [], warnings: []};
+        const seen = new Set();
+        for (const field of fields) {
+            const id = field.id;
+            if (!Number.isInteger(id) || id < 1 || id > 5 || seen.has(id)) {
+                result.errors.push({code: 'INVALID_FIELD_ID', id}); continue;
+            }
+            seen.add(id);
+            try {
+                const cfg = field.cfg;
+                const slots = field.holes.map(hole => {
+                    if (!Number.isInteger(hole.id) || !Number.isInteger(hole.lv) || hole.lv < 1)
+                        throw new Error('슬롯 ID 또는 레벨이 올바르지 않습니다.');
+                    const copyAttrs = rows => rows.map(row => {
+                        if (!row || !Number.isFinite(row.value) || row.enhanceid == null)
+                            throw new Error('효과 원시값을 확인하지 못했습니다.');
+                        return {conditionId: row.condition, enhancementId: row.enhanceid, rawValue: row.value};
+                    });
+                    const slotCfg = hole.cfg;
+                    return {id: hole.id, level: hole.lv, beastId: hole.beastId || null,
+                        occupied: !!hole.beastId, isOther: hole.isOther === true,
+                        requirements: {type: slotCfg.type, minimumQuality: slotCfg.min_quality,
+                            faction: slotCfg.faction, minimumLevel: slotCfg.min_level},
+                        upgradeAttributes: copyAttrs(hole.getUpgradeAttr()),
+                        beastAttributes: copyAttrs(hole.getBeastAttr())};
+                });
+                if (!slots.length || new Set(slots.map(slot => slot.id)).size !== slots.length)
+                    throw new Error('슬롯이 없거나 중복됐습니다.');
+                result.fields.push({id, nameKey: cfg.name, levelTotal: slots.reduce((sum, slot) => sum + slot.level, 0),
+                    slotCount: slots.length, occupiedCount: slots.filter(slot => slot.occupied).length,
+                    requiredFrontThreeLevelTotal: cfg.unlock_condition || 0,
+                    requiredFunctionLevel: cfg.limit_func_level, slots,
+                    attributeStatus: 'RAW_CONDITIONAL_VALUES', unlockStatus: 'UNKNOWN'});
+            } catch (error) {result.errors.push({code: 'FIELD_READ_FAILED', id, reason: error.message});}
+        }
+        const firstThree = [1, 2, 3].map(id => result.fields.find(field => field.id === id));
+        if (firstThree.every(Boolean)) result.frontThreeLevelTotal = firstThree.reduce((sum, field) => sum + field.levelTotal, 0);
+        else result.errors.push({code: 'REQUIRED_FIELD_MISSING'});
+        for (const field of result.fields) {
+            if (field.id <= 3) {
+                field.levelRequirementMet = true;
+                field.unlockStatus = 'OPEN';
+                field.unlockBasis = 'USER_CONFIRMED_REQUIRED_FIELDS';
+                continue;
+            }
+            const expected = field.id === 4 ? 40 : 150;
+            if (field.requiredFrontThreeLevelTotal !== expected) {
+                result.errors.push({code: 'UNLOCK_THRESHOLD_CHANGED', id: field.id}); continue;
+            }
+            field.levelRequirementMet = result.frontThreeLevelTotal == null ? null : result.frontThreeLevelTotal >= expected;
+            if (field.levelRequirementMet === false) {
+                field.unlockStatus = 'LOCKED';
+                field.unlockBasis = 'FRONT_THREE_LEVEL_TOTAL';
+                // Default slots exist in locked fields; do not present them as account progress.
+                field.slots = []; field.slotCount = 0; field.occupiedCount = 0; field.levelTotal = null;
+            } else result.warnings.push({code: 'FUNCTION_GATE_UNCONFIRMED', id: field.id});
+        }
+        result.fields.sort((a, b) => a.id - b.id);
+        for (const id of [4, 5]) if (!seen.has(id)) result.warnings.push({code: 'OPTIONAL_FIELD_MISSING', id});
+        result.ok = result.errors.length === 0;
+        result.qualityOk = result.ok && result.warnings.length === 0;
+        return result;
+    }
+    const result = {version: 1, collectedAt: new Date().toISOString(), ok: false, errors: []};
+    try {
+        const cc = window.cc;
+        if (!cc?.director) throw new Error('게임 프레임에서 실행해 주세요.');
+        const stack = [cc.director.getScene()], panels = [], seen = new Set();
+        while (stack.length) {
+            const node = stack.pop();
+            if (!node || seen.has(node)) continue;
+            seen.add(node); stack.push(...(node.children || []));
+            if (node.name === 'EnigmaBeastFieldMainPanel' && node.activeInHierarchy !== false) panels.push(node);
+        }
+        if (panels.length !== 1) throw new Error('초능력 영역 메인 화면을 하나만 열어 주세요.');
+        const panel = panels[0].getComponent('EnigmaBeastFieldMainPanel');
+        if (!Array.isArray(panel?._fieldList)) throw new Error('영역 원본 목록을 찾지 못했습니다.');
+        Object.assign(result, snapshotBeastFields(panel._fieldList));
+        result.selectedIndex = panel._selectIndex;
+        const cell = panel._switchNode?.node?.getComponentsInChildren?.('EnigmaBeastFieldMainSelectNodeCell')?.find(c => c._data);
+        result.selectionCellSchema = {};
+        // Read implementations so the remaining function gate can be verified without clicking.
+        if (cell) for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(cell)))) {
+            if (/updateUI|on.*Click|lock|open/i.test(key) && typeof descriptor.value === 'function')
+                result.selectionCellSchema[key] = Function.prototype.toString.call(descriptor.value).slice(0, 16000);
+        }
+    } catch (error) {result.errors.push({reason: error.message});}
+    window.TOPWAR_BEAST_FIELD_DATA = result;
+    const json = JSON.stringify(result, null, 2);
+    console.log(json);
+    if (typeof copy === 'function') copy(json);
+    else navigator.clipboard?.writeText(json).catch(() => {});
+    return result;
+})()); };
 (() => {
     'use strict';
     const installation = {};
@@ -35967,7 +36205,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.6';
+    const VERSION = '0.9.7';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -40472,7 +40710,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
      * ============================================================ */
 
 
-    const VERSION = '0.9.6';
+    const VERSION = '0.9.7';
 
 
     const TAB_ORDER = [
@@ -42381,7 +42619,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.6';
+    const SALE_SCHEMA_VERSION = '0.9.7';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -59472,7 +59710,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.6',
+        integrationVersion: '0.9.7',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -59951,6 +60189,22 @@ function inspectCurrentProfileItems() {
     );
 
 
+    const completedTools = document.createElement('details');
+    const completedSummary = document.createElement('summary');
+    completedSummary.textContent = '완료된 도구 표시';
+    completedSummary.style.cssText = 'cursor:pointer;padding:6px 0';
+    const completedButtons = document.createElement('div');
+    completedButtons.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:5px';
+    completedTools.append(completedSummary, completedButtons);
+    salePanel.appendChild(completedTools);
+    const completedToolsKey = 'TOPWAR_NAV.completedSaleToolsVisible.v1';
+    try { completedTools.open = localStorage.getItem(completedToolsKey) === 'true'; } catch {}
+    completedTools.addEventListener('toggle', () => {
+        completedSummary.textContent = completedTools.open ? '완료된 도구 숨기기' : '완료된 도구 표시';
+        try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
+    }, {signal: uiEvents.signal});
+    const activeToolLabels = new Set(['보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
+
     function saleToolButton(
         label,
         action
@@ -59978,7 +60232,7 @@ function inspectCurrentProfileItems() {
             }
         );
 
-        saleButtons.appendChild(
+        (activeToolLabels.has(label) ? saleButtons : completedButtons).appendChild(
             button
         );
 
@@ -60059,6 +60313,35 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    saleToolButton('보유 초능력 동물 수집', async () => {
+        const collector = window.TOPWAR_BEAST_COLLECTION;
+        if (!collector) {alert('최신 통합 스크립트를 적용해 주세요.'); return;}
+        try {
+            if (!findActiveNodeByName('EnigmaBeastListPanel')) {
+                const entry = await api.inspectBuildingFeature('beasts');
+                if (!entry.ok) throw new Error(entry.reason || entry.errors?.join(' · ') || '초능력 동물 목록 진입 실패');
+            }
+            const result = collector.captureInventory();
+            log('보유 초능력 동물', result);
+            await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert(`보유 동물 ${result.count}/${result.sourceCount}마리 수집. 결과를 복사했습니다.\n` +
+                (result.qualityOk ? '' : '미확인 상세 항목은 진단 정보에 기록했습니다.'));
+        } catch (error) {recordError('보유 초능력 동물', error); alert(error.message);}
+    });
+
+    saleToolButton('초능력 영역 슬롯·동물 연결', async () => {
+        const collector = window.TOPWAR_BEAST_COLLECTION;
+        if (!collector) {alert('최신 통합 스크립트를 적용해 주세요.'); return;}
+        try {
+            collector.captureFields();
+            const result = collector.linkFields();
+            log('초능력 영역 슬롯·동물', result);
+            await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert(`영역 ${result.fields.length}개 연결 결과를 복사했습니다.\n` +
+                (result.qualityOk ? '수집 완료' : '미확인 항목은 결과의 경고를 확인해 주세요.'));
+        } catch (error) {recordError('초능력 영역 슬롯·동물', error); alert(error.message);}
+    });
 
     saleToolButton('프로필 기본정보 확인', async () => {
         const result = await api.inspectAccountBasicInfo();

@@ -50,7 +50,13 @@ const modules = [
 
 const installerEntries = [];
 for (const [id, relativePath] of modules) {
-  const source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
+  let source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
+  if (id === "characterTools") {
+    const beasts = await readFile(path.join(repoRoot, "information/beast-collection.js"), "utf8");
+    const fieldReader = (await readFile(path.join(repoRoot, "information/beast-field-collector.js"), "utf8"))
+      .replace(/^\s*\/\*[\s\S]*?\*\//, "").trim().replace(/;$/, "");
+    source = `${beasts}\nwindow.TOPWAR_BEAST_COLLECTION.captureFields = function() { return (${fieldReader}); };\n${source}`;
+  }
   installerEntries.push(`${JSON.stringify(id)}: function install_${id}() {\n${source}\n}`);
 }
 

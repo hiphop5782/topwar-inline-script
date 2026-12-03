@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.6';
+    const VERSION = '0.9.7';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.6';
+    const VERSION = '0.9.7';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.6';
+    const SALE_SCHEMA_VERSION = '0.9.7';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -23526,7 +23526,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.6',
+        integrationVersion: '0.9.7',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24005,6 +24005,22 @@ function inspectCurrentProfileItems() {
     );
 
 
+    const completedTools = document.createElement('details');
+    const completedSummary = document.createElement('summary');
+    completedSummary.textContent = '완료된 도구 표시';
+    completedSummary.style.cssText = 'cursor:pointer;padding:6px 0';
+    const completedButtons = document.createElement('div');
+    completedButtons.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:5px';
+    completedTools.append(completedSummary, completedButtons);
+    salePanel.appendChild(completedTools);
+    const completedToolsKey = 'TOPWAR_NAV.completedSaleToolsVisible.v1';
+    try { completedTools.open = localStorage.getItem(completedToolsKey) === 'true'; } catch {}
+    completedTools.addEventListener('toggle', () => {
+        completedSummary.textContent = completedTools.open ? '완료된 도구 숨기기' : '완료된 도구 표시';
+        try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
+    }, {signal: uiEvents.signal});
+    const activeToolLabels = new Set(['보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
+
     function saleToolButton(
         label,
         action
@@ -24032,7 +24048,7 @@ function inspectCurrentProfileItems() {
             }
         );
 
-        saleButtons.appendChild(
+        (activeToolLabels.has(label) ? saleButtons : completedButtons).appendChild(
             button
         );
 
@@ -24113,6 +24129,35 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    saleToolButton('보유 초능력 동물 수집', async () => {
+        const collector = window.TOPWAR_BEAST_COLLECTION;
+        if (!collector) {alert('최신 통합 스크립트를 적용해 주세요.'); return;}
+        try {
+            if (!findActiveNodeByName('EnigmaBeastListPanel')) {
+                const entry = await api.inspectBuildingFeature('beasts');
+                if (!entry.ok) throw new Error(entry.reason || entry.errors?.join(' · ') || '초능력 동물 목록 진입 실패');
+            }
+            const result = collector.captureInventory();
+            log('보유 초능력 동물', result);
+            await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert(`보유 동물 ${result.count}/${result.sourceCount}마리 수집. 결과를 복사했습니다.\n` +
+                (result.qualityOk ? '' : '미확인 상세 항목은 진단 정보에 기록했습니다.'));
+        } catch (error) {recordError('보유 초능력 동물', error); alert(error.message);}
+    });
+
+    saleToolButton('초능력 영역 슬롯·동물 연결', async () => {
+        const collector = window.TOPWAR_BEAST_COLLECTION;
+        if (!collector) {alert('최신 통합 스크립트를 적용해 주세요.'); return;}
+        try {
+            collector.captureFields();
+            const result = collector.linkFields();
+            log('초능력 영역 슬롯·동물', result);
+            await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert(`영역 ${result.fields.length}개 연결 결과를 복사했습니다.\n` +
+                (result.qualityOk ? '수집 완료' : '미확인 항목은 결과의 경고를 확인해 주세요.'));
+        } catch (error) {recordError('초능력 영역 슬롯·동물', error); alert(error.message);}
+    });
 
     saleToolButton('프로필 기본정보 확인', async () => {
         const result = await api.inspectAccountBasicInfo();
