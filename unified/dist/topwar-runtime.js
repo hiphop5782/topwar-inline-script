@@ -35949,6 +35949,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
 ;(() => {
   "use strict";
   const installers = {"characterTools": function install_characterTools() {
+window.TOPWAR_BEAST_METADATA = {"version":1,"source":"Verified development sweep: 1447 animals, 5788 displayed options","optionNames":{"main:520000":"출정 최대치","base:520111":"육군 공격력 증가","base:520110":"전체 공격력 증가","base:520100":"전군 방어 상성 증가","main:520031":"육군 방어도 증가","base:520120":"전체 생명력 증가","base:520132":"해군 원소 향상","base:520141":"육군 원소 저항","base:520142":"해군 원소 저항","main:520022":"해군 데미지 감면","base:520123":"공군 생명력 증가","base:520113":"공군 공격력 증가","main:520021":"육군 데미지 감면","base:520020":"전체 데미지 감면","base:520122":"해군 생명력 증가","base:520121":"육군 생명력 증가","base:520022":"해군 데미지 감면","base:520011":"육군 데미지 증가","base:520023":"공군 데미지 감면","base:520131":"육군 원소 향상","main:520061":"방어 시 육군 공격력 증가","main:520060":"방어 시 전체 공격력 증가","main:520050":"공격 시 전체 생명력 증가","main:520011":"육군 데미지 증가","base:520021":"육군 데미지 감면","base:520140":"전군 원소 저항","base:520010":"전체 데미지 증가","base:520112":"해군 공격력 증가","base:520133":"공군 원소 향상","main:520042":"공격 시 해군 공격력 증가","main:520070":"방어 시 전체 생명력 증가","main:520033":"공군 방어도 증가","main:520023":"공군 데미지 감면","main:520010":"전체 데미지 증가","base:520102":"(대해군) 공군 방어도 증가","main:520032":"해군 방어도 증가","main:520020":"전체 데미지 감면","main:520013":"공군 데미지 증가","base:520013":"공군 데미지 증가","main:520053":"공격 시 공군 생명력 증가","main:520040":"공격 시 전체 공격력 증가","main:520072":"방어 시 해군 생명력 증가","base:520130":"전군 원소 향상","main:520071":"방어 시 육군 생명력 증가","base:520143":"공군 원소 저항","main:520041":"공격 시 육군 공격력 증가","base:520012":"해군 데미지 증가","main:520063":"방어 시 공군 공격력 증가","main:520051":"공격 시 육군 생명력 증가","main:520062":"방어 시 해군 공격력 증가","main:520052":"공격 시 해군 생명력 증가","main:520043":"공격 시 공군 공격력 증가","main:520073":"방어 시 공군 생명력 증가","main:520012":"해군 데미지 증가"},"optionUnits":{"main:520000":"number","base:520111":"percent","base:520110":"percent","base:520100":"percent","main:520031":"percent","base:520120":"percent","base:520132":"percent","base:520141":"percent","base:520142":"percent","main:520022":"percent","base:520123":"percent","base:520113":"percent","main:520021":"percent","base:520020":"percent","base:520122":"percent","base:520121":"percent","base:520022":"percent","base:520011":"percent","base:520023":"percent","base:520131":"percent","main:520061":"percent","main:520060":"percent","main:520050":"percent","main:520011":"percent","base:520021":"percent","base:520140":"percent","base:520010":"percent","base:520112":"percent","base:520133":"percent","main:520042":"percent","main:520070":"percent","main:520033":"percent","main:520023":"percent","main:520010":"percent","base:520102":"percent","main:520032":"percent","main:520020":"percent","main:520013":"percent","base:520013":"percent","main:520053":"percent","main:520040":"percent","main:520072":"percent","base:520130":"percent","main:520071":"percent","base:520143":"percent","main:520041":"percent","base:520012":"percent","main:520063":"percent","main:520051":"percent","main:520062":"percent","main:520052":"percent","main:520043":"percent","main:520073":"percent","main:520012":"percent"},"typeStarNames":{"1:5":"별빛 사슴","2:4":"둥둥 가오리","1:3":"형광 사슴","4:3":"으르렁 곰","1:1":"형광 사슴","2:5":"악마 가오리","4:2":"으르렁 곰","3:2":"경쾌한 독수리","2:1":"둥둥 가오리","4:5":"맹렬한 곰","3:5":"날렵한 독수리","7:1":"질주마","3:1":"경쾌한 독수리","4:1":"으르렁 곰","9:1":"왕관 해오라기","6:1":"통통루"}};
 /* Read-only inventory snapshots and joins. Never dispatches equip, recycle, breed or upgrade actions. */
 (() => {
     'use strict';
@@ -35992,11 +35993,24 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
             if (!id || id === '0' || seen.has(id)) {errors.push({code: 'INVALID_OR_DUPLICATE_BEAST_ID', index, id}); continue;}
             seen.add(id);
             const evidence = visible.find(row => row.id === id);
+            const cfg = own(record, '_cfg') || {};
+            const metadata = window.TOPWAR_BEAST_METADATA || {};
+            const options = [{kind: 'main', id: own(raw, 'mainBuff')},
+                ...(own(raw, 'baseBuff') || []).map(optionId => ({kind: 'base', id: optionId}))]
+                .filter(option => option.id).map(option => {
+                    const key = `${option.kind}:${option.id}`;
+                    return {...option, name: metadata.optionNames?.[key] || null,
+                        unit: metadata.optionUnits?.[key] || null, value: null, valueStatus: 'CALCULATION_UNVERIFIED'};
+                });
             const item = {id, raw: plain(raw), fields: plain(record), visibleEvidence: evidence || null,
-                name: evidence?.name || null, level: own(raw, 'level') ?? null,
-                quality: own(raw, 'quality') ?? null, potential: own(raw, 'potential') ?? null};
-            item.missingFields = ['name', 'level', 'quality', 'potential'].filter(key => item[key] == null);
+                name: evidence?.name || metadata.typeStarNames?.[`${own(cfg, 'type')}:${own(raw, 'star')}`] || null,
+                level: own(raw, 'level') ?? null, star: own(raw, 'star') ?? null,
+                quality: own(cfg, 'quality') ?? own(raw, 'quality') ?? null, potential: own(raw, 'potential') ?? null,
+                options};
+            item.missingFields = ['name', 'level', 'star', 'quality', 'potential'].filter(key => item[key] == null);
             if (item.missingFields.length) warnings.push({code: 'BEAST_FIELDS_UNCONFIRMED', id, fields: item.missingFields});
+            if (options.some(option => !option.name)) warnings.push({code: 'OPTION_NAME_UNCONFIRMED', id});
+            if (options.length) warnings.push({code: 'OPTION_VALUES_UNCONFIRMED', id});
             items.push(item);
         }
         return {ok: errors.length === 0, qualityOk: !errors.length && !warnings.length, count: items.length,
@@ -36047,10 +36061,58 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     }
     let inventory = null;
     const api = {version: '0.1.0', exactId, normalizeBeasts, joinBeastSlots,
+        async collectAccount({openInventory, openFields, visitField, closeFields, progress = () => {}}) {
+            inventory = null;
+            const result = {ok: false, qualityOk: false, steps: [], errors: [], visitedFieldIds: []};
+            let fieldOpened = false;
+            try {
+                progress('inventory');
+                await openInventory();
+                const owned = api.captureInventory();
+                result.inventory = owned;
+                result.steps.push('INVENTORY_CAPTURED');
+                if (!owned.ok) throw new Error('보유 동물 고유 ID 확인 실패');
+                if (owned.scope?.complete !== true) throw new Error('동물 목록의 종류·진영·등급·옵션 필터를 전체로 설정해 주세요.');
+                progress('fields');
+                await openFields(); fieldOpened = true;
+                const fields = api.captureFields();
+                result.slotActivationSchema = fields.slotActivationSchema;
+                result.fields = fields.fields;
+                result.frontThreeLevelTotal = fields.frontThreeLevelTotal;
+                if (!fields.ok) throw new Error('영역 레벨 또는 해금 판정 실패');
+                result.activeFieldIds = fields.fields.filter(field => field.unlockStatus === 'OPEN').map(field => field.id).sort((a, b) => a - b);
+                result.activeFieldCount = result.activeFieldIds.length;
+                result.steps.push('FIELD_UNLOCKS_CHECKED');
+                for (const id of result.activeFieldIds) {
+                    progress('field', id);
+                    await visitField(id);
+                    const observed = api.captureFields();
+                    if (!observed.ok || observed.selectedFieldId !== id) throw new Error(`${id}영역 화면 확인 실패`);
+                    const fresh = observed.fields.find(field => field.id === id);
+                    if (!fresh || fresh.unlockStatus !== 'OPEN') throw new Error(`${id}영역 상태가 조사 중 변경됐습니다.`);
+                    fields.fields[fields.fields.findIndex(field => field.id === id)] = fresh;
+                    result.visitedFieldIds.push(id);
+                }
+                result.steps.push('ACTIVE_FIELDS_VISITED');
+                Object.assign(result, api.linkFields(fields));
+                result.steps.push('BEAST_IDS_LINKED');
+            } catch (error) {result.ok = false; result.errors.push({reason: error.message});}
+            finally {
+                if (fieldOpened) try {result.close = await closeFields();}
+                catch (error) {result.close = {ok: false, reason: error.message};}
+                if (fieldOpened && result.close?.ok !== true) {result.ok = false; result.qualityOk = false;}
+            }
+            window.TOPWAR_BEAST_COLLECTION_DATA = result;
+            return result;
+        },
         captureInventory() {
             const panel = activePanel('EnigmaBeastListPanel');
             const records = panel.getComponent('EnigmaBeastListPanel')?._data;
             if (!Array.isArray(records)) throw new Error('보유 동물 원본 목록이 없습니다.');
+            const controller = panel.getComponent('EnigmaBeastListPanel');
+            const filterGroups = ['_filterQualityToggles', '_filterFactionToggle', '_filterTypeToggles'];
+            const complete = filterGroups.every(key => Array.isArray(controller[key]) && controller[key].length > 0 &&
+                controller[key].every(toggle => toggle.isChecked === true)) && controller._randBuffSelIdx === 0;
             const visible = [], stack = [panel];
             while (stack.length) {
                 const node = stack.pop();
@@ -36075,7 +36137,9 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
                 visible.push({id, texts, fields: plain(component)});
             }
             inventory = {...normalizeBeasts(records, visible), collectedAt: new Date().toISOString(),
+                scope: {complete, source: 'LIST_FILTER_STATE'},
                 source: 'EnigmaBeastListPanel._data', recordSchema: schema(records[0])};
+            if (!complete) {inventory.qualityOk = false; inventory.warnings.push({code: 'INVENTORY_FILTER_SCOPE_UNCONFIRMED'});}
             window.TOPWAR_BEAST_INVENTORY_DATA = inventory;
             return inventory;
         },
@@ -36114,6 +36178,8 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
                     const slotCfg = hole.cfg;
                     return {id: hole.id, level: hole.lv, beastId: hole.beastId || null,
                         occupied: !!hole.beastId, isOther: hole.isOther === true,
+                        activationStatus: 'UNKNOWN',
+                        activationEvidence: {conditionIds: field._data?.condition || [], requiredCondition: slotCfg.field_condition_id},
                         requirements: {type: slotCfg.type, minimumQuality: slotCfg.min_quality,
                             faction: slotCfg.faction, minimumLevel: slotCfg.min_level},
                         upgradeAttributes: copyAttrs(hole.getUpgradeAttr()),
@@ -36148,7 +36214,10 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
                 field.unlockBasis = 'FRONT_THREE_LEVEL_TOTAL';
                 // Default slots exist in locked fields; do not present them as account progress.
                 field.slots = []; field.slotCount = 0; field.occupiedCount = 0; field.levelTotal = null;
-            } else result.warnings.push({code: 'FUNCTION_GATE_UNCONFIRMED', id: field.id});
+            } else if (field.levelRequirementMet === true) {
+                field.unlockStatus = 'OPEN';
+                field.unlockBasis = 'FRONT_THREE_LEVEL_TOTAL';
+            }
         }
         result.fields.sort((a, b) => a.id - b.id);
         for (const id of [4, 5]) if (!seen.has(id)) result.warnings.push({code: 'OPTIONAL_FIELD_MISSING', id});
@@ -36172,6 +36241,24 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
         if (!Array.isArray(panel?._fieldList)) throw new Error('영역 원본 목록을 찾지 못했습니다.');
         Object.assign(result, snapshotBeastFields(panel._fieldList));
         result.selectedIndex = panel._selectIndex;
+        result.selectedFieldId = panel._fieldList[panel._selectIndex]?.id ?? null;
+        const selected = result.fields.find(field => field.id === result.selectedFieldId);
+        const cells = panel.slotContent?.children || [];
+        if (selected) selected.slots.forEach((slot, index) => {
+            const node = cells[index];
+            if (!node) return;
+            slot.activationEvidence.presentation = (node.children || []).map(child => ({
+                name: child.name, active: child.active, visible: child.activeInHierarchy}));
+        });
+        const firstCell = cells[0]?.getComponent('EnigmaBeastFieldMainPanelCell');
+        result.slotActivationSchema = firstCell && typeof firstCell.updateUI === 'function' ?
+            {updateUI: Function.prototype.toString.call(firstCell.updateUI).slice(0, 20000)} : null;
+        for (const field of result.fields) {
+            for (const slot of field.slots) {
+                if (field.unlockStatus === 'OPEN') result.warnings.push({code: 'SLOT_ACTIVATION_UNCONFIRMED', fieldId: field.id, slotId: slot.id});
+            }
+        }
+        result.qualityOk = result.ok && !result.warnings.length;
         const cell = panel._switchNode?.node?.getComponentsInChildren?.('EnigmaBeastFieldMainSelectNodeCell')?.find(c => c._data);
         result.selectionCellSchema = {};
         // Read implementations so the remaining function gate can be verified without clicking.
@@ -36210,7 +36297,7 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.7';
+    const VERSION = '0.9.8';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -40715,7 +40802,7 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
      * ============================================================ */
 
 
-    const VERSION = '0.9.7';
+    const VERSION = '0.9.8';
 
 
     const TAB_ORDER = [
@@ -42624,7 +42711,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.7';
+    const SALE_SCHEMA_VERSION = '0.9.8';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -48000,7 +48087,8 @@ function inspectCurrentProfileItems() {
     const BUILDING_FEATURE_ENTRIES = Object.freeze({
         formation: {label: '군진', group: 3111, method: 'BtnFormationClick', panel: 'NFightFormationAdvMain'},
         mecha: {label: 'HT(메카)', group: 8900, method: 'btnMechaOnClick', panel: 'MechaMainPanel'},
-        beasts: {label: '초능력동물', group: 8100, method: 'onEnigmaBeastListClick'}
+        beasts: {label: '초능력동물', group: 8100, method: 'onEnigmaBeastListClick'},
+        beastFields: {label: '초능력 영역', group: 8300, method: 'onEnigmaBeastFieldClick', panel: 'EnigmaBeastFieldMainPanel'}
     });
 
     async function inspectBuildingFeature(feature) {
@@ -48133,7 +48221,7 @@ function inspectCurrentProfileItems() {
         const result={ok:false,from:detect().state,closed:[]};
         const known=['ActivityPlayerLikePop','HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
             'HeroDetailPopup2024','HeroListPopup2023','BagPanel','ShoppingMallPanel','UserInfoMainPanel',
-            'NFightFormationAdvMain','MechaMainPanel','EnigmaBeastListPanel'];
+            'NFightFormationAdvMain','MechaMainPanel','EnigmaBeastInfoPanel','EnigmaBeastFieldMainPanel','EnigmaBeastListPanel'];
         const panels=()=>{
             const values=[];
             walk(scene(),node=>{if(isActive(node)&&/\/CONTENT\/[^/]+$/.test(nodePath(node)))values.push(node);});
@@ -59715,7 +59803,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.7',
+        integrationVersion: '0.9.8',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -60208,7 +60296,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '완료된 도구 숨기기' : '완료된 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
+    const activeToolLabels = new Set(['초능력 동물·영역 전체 조사', '보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
 
     function saleToolButton(
         label,
@@ -60318,6 +60406,43 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    saleToolButton('초능력 동물·영역 전체 조사', async () => {
+        if (!window.TOPWAR_BEAST_COLLECTION) return alert('최신 통합 스크립트를 적용해 주세요.');
+        try {
+            const result = await runProfileTask(async () => window.TOPWAR_BEAST_COLLECTION.collectAccount({
+                openInventory: async () => {
+                    if (findActiveNodeByName('EnigmaBeastListPanel') && !findActiveNodeByName('EnigmaBeastInfoPanel')) return;
+                    const prepared = await prepareAccountBase();
+                    if (!prepared.ok) throw new Error(prepared.reason);
+                    const opened = await inspectBuildingFeature('beasts');
+                    if (!opened.ok) throw new Error(opened.reason || opened.errors?.join(' · '));
+                },
+                openFields: async () => {
+                    const closed = await closeSalePanelByName('EnigmaBeastListPanel', {timeout: 3000});
+                    if (!closed.ok) throw new Error('초능력 동물 목록 닫기 실패');
+                    const opened = await inspectBuildingFeature('beastFields');
+                    if (!opened.ok) throw new Error(opened.reason || opened.errors?.join(' · '));
+                },
+                visitField: async id => {
+                    const root = findActiveNodeByName('EnigmaBeastFieldMainPanel');
+                    const controller = root?.getComponent('EnigmaBeastFieldMainPanel');
+                    if (!controller || typeof controller.onFieldChange !== 'function') throw new Error('영역 전환 함수 없음');
+                    controller.onFieldChange(id);
+                    await saleSleep(250);
+                    if (disposed || controller._fieldList?.[controller._selectIndex]?.id !== id)
+                        throw new Error(`${id}영역 전환 확인 실패`);
+                },
+                closeFields: () => closeSalePanelByName('EnigmaBeastFieldMainPanel', {timeout: 3000}),
+                progress: (stage, id) => log('초능력 동물·영역 조사', id ? `${id}영역 조사` : stage)
+            }));
+            log('초능력 동물·영역 전체 결과', result);
+            await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert(`보유 ${result.inventory?.count || 0}마리 · 활성 영역 ${result.activeFieldCount || 0}개\n` +
+                (result.ok ? '조사 결과를 복사했습니다.' : result.errors?.map(error => error.reason).join('\n')) +
+                (result.qualityOk ? '' : '\n미확인 항목은 경고에 기록했습니다.'));
+        } catch (error) {recordError('초능력 동물·영역 전체 조사', error); alert(error.message);}
+    });
 
     saleToolButton('보유 초능력 동물 수집', async () => {
         const collector = window.TOPWAR_BEAST_COLLECTION;

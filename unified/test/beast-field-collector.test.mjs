@@ -19,12 +19,13 @@ test('only first three field slot levels count; locked defaults are excluded and
     assert.equal(result.fields[0].slots[0].beastId, '4407249289279516170');
     assert.equal(result.qualityOk, true);
 });
-test('threshold boundaries do not falsely confirm the unverified function gate', () => {
+test('field unlock is recalculated from the first three level totals at each threshold', () => {
     for (const [total, fourth, fifth] of [[39, false, false], [40, true, false], [149, true, false], [150, true, true]]) {
         const result = context.snapshotBeastFields(fields(total));
         assert.equal(result.fields[3].levelRequirementMet, fourth);
         assert.equal(result.fields[4].levelRequirementMet, fifth);
-        if (fourth) assert.equal(result.fields[3].unlockStatus, 'UNKNOWN');
+        assert.equal(result.fields[3].unlockStatus, fourth ? 'OPEN' : 'LOCKED');
+        assert.equal(result.fields[4].unlockStatus, fifth ? 'OPEN' : 'LOCKED');
     }
 });
 test('missing required fields and invalid levels fail collection', () => {

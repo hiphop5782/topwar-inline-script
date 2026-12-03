@@ -22,6 +22,8 @@
                     const slotCfg = hole.cfg;
                     return {id: hole.id, level: hole.lv, beastId: hole.beastId || null,
                         occupied: !!hole.beastId, isOther: hole.isOther === true,
+                        activationStatus: 'UNKNOWN',
+                        activationEvidence: {conditionIds: field._data?.condition || [], requiredCondition: slotCfg.field_condition_id},
                         requirements: {type: slotCfg.type, minimumQuality: slotCfg.min_quality,
                             faction: slotCfg.faction, minimumLevel: slotCfg.min_level},
                         upgradeAttributes: copyAttrs(hole.getUpgradeAttr()),
@@ -56,7 +58,10 @@
                 field.unlockBasis = 'FRONT_THREE_LEVEL_TOTAL';
                 // Default slots exist in locked fields; do not present them as account progress.
                 field.slots = []; field.slotCount = 0; field.occupiedCount = 0; field.levelTotal = null;
-            } else result.warnings.push({code: 'FUNCTION_GATE_UNCONFIRMED', id: field.id});
+            } else if (field.levelRequirementMet === true) {
+                field.unlockStatus = 'OPEN';
+                field.unlockBasis = 'FRONT_THREE_LEVEL_TOTAL';
+            }
         }
         result.fields.sort((a, b) => a.id - b.id);
         for (const id of [4, 5]) if (!seen.has(id)) result.warnings.push({code: 'OPTIONAL_FIELD_MISSING', id});
@@ -80,6 +85,24 @@
         if (!Array.isArray(panel?._fieldList)) throw new Error('영역 원본 목록을 찾지 못했습니다.');
         Object.assign(result, snapshotBeastFields(panel._fieldList));
         result.selectedIndex = panel._selectIndex;
+        result.selectedFieldId = panel._fieldList[panel._selectIndex]?.id ?? null;
+        const selected = result.fields.find(field => field.id === result.selectedFieldId);
+        const cells = panel.slotContent?.children || [];
+        if (selected) selected.slots.forEach((slot, index) => {
+            const node = cells[index];
+            if (!node) return;
+            slot.activationEvidence.presentation = (node.children || []).map(child => ({
+                name: child.name, active: child.active, visible: child.activeInHierarchy}));
+        });
+        const firstCell = cells[0]?.getComponent('EnigmaBeastFieldMainPanelCell');
+        result.slotActivationSchema = firstCell && typeof firstCell.updateUI === 'function' ?
+            {updateUI: Function.prototype.toString.call(firstCell.updateUI).slice(0, 20000)} : null;
+        for (const field of result.fields) {
+            for (const slot of field.slots) {
+                if (field.unlockStatus === 'OPEN') result.warnings.push({code: 'SLOT_ACTIVATION_UNCONFIRMED', fieldId: field.id, slotId: slot.id});
+            }
+        }
+        result.qualityOk = result.ok && !result.warnings.length;
         const cell = panel._switchNode?.node?.getComponentsInChildren?.('EnigmaBeastFieldMainSelectNodeCell')?.find(c => c._data);
         result.selectionCellSchema = {};
         // Read implementations so the remaining function gate can be verified without clicking.

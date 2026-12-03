@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.7';
+    const VERSION = '0.9.8';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.7';
+    const VERSION = '0.9.8';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.7';
+    const SALE_SCHEMA_VERSION = '0.9.8';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -11811,7 +11811,8 @@ function inspectCurrentProfileItems() {
     const BUILDING_FEATURE_ENTRIES = Object.freeze({
         formation: {label: '군진', group: 3111, method: 'BtnFormationClick', panel: 'NFightFormationAdvMain'},
         mecha: {label: 'HT(메카)', group: 8900, method: 'btnMechaOnClick', panel: 'MechaMainPanel'},
-        beasts: {label: '초능력동물', group: 8100, method: 'onEnigmaBeastListClick'}
+        beasts: {label: '초능력동물', group: 8100, method: 'onEnigmaBeastListClick'},
+        beastFields: {label: '초능력 영역', group: 8300, method: 'onEnigmaBeastFieldClick', panel: 'EnigmaBeastFieldMainPanel'}
     });
 
     async function inspectBuildingFeature(feature) {
@@ -11944,7 +11945,7 @@ function inspectCurrentProfileItems() {
         const result={ok:false,from:detect().state,closed:[]};
         const known=['ActivityPlayerLikePop','HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
             'HeroDetailPopup2024','HeroListPopup2023','BagPanel','ShoppingMallPanel','UserInfoMainPanel',
-            'NFightFormationAdvMain','MechaMainPanel','EnigmaBeastListPanel'];
+            'NFightFormationAdvMain','MechaMainPanel','EnigmaBeastInfoPanel','EnigmaBeastFieldMainPanel','EnigmaBeastListPanel'];
         const panels=()=>{
             const values=[];
             walk(scene(),node=>{if(isActive(node)&&/\/CONTENT\/[^/]+$/.test(nodePath(node)))values.push(node);});
@@ -23526,7 +23527,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.7',
+        integrationVersion: '0.9.8',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24019,7 +24020,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '완료된 도구 숨기기' : '완료된 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
+    const activeToolLabels = new Set(['초능력 동물·영역 전체 조사', '보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
 
     function saleToolButton(
         label,
@@ -24129,6 +24130,43 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    saleToolButton('초능력 동물·영역 전체 조사', async () => {
+        if (!window.TOPWAR_BEAST_COLLECTION) return alert('최신 통합 스크립트를 적용해 주세요.');
+        try {
+            const result = await runProfileTask(async () => window.TOPWAR_BEAST_COLLECTION.collectAccount({
+                openInventory: async () => {
+                    if (findActiveNodeByName('EnigmaBeastListPanel') && !findActiveNodeByName('EnigmaBeastInfoPanel')) return;
+                    const prepared = await prepareAccountBase();
+                    if (!prepared.ok) throw new Error(prepared.reason);
+                    const opened = await inspectBuildingFeature('beasts');
+                    if (!opened.ok) throw new Error(opened.reason || opened.errors?.join(' · '));
+                },
+                openFields: async () => {
+                    const closed = await closeSalePanelByName('EnigmaBeastListPanel', {timeout: 3000});
+                    if (!closed.ok) throw new Error('초능력 동물 목록 닫기 실패');
+                    const opened = await inspectBuildingFeature('beastFields');
+                    if (!opened.ok) throw new Error(opened.reason || opened.errors?.join(' · '));
+                },
+                visitField: async id => {
+                    const root = findActiveNodeByName('EnigmaBeastFieldMainPanel');
+                    const controller = root?.getComponent('EnigmaBeastFieldMainPanel');
+                    if (!controller || typeof controller.onFieldChange !== 'function') throw new Error('영역 전환 함수 없음');
+                    controller.onFieldChange(id);
+                    await saleSleep(250);
+                    if (disposed || controller._fieldList?.[controller._selectIndex]?.id !== id)
+                        throw new Error(`${id}영역 전환 확인 실패`);
+                },
+                closeFields: () => closeSalePanelByName('EnigmaBeastFieldMainPanel', {timeout: 3000}),
+                progress: (stage, id) => log('초능력 동물·영역 조사', id ? `${id}영역 조사` : stage)
+            }));
+            log('초능력 동물·영역 전체 결과', result);
+            await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert(`보유 ${result.inventory?.count || 0}마리 · 활성 영역 ${result.activeFieldCount || 0}개\n` +
+                (result.ok ? '조사 결과를 복사했습니다.' : result.errors?.map(error => error.reason).join('\n')) +
+                (result.qualityOk ? '' : '\n미확인 항목은 경고에 기록했습니다.'));
+        } catch (error) {recordError('초능력 동물·영역 전체 조사', error); alert(error.message);}
+    });
 
     saleToolButton('보유 초능력 동물 수집', async () => {
         const collector = window.TOPWAR_BEAST_COLLECTION;

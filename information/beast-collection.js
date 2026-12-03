@@ -41,11 +41,24 @@
             if (!id || id === '0' || seen.has(id)) {errors.push({code: 'INVALID_OR_DUPLICATE_BEAST_ID', index, id}); continue;}
             seen.add(id);
             const evidence = visible.find(row => row.id === id);
+            const cfg = own(record, '_cfg') || {};
+            const metadata = window.TOPWAR_BEAST_METADATA || {};
+            const options = [{kind: 'main', id: own(raw, 'mainBuff')},
+                ...(own(raw, 'baseBuff') || []).map(optionId => ({kind: 'base', id: optionId}))]
+                .filter(option => option.id).map(option => {
+                    const key = `${option.kind}:${option.id}`;
+                    return {...option, name: metadata.optionNames?.[key] || null,
+                        unit: metadata.optionUnits?.[key] || null, value: null, valueStatus: 'CALCULATION_UNVERIFIED'};
+                });
             const item = {id, raw: plain(raw), fields: plain(record), visibleEvidence: evidence || null,
-                name: evidence?.name || null, level: own(raw, 'level') ?? null,
-                quality: own(raw, 'quality') ?? null, potential: own(raw, 'potential') ?? null};
-            item.missingFields = ['name', 'level', 'quality', 'potential'].filter(key => item[key] == null);
+                name: evidence?.name || metadata.typeStarNames?.[`${own(cfg, 'type')}:${own(raw, 'star')}`] || null,
+                level: own(raw, 'level') ?? null, star: own(raw, 'star') ?? null,
+                quality: own(cfg, 'quality') ?? own(raw, 'quality') ?? null, potential: own(raw, 'potential') ?? null,
+                options};
+            item.missingFields = ['name', 'level', 'star', 'quality', 'potential'].filter(key => item[key] == null);
             if (item.missingFields.length) warnings.push({code: 'BEAST_FIELDS_UNCONFIRMED', id, fields: item.missingFields});
+            if (options.some(option => !option.name)) warnings.push({code: 'OPTION_NAME_UNCONFIRMED', id});
+            if (options.length) warnings.push({code: 'OPTION_VALUES_UNCONFIRMED', id});
             items.push(item);
         }
         return {ok: errors.length === 0, qualityOk: !errors.length && !warnings.length, count: items.length,
@@ -96,10 +109,58 @@
     }
     let inventory = null;
     const api = {version: '0.1.0', exactId, normalizeBeasts, joinBeastSlots,
+        async collectAccount({openInventory, openFields, visitField, closeFields, progress = () => {}}) {
+            inventory = null;
+            const result = {ok: false, qualityOk: false, steps: [], errors: [], visitedFieldIds: []};
+            let fieldOpened = false;
+            try {
+                progress('inventory');
+                await openInventory();
+                const owned = api.captureInventory();
+                result.inventory = owned;
+                result.steps.push('INVENTORY_CAPTURED');
+                if (!owned.ok) throw new Error('보유 동물 고유 ID 확인 실패');
+                if (owned.scope?.complete !== true) throw new Error('동물 목록의 종류·진영·등급·옵션 필터를 전체로 설정해 주세요.');
+                progress('fields');
+                await openFields(); fieldOpened = true;
+                const fields = api.captureFields();
+                result.slotActivationSchema = fields.slotActivationSchema;
+                result.fields = fields.fields;
+                result.frontThreeLevelTotal = fields.frontThreeLevelTotal;
+                if (!fields.ok) throw new Error('영역 레벨 또는 해금 판정 실패');
+                result.activeFieldIds = fields.fields.filter(field => field.unlockStatus === 'OPEN').map(field => field.id).sort((a, b) => a - b);
+                result.activeFieldCount = result.activeFieldIds.length;
+                result.steps.push('FIELD_UNLOCKS_CHECKED');
+                for (const id of result.activeFieldIds) {
+                    progress('field', id);
+                    await visitField(id);
+                    const observed = api.captureFields();
+                    if (!observed.ok || observed.selectedFieldId !== id) throw new Error(`${id}영역 화면 확인 실패`);
+                    const fresh = observed.fields.find(field => field.id === id);
+                    if (!fresh || fresh.unlockStatus !== 'OPEN') throw new Error(`${id}영역 상태가 조사 중 변경됐습니다.`);
+                    fields.fields[fields.fields.findIndex(field => field.id === id)] = fresh;
+                    result.visitedFieldIds.push(id);
+                }
+                result.steps.push('ACTIVE_FIELDS_VISITED');
+                Object.assign(result, api.linkFields(fields));
+                result.steps.push('BEAST_IDS_LINKED');
+            } catch (error) {result.ok = false; result.errors.push({reason: error.message});}
+            finally {
+                if (fieldOpened) try {result.close = await closeFields();}
+                catch (error) {result.close = {ok: false, reason: error.message};}
+                if (fieldOpened && result.close?.ok !== true) {result.ok = false; result.qualityOk = false;}
+            }
+            window.TOPWAR_BEAST_COLLECTION_DATA = result;
+            return result;
+        },
         captureInventory() {
             const panel = activePanel('EnigmaBeastListPanel');
             const records = panel.getComponent('EnigmaBeastListPanel')?._data;
             if (!Array.isArray(records)) throw new Error('보유 동물 원본 목록이 없습니다.');
+            const controller = panel.getComponent('EnigmaBeastListPanel');
+            const filterGroups = ['_filterQualityToggles', '_filterFactionToggle', '_filterTypeToggles'];
+            const complete = filterGroups.every(key => Array.isArray(controller[key]) && controller[key].length > 0 &&
+                controller[key].every(toggle => toggle.isChecked === true)) && controller._randBuffSelIdx === 0;
             const visible = [], stack = [panel];
             while (stack.length) {
                 const node = stack.pop();
@@ -124,7 +185,9 @@
                 visible.push({id, texts, fields: plain(component)});
             }
             inventory = {...normalizeBeasts(records, visible), collectedAt: new Date().toISOString(),
+                scope: {complete, source: 'LIST_FILTER_STATE'},
                 source: 'EnigmaBeastListPanel._data', recordSchema: schema(records[0])};
+            if (!complete) {inventory.qualityOk = false; inventory.warnings.push({code: 'INVENTORY_FILTER_SCOPE_UNCONFIRMED'});}
             window.TOPWAR_BEAST_INVENTORY_DATA = inventory;
             return inventory;
         },

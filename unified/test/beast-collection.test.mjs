@@ -5,6 +5,7 @@ import vm from 'node:vm';
 const context = vm.createContext({window: {}});
 vm.runInContext(fs.readFileSync(new URL('../../information/beast-collection.js', import.meta.url), 'utf8'), context);
 const api = context.window.TOPWAR_BEAST_COLLECTION;
+const metadata = JSON.parse(fs.readFileSync(new URL('../../information/beast-option-metadata.json', import.meta.url), 'utf8'));
 test('full inventory retains exact 64-bit IDs without evaluating getters', () => {
     const record = {_data: {id: {_low: -1004982774, _high: 1026142688, _unsigned: false}, potential: 1234}};
     Object.defineProperty(record, 'strId', {get() {throw new Error('must not invoke');}});
@@ -36,4 +37,26 @@ test('unconfirmed fields or unresolved occupied slots prevent false unequipped c
     const result = api.joinBeastSlots(inventory(), missing);
     assert.equal(result.warnings[0].code, 'BEAST_NOT_IN_INVENTORY');
     assert.equal(result.inventory.items[1].placementStatus, 'UNKNOWN');
+});
+
+test('verified names depend on type and star; quality and star come from their distinct fields', () => {
+    context.window.TOPWAR_BEAST_METADATA = metadata;
+    const result = api.normalizeBeasts([1, 5].map(star => ({data: {id: String(star), level: 100, star,
+        potential: 14999, mainBuff: 520000, baseBuff: [520110, 520010, 520120]}, _cfg: {type: 1, quality: 5}})));
+    assert.equal(result.items[0].name, '형광 사슴');
+    assert.equal(result.items[1].name, '별빛 사슴');
+    assert.equal(result.items[0].quality, 5);
+    assert.equal(result.items[0].star, 1);
+    assert.equal(result.items[1].options[1].name, '전체 공격력 증가');
+    assert.equal(result.items[1].options[1].value, null);
+    assert.equal(result.qualityOk, false);
+    delete context.window.TOPWAR_BEAST_METADATA;
+});
+test('unseen option IDs stay unknown instead of inheriting another option name', () => {
+    context.window.TOPWAR_BEAST_METADATA = metadata;
+    const result = api.normalizeBeasts([{data: {id: '100', star: 5, level: 1, potential: 12000,
+        mainBuff: 999999}, _cfg: {type: 1, quality: 5}}]);
+    assert.equal(result.items[0].options[0].name, null);
+    assert.ok(result.warnings.some(row => row.code === 'OPTION_NAME_UNCONFIRMED'));
+    delete context.window.TOPWAR_BEAST_METADATA;
 });
