@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.8';
+    const VERSION = '0.9.9';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.8';
+    const VERSION = '0.9.9';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.8';
+    const SALE_SCHEMA_VERSION = '0.9.9';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -23527,7 +23527,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.8',
+        integrationVersion: '0.9.9',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24020,7 +24020,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '완료된 도구 숨기기' : '완료된 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['초능력 동물·영역 전체 조사', '보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
+    const activeToolLabels = new Set(['판매 정보 수집', 'JSON 복사', '초능력 동물·영역 전체 조사', '보유 초능력 동물 수집', '초능력 영역 슬롯·동물 연결']);
 
     function saleToolButton(
         label,
