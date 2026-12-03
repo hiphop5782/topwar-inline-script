@@ -52,6 +52,9 @@ const installerEntries = [];
 for (const [id, relativePath] of modules) {
   let source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
   if (id === "characterTools") {
+    const formations = await readFile(path.join(repoRoot, "information/formation-collection.js"), "utf8");
+    const talentMap = JSON.parse(await readFile(path.join(repoRoot, "information/formation-talent-node-map.json"), "utf8"));
+    source = `window.TOPWAR_FORMATION_TALENT_MAP = ${JSON.stringify(talentMap)};\n${formations}\n${source}`;
     const arsenal = await readFile(path.join(repoRoot, "information/arsenal-test.js"), "utf8");
     source = `${arsenal}\n${source}`;
     const beasts = await readFile(path.join(repoRoot, "information/beast-collection.js"), "utf8");

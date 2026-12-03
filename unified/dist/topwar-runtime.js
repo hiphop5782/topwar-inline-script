@@ -36412,6 +36412,134 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
     }};
 })();
 
+window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NODE_MAPPING","pointSource":"User reference; live non-max next-stage research_need checked. Coordinates 42 and 45 corrected from live config; historical costs for multi-level nodes not captured.","nodes":[{"coordinateId":12,"row":1,"column":2,"gameGroupId":1001000,"treePosition":"8;3","maxLevel":5,"pointsPerLevel":6},{"coordinateId":15,"row":1,"column":5,"gameGroupId":2001000,"treePosition":"26;3","maxLevel":5,"pointsPerLevel":6},{"coordinateId":21,"row":2,"column":1,"gameGroupId":1002000,"treePosition":"3;9","maxLevel":5,"pointsPerLevel":6},{"coordinateId":22,"row":2,"column":2,"gameGroupId":1003000,"treePosition":"8;9","maxLevel":5,"pointsPerLevel":6},{"coordinateId":23,"row":2,"column":3,"gameGroupId":1004000,"treePosition":"13;9","maxLevel":5,"pointsPerLevel":6},{"coordinateId":25,"row":2,"column":5,"gameGroupId":2002000,"treePosition":"26;9","maxLevel":5,"pointsPerLevel":6},{"coordinateId":32,"row":3,"column":2,"gameGroupId":1005000,"treePosition":"8;15","maxLevel":5,"pointsPerLevel":6},{"coordinateId":34,"row":3,"column":4,"gameGroupId":2003000,"treePosition":"21;15","maxLevel":5,"pointsPerLevel":6},{"coordinateId":35,"row":3,"column":5,"gameGroupId":2004000,"treePosition":"26;15","maxLevel":5,"pointsPerLevel":6},{"coordinateId":36,"row":3,"column":6,"gameGroupId":2005000,"treePosition":"31;15","maxLevel":5,"pointsPerLevel":6},{"coordinateId":41,"row":4,"column":1,"gameGroupId":1006000,"treePosition":"3;21","maxLevel":5,"pointsPerLevel":7},{"coordinateId":42,"row":4,"column":2,"gameGroupId":1007000,"treePosition":"8;21","maxLevel":1,"pointsPerLevel":30,"referencePointsPerLevel":35,"costSource":"Live research_need; maxLevel is 1"},{"coordinateId":43,"row":4,"column":3,"gameGroupId":1008000,"treePosition":"13;21","maxLevel":5,"pointsPerLevel":7},{"coordinateId":44,"row":4,"column":4,"gameGroupId":2006000,"treePosition":"21;21","maxLevel":5,"pointsPerLevel":7},{"coordinateId":45,"row":4,"column":5,"gameGroupId":2007000,"treePosition":"26;21","maxLevel":1,"pointsPerLevel":25,"referencePointsPerLevel":30,"costSource":"Live research_need; maxLevel is 1"},{"coordinateId":46,"row":4,"column":6,"gameGroupId":2008000,"treePosition":"31;21","maxLevel":5,"pointsPerLevel":7},{"coordinateId":52,"row":5,"column":2,"gameGroupId":1009000,"treePosition":"8;27","maxLevel":5,"pointsPerLevel":7},{"coordinateId":54,"row":5,"column":4,"gameGroupId":2009000,"treePosition":"21;27","maxLevel":5,"pointsPerLevel":7},{"coordinateId":56,"row":5,"column":6,"gameGroupId":2010000,"treePosition":"31;27","maxLevel":5,"pointsPerLevel":7},{"coordinateId":61,"row":6,"column":1,"gameGroupId":1010000,"treePosition":"4;33","maxLevel":5,"pointsPerLevel":7},{"coordinateId":63,"row":6,"column":3,"gameGroupId":1011000,"treePosition":"12;33","maxLevel":5,"pointsPerLevel":7},{"coordinateId":65,"row":6,"column":5,"gameGroupId":2011000,"treePosition":"26;33","maxLevel":5,"pointsPerLevel":7},{"coordinateId":72,"row":7,"column":2,"gameGroupId":1012000,"treePosition":"8;39","maxLevel":5,"pointsPerLevel":7},{"coordinateId":75,"row":7,"column":5,"gameGroupId":2012000,"treePosition":"26;39","maxLevel":5,"pointsPerLevel":7},{"coordinateId":81,"row":8,"column":1,"gameGroupId":1013000,"treePosition":"3;45","maxLevel":5,"pointsPerLevel":17},{"coordinateId":82,"row":8,"column":2,"gameGroupId":1014000,"treePosition":"8;45","maxLevel":1,"pointsPerLevel":35},{"coordinateId":83,"row":8,"column":3,"gameGroupId":1015000,"treePosition":"13;45","maxLevel":5,"pointsPerLevel":17},{"coordinateId":84,"row":8,"column":4,"gameGroupId":2013000,"treePosition":"21;45","maxLevel":5,"pointsPerLevel":16},{"coordinateId":85,"row":8,"column":5,"gameGroupId":2014000,"treePosition":"26;45","maxLevel":1,"pointsPerLevel":30},{"coordinateId":86,"row":8,"column":6,"gameGroupId":2015000,"treePosition":"31;45","maxLevel":5,"pointsPerLevel":16},{"coordinateId":92,"row":9,"column":2,"gameGroupId":1016000,"treePosition":"8;51","maxLevel":5,"pointsPerLevel":17},{"coordinateId":94,"row":9,"column":4,"gameGroupId":2016000,"treePosition":"21;51","maxLevel":5,"pointsPerLevel":16},{"coordinateId":96,"row":9,"column":6,"gameGroupId":2017000,"treePosition":"31;51","maxLevel":5,"pointsPerLevel":16},{"coordinateId":101,"row":10,"column":1,"gameGroupId":1017000,"treePosition":"3;57","maxLevel":5,"pointsPerLevel":17},{"coordinateId":102,"row":10,"column":2,"gameGroupId":1018000,"treePosition":"8;57","maxLevel":5,"pointsPerLevel":17},{"coordinateId":103,"row":10,"column":3,"gameGroupId":1019000,"treePosition":"13;57","maxLevel":5,"pointsPerLevel":17},{"coordinateId":105,"row":10,"column":5,"gameGroupId":2018000,"treePosition":"26;57","maxLevel":5,"pointsPerLevel":24},{"coordinateId":112,"row":11,"column":2,"gameGroupId":1020000,"treePosition":"8;63","maxLevel":5,"pointsPerLevel":17},{"coordinateId":114,"row":11,"column":4,"gameGroupId":2019000,"treePosition":"21;63","maxLevel":5,"pointsPerLevel":24},{"coordinateId":115,"row":11,"column":5,"gameGroupId":2020000,"treePosition":"26;63","maxLevel":5,"pointsPerLevel":24},{"coordinateId":116,"row":11,"column":6,"gameGroupId":2021000,"treePosition":"31;63","maxLevel":5,"pointsPerLevel":24},{"coordinateId":121,"row":12,"column":1,"gameGroupId":1021000,"treePosition":"3;69","maxLevel":5,"pointsPerLevel":32},{"coordinateId":122,"row":12,"column":2,"gameGroupId":1022000,"treePosition":"8;69","maxLevel":1,"pointsPerLevel":85},{"coordinateId":123,"row":12,"column":3,"gameGroupId":1023000,"treePosition":"13;69","maxLevel":5,"pointsPerLevel":32},{"coordinateId":124,"row":12,"column":4,"gameGroupId":2024000,"treePosition":"21;69","maxLevel":5,"pointsPerLevel":24},{"coordinateId":125,"row":12,"column":5,"gameGroupId":2022000,"treePosition":"26;69","maxLevel":5,"pointsPerLevel":24},{"coordinateId":126,"row":12,"column":6,"gameGroupId":2026000,"treePosition":"31;69","maxLevel":5,"pointsPerLevel":24},{"coordinateId":134,"row":13,"column":4,"gameGroupId":2025000,"treePosition":"21;75","maxLevel":5,"pointsPerLevel":24},{"coordinateId":135,"row":13,"column":5,"gameGroupId":2023000,"treePosition":"26;75","maxLevel":5,"pointsPerLevel":24},{"coordinateId":136,"row":13,"column":6,"gameGroupId":2027000,"treePosition":"31;75","maxLevel":5,"pointsPerLevel":24}]};
+/* Verified UI navigation and read-only controller queries. No upgrade or equip actions. */
+(() => {
+    'use strict';
+    let running = false;
+    function nodes(root = window.cc?.director?.getScene()) {
+        const out = [];
+        function visit(n) {if (!n?.activeInHierarchy) return; out.push(n); for (const child of n.children || []) visit(child);}
+        visit(root); return out;
+    }
+    function find(type) {return nodes().map(n => n.getComponent?.(type)).find(Boolean);}
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function wait(type, check = () => true) {
+        const end = Date.now() + 6500;
+        while (Date.now() < end) {const c = find(type); if (c && check(c)) {await sleep(150); return c;} await sleep(100);}
+        throw new Error(`${type}: 화면 준비 확인 실패`);
+    }
+    function plain(v, depth = 0, seen = new Set()) {
+        if (v == null || ['string', 'number', 'boolean'].includes(typeof v)) return v;
+        if (typeof v !== 'object' || depth > 7 || seen.has(v) || v instanceof window.cc.Node || v instanceof window.cc.Component) return undefined;
+        seen.add(v);
+        const out = Array.isArray(v) ? v.map(x => plain(x, depth + 1, seen)) : Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(v)).filter(([k, d]) => 'value' in d && !/token|secret|callback/i.test(k)).map(([k, d]) => [k, plain(d.value, depth + 1, seen)]).filter(([, x]) => x !== undefined));
+        seen.delete(v); return out;
+    }
+    function labels(root) {
+        return nodes(root).map(n => ({name: n.name, texts: [n.getComponent?.(window.cc.Label)?.string, n.getComponent?.(window.cc.RichText)?.string].filter(Boolean)})).filter(n => n.texts.length);
+    }
+    async function close(type) {
+        const c = find(type); if (!c) return;
+        c.close(); const end = Date.now() + 4000;
+        while (find(type) && Date.now() < end) await sleep(100);
+        if (find(type)) throw new Error(`${type}: 닫기 실패`);
+    }
+    function readTalent(item, mapping) {
+        const cfg = item._talentCfg, tree = item.treeCfg;
+        const ref = mapping.find(n => n.gameGroupId === item._groupId);
+        if (!ref || tree?.position !== ref.treePosition || tree?.max_lv !== ref.maxLevel) throw new Error(`특성 좌표 검증 실패: ${item._groupId}`);
+        const level = cfg?.formation_talent_lv;
+        if (!Number.isInteger(level) || level < 0 || level > ref.maxLevel) throw new Error(`특성 단계 오류: ${item._groupId}`);
+        return {coordinateId: ref.coordinateId, row: ref.row, column: ref.column, groupId: item._groupId,
+            talentId: item._talentId, level, maxLevel: ref.maxLevel, pointsPerLevel: ref.pointsPerLevel,
+            estimatedSpent: level * ref.pointsPerLevel, nextCost: cfg.research_need,
+            effects: {ids: cfg.effect_id, values: cfg.effect_value}, config: plain(cfg)};
+    }
+    window.TOPWAR_FORMATION_COLLECTION = {readTalent, async collect(options = {}) {
+        if (running) throw new Error('군진 조사 진행 중');
+        running = true;
+        const result = {version: 1, purpose: 'FORMATION_COLLECTION', ok: false, qualityOk: false,
+            formations: [], science: null, talents: null, errors: [], warnings: [], restored: false};
+        let main, originalId, originalTab;
+        const progress = text => options.progress?.(text);
+        try {
+            main = find('NFightFormationAdvMain');
+            if (!main && options.open) {await options.open(); main = await wait('NFightFormationAdvMain');}
+            if (!main) throw new Error('군진 메인 화면에서 실행해 주세요.');
+            // Require a clean main panel so an unrelated child popup is never closed.
+            if (nodes().some(n => /\/CONTENT\/[^/]+$/.test(path(n)) && n !== main.node)) throw new Error('군진 상세 창을 닫고 실행해 주세요.');
+            originalId = main._nowChoiceData?.id; originalTab = main._nowOpType;
+            const c = main._ffac;
+            for (const [id, name] of [[1001, '샤크'], [1002, '스콜피온'], [1003, '이글']]) {
+                progress(name);
+                try {
+                    if (c.getAdvFormation(id)?.id !== id) throw new Error('군진 설정 없음');
+                    main.onFormationSelect(id);
+                    await sleep(900);
+                    const row = {id, name, level: c.getAdvFormationLevel(id), quality: c.getAdvFormationQuality(id), tabs: []};
+                    result.formations.push(row);
+                    for (const [tab, type, layer] of [[1, 'NFightFormationAdvMainQuality', 'qualityLayer'], [2, 'NFightFormationAdvMainMastery', 'masteryLayer'], [3, 'NFightFormationAdvMainLevelUp', 'levelLayer']]) {
+                        main.onClickToggle(null, String(tab));
+                        await wait(type, panel => panel._fid === id && main._nowOpType === tab);
+                        row.tabs.push({tab, labels: labels(main[layer])});
+                    }
+                    row.slots = c.getAdvMaseryCells(id).map(position => ({position, slot: c.cellIndex2Id(position) + 1,
+                        level: c.getAdvFormationMastery(id, position), maxLevel: c.getAdvFormationMaxMastery(id, position),
+                        unlocked: !c.useAdvancedMastery() || c.isAdvFormationMasteryUnlocked(id, position)}));
+                } catch (error) {result.errors.push({feature: 'formation', id, reason: error.message});}
+            }
+            progress('군진 과학기술');
+            try {
+                main.onClickLobby();
+                const lobby = await wait('FightFormationAdvLobby');
+                const lc = lobby._ffac, groups = new Map();
+                for (const type of lc.typeArray) for (const cfg of lc.typeDataObj[type] || []) groups.set(cfg.group, cfg);
+                const items = [];
+                for (const cfg of groups.values()) {
+                    const level = lc.getLearnedFormationLevel(cfg.type, cfg.group);
+                    lobby.onClickItem(cfg.group, level); await sleep(150);
+                    items.push({group: cfg.group, type: cfg.type, name: lobby.titleLab?.string || cfg.group_name,
+                        level, config: plain(lc.getFormationConfig(cfg.group, Math.max(level, 1)))});
+                }
+                result.science = {items, totalLevel: lc.getTotalLearnedLevel(), expectedMaxTotal: 240};
+                if (items.length !== 5) result.warnings.push(`과학기술 종류 ${items.length}개: 예상 5개와 다름`);
+            } catch (error) {result.errors.push({feature: 'science', reason: error.message});}
+            finally {await close('FightFormationAdvLobby');}
+            progress('군진 특성');
+            try {
+                main.onClickTalent();
+                const panel = await wait('FightFormationAdvTalentPanel', p => p._talentItems?.size > 0);
+                const mapping = window.TOPWAR_FORMATION_TALENT_MAP.nodes;
+                const items = [...panel._talentItems.values()].map(entry => readTalent(entry.item, mapping));
+                const remaining = Number(panel.talentPointLabel?.string);
+                if (!Number.isFinite(remaining)) throw new Error('잔여 특성 포인트 확인 실패');
+                if (items.length !== mapping.length || new Set(items.map(i => i.coordinateId)).size !== mapping.length) throw new Error('특성 노드 누락·중복');
+                const estimatedSpent = items.reduce((sum, i) => sum + i.estimatedSpent, 0);
+                result.talents = {items, remaining, estimatedSpent, estimatedTotal: remaining + estimatedSpent,
+                    pointCalculation: 'REFERENCE_COST_PER_LEVEL', buffs: labels(panel.buffList)};
+                result.warnings.push('특성 사용·총 포인트는 기준 비용표 계산값이며 과거 단계별 비용은 미검증');
+            } catch (error) {result.errors.push({feature: 'talents', reason: error.message});}
+            finally {await close('FightFormationAdvTalentPanel');}
+        } catch (error) {result.errors.push({reason: error.message});}
+        finally {
+            try {
+                if (main && originalId != null) {
+                    main.onFormationSelect(originalId); await sleep(900);
+                    main.onClickToggle(null, String(originalTab));
+                    result.restored = main._nowChoiceData?.id === originalId && main._nowOpType === originalTab;
+                    if (!result.restored) throw new Error('원래 군진·탭 복원 확인 실패');
+                }
+            } catch (error) {result.errors.push({feature: 'restore', reason: error.message});}
+            running = false;
+        }
+        result.ok = result.errors.length === 0 && result.formations.length === 3 && result.formations.every(f => f.tabs.length === 3) && !!result.science && !!result.talents;
+        result.qualityOk = result.ok && result.warnings.length === 0;
+        window.TOPWAR_FORMATION_COLLECTION_RESULT = result; return result;
+    }};
+    function path(n) {const parts = []; for (; n; n = n.parent) parts.unshift(n.name); return parts.join('/');}
+})();
+
 (() => {
     'use strict';
     const installation = {};
@@ -36435,7 +36563,7 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.13';
+    const VERSION = '0.9.14';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -40940,7 +41068,7 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
      * ============================================================ */
 
 
-    const VERSION = '0.9.13';
+    const VERSION = '0.9.14';
 
 
     const TAB_ORDER = [
@@ -42849,7 +42977,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.13';
+    const SALE_SCHEMA_VERSION = '0.9.14';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -59941,7 +60069,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.13',
+        integrationVersion: '0.9.14',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -60434,7 +60562,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', '무기고 테스트 조사']);
+    const activeToolLabels = new Set(['판매 정보 수집', '군진 조사']);
 
     function saleToolButton(
         label,
@@ -60544,6 +60672,28 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    const formationButton = saleToolButton('군진 조사', async () => {
+        formationButton.disabled = true;
+        try {
+            const result = await runProfileTask(() => window.TOPWAR_FORMATION_COLLECTION.collect({
+                open: async () => {
+                    const prepared = await prepareAccountBase();
+                    if (!prepared.ok) throw new Error(prepared.reason);
+                    const opened = await inspectBuildingFeature('formation');
+                    if (!opened.ok) throw new Error(opened.reason || opened.errors?.join(' · '));
+                },
+                progress: stage => log('군진 조사', stage)
+            }));
+            log('군진 전체 조사 결과', result);
+            const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert((result.ok ? `군진 3종 · 과학기술 ${result.science.items.length}종 · 특성 ${result.talents.items.length}개 조사 완료` :
+                result.errors.map(e => e.reason).join('\n')) +
+                (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.') +
+                (result.warnings.length ? '\n포인트 계산 등 미검증 항목은 경고를 확인해 주세요.' : ''));
+        } catch (error) {recordError('군진 조사', error); alert(error.message);}
+        finally {formationButton.disabled = false;}
+    });
 
     const arsenalTestButton = saleToolButton('무기고 테스트 조사', async () => {
         arsenalTestButton.disabled = true;

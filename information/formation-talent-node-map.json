@@ -1,0 +1,461 @@
+{
+  "version": 1,
+  "purpose": "FORMATION_TALENT_NODE_MAPPING",
+  "pointSource": "User reference; live non-max next-stage research_need checked. Coordinates 42 and 45 corrected from live config; historical costs for multi-level nodes not captured.",
+  "nodes": [
+    {
+      "coordinateId": 12,
+      "row": 1,
+      "column": 2,
+      "gameGroupId": 1001000,
+      "treePosition": "8;3",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 15,
+      "row": 1,
+      "column": 5,
+      "gameGroupId": 2001000,
+      "treePosition": "26;3",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 21,
+      "row": 2,
+      "column": 1,
+      "gameGroupId": 1002000,
+      "treePosition": "3;9",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 22,
+      "row": 2,
+      "column": 2,
+      "gameGroupId": 1003000,
+      "treePosition": "8;9",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 23,
+      "row": 2,
+      "column": 3,
+      "gameGroupId": 1004000,
+      "treePosition": "13;9",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 25,
+      "row": 2,
+      "column": 5,
+      "gameGroupId": 2002000,
+      "treePosition": "26;9",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 32,
+      "row": 3,
+      "column": 2,
+      "gameGroupId": 1005000,
+      "treePosition": "8;15",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 34,
+      "row": 3,
+      "column": 4,
+      "gameGroupId": 2003000,
+      "treePosition": "21;15",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 35,
+      "row": 3,
+      "column": 5,
+      "gameGroupId": 2004000,
+      "treePosition": "26;15",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 36,
+      "row": 3,
+      "column": 6,
+      "gameGroupId": 2005000,
+      "treePosition": "31;15",
+      "maxLevel": 5,
+      "pointsPerLevel": 6
+    },
+    {
+      "coordinateId": 41,
+      "row": 4,
+      "column": 1,
+      "gameGroupId": 1006000,
+      "treePosition": "3;21",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 42,
+      "row": 4,
+      "column": 2,
+      "gameGroupId": 1007000,
+      "treePosition": "8;21",
+      "maxLevel": 1,
+      "pointsPerLevel": 30,
+      "referencePointsPerLevel": 35,
+      "costSource": "Live research_need; maxLevel is 1"
+    },
+    {
+      "coordinateId": 43,
+      "row": 4,
+      "column": 3,
+      "gameGroupId": 1008000,
+      "treePosition": "13;21",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 44,
+      "row": 4,
+      "column": 4,
+      "gameGroupId": 2006000,
+      "treePosition": "21;21",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 45,
+      "row": 4,
+      "column": 5,
+      "gameGroupId": 2007000,
+      "treePosition": "26;21",
+      "maxLevel": 1,
+      "pointsPerLevel": 25,
+      "referencePointsPerLevel": 30,
+      "costSource": "Live research_need; maxLevel is 1"
+    },
+    {
+      "coordinateId": 46,
+      "row": 4,
+      "column": 6,
+      "gameGroupId": 2008000,
+      "treePosition": "31;21",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 52,
+      "row": 5,
+      "column": 2,
+      "gameGroupId": 1009000,
+      "treePosition": "8;27",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 54,
+      "row": 5,
+      "column": 4,
+      "gameGroupId": 2009000,
+      "treePosition": "21;27",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 56,
+      "row": 5,
+      "column": 6,
+      "gameGroupId": 2010000,
+      "treePosition": "31;27",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 61,
+      "row": 6,
+      "column": 1,
+      "gameGroupId": 1010000,
+      "treePosition": "4;33",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 63,
+      "row": 6,
+      "column": 3,
+      "gameGroupId": 1011000,
+      "treePosition": "12;33",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 65,
+      "row": 6,
+      "column": 5,
+      "gameGroupId": 2011000,
+      "treePosition": "26;33",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 72,
+      "row": 7,
+      "column": 2,
+      "gameGroupId": 1012000,
+      "treePosition": "8;39",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 75,
+      "row": 7,
+      "column": 5,
+      "gameGroupId": 2012000,
+      "treePosition": "26;39",
+      "maxLevel": 5,
+      "pointsPerLevel": 7
+    },
+    {
+      "coordinateId": 81,
+      "row": 8,
+      "column": 1,
+      "gameGroupId": 1013000,
+      "treePosition": "3;45",
+      "maxLevel": 5,
+      "pointsPerLevel": 17
+    },
+    {
+      "coordinateId": 82,
+      "row": 8,
+      "column": 2,
+      "gameGroupId": 1014000,
+      "treePosition": "8;45",
+      "maxLevel": 1,
+      "pointsPerLevel": 35
+    },
+    {
+      "coordinateId": 83,
+      "row": 8,
+      "column": 3,
+      "gameGroupId": 1015000,
+      "treePosition": "13;45",
+      "maxLevel": 5,
+      "pointsPerLevel": 17
+    },
+    {
+      "coordinateId": 84,
+      "row": 8,
+      "column": 4,
+      "gameGroupId": 2013000,
+      "treePosition": "21;45",
+      "maxLevel": 5,
+      "pointsPerLevel": 16
+    },
+    {
+      "coordinateId": 85,
+      "row": 8,
+      "column": 5,
+      "gameGroupId": 2014000,
+      "treePosition": "26;45",
+      "maxLevel": 1,
+      "pointsPerLevel": 30
+    },
+    {
+      "coordinateId": 86,
+      "row": 8,
+      "column": 6,
+      "gameGroupId": 2015000,
+      "treePosition": "31;45",
+      "maxLevel": 5,
+      "pointsPerLevel": 16
+    },
+    {
+      "coordinateId": 92,
+      "row": 9,
+      "column": 2,
+      "gameGroupId": 1016000,
+      "treePosition": "8;51",
+      "maxLevel": 5,
+      "pointsPerLevel": 17
+    },
+    {
+      "coordinateId": 94,
+      "row": 9,
+      "column": 4,
+      "gameGroupId": 2016000,
+      "treePosition": "21;51",
+      "maxLevel": 5,
+      "pointsPerLevel": 16
+    },
+    {
+      "coordinateId": 96,
+      "row": 9,
+      "column": 6,
+      "gameGroupId": 2017000,
+      "treePosition": "31;51",
+      "maxLevel": 5,
+      "pointsPerLevel": 16
+    },
+    {
+      "coordinateId": 101,
+      "row": 10,
+      "column": 1,
+      "gameGroupId": 1017000,
+      "treePosition": "3;57",
+      "maxLevel": 5,
+      "pointsPerLevel": 17
+    },
+    {
+      "coordinateId": 102,
+      "row": 10,
+      "column": 2,
+      "gameGroupId": 1018000,
+      "treePosition": "8;57",
+      "maxLevel": 5,
+      "pointsPerLevel": 17
+    },
+    {
+      "coordinateId": 103,
+      "row": 10,
+      "column": 3,
+      "gameGroupId": 1019000,
+      "treePosition": "13;57",
+      "maxLevel": 5,
+      "pointsPerLevel": 17
+    },
+    {
+      "coordinateId": 105,
+      "row": 10,
+      "column": 5,
+      "gameGroupId": 2018000,
+      "treePosition": "26;57",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 112,
+      "row": 11,
+      "column": 2,
+      "gameGroupId": 1020000,
+      "treePosition": "8;63",
+      "maxLevel": 5,
+      "pointsPerLevel": 17
+    },
+    {
+      "coordinateId": 114,
+      "row": 11,
+      "column": 4,
+      "gameGroupId": 2019000,
+      "treePosition": "21;63",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 115,
+      "row": 11,
+      "column": 5,
+      "gameGroupId": 2020000,
+      "treePosition": "26;63",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 116,
+      "row": 11,
+      "column": 6,
+      "gameGroupId": 2021000,
+      "treePosition": "31;63",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 121,
+      "row": 12,
+      "column": 1,
+      "gameGroupId": 1021000,
+      "treePosition": "3;69",
+      "maxLevel": 5,
+      "pointsPerLevel": 32
+    },
+    {
+      "coordinateId": 122,
+      "row": 12,
+      "column": 2,
+      "gameGroupId": 1022000,
+      "treePosition": "8;69",
+      "maxLevel": 1,
+      "pointsPerLevel": 85
+    },
+    {
+      "coordinateId": 123,
+      "row": 12,
+      "column": 3,
+      "gameGroupId": 1023000,
+      "treePosition": "13;69",
+      "maxLevel": 5,
+      "pointsPerLevel": 32
+    },
+    {
+      "coordinateId": 124,
+      "row": 12,
+      "column": 4,
+      "gameGroupId": 2024000,
+      "treePosition": "21;69",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 125,
+      "row": 12,
+      "column": 5,
+      "gameGroupId": 2022000,
+      "treePosition": "26;69",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 126,
+      "row": 12,
+      "column": 6,
+      "gameGroupId": 2026000,
+      "treePosition": "31;69",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 134,
+      "row": 13,
+      "column": 4,
+      "gameGroupId": 2025000,
+      "treePosition": "21;75",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 135,
+      "row": 13,
+      "column": 5,
+      "gameGroupId": 2023000,
+      "treePosition": "26;75",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    },
+    {
+      "coordinateId": 136,
+      "row": 13,
+      "column": 6,
+      "gameGroupId": 2027000,
+      "treePosition": "31;75",
+      "maxLevel": 5,
+      "pointsPerLevel": 24
+    }
+  ]
+}
