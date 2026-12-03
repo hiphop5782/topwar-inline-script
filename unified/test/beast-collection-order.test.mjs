@@ -46,3 +46,14 @@ test('field failures retain inventory and close the field panel', async () => {
     assert.equal(calls.at(-1), 'close');
     assert.equal(calls.includes('link'), false);
 });
+
+test('confirmed activation warnings replace the initial unconfirmed snapshot', async () => {
+    const {api, options} = setup(3); let selected = 1, reads = 0;
+    options.visitField = async id => {selected = id;};
+    api.captureFields = () => ({ok: true, qualityOk: false, selectedFieldId: selected,
+        warnings: ++reads === 1 ? [1, 2, 3].map(fieldId => ({code: 'SLOT_ACTIVATION_UNCONFIRMED', fieldId})) : [],
+        fields: [1, 2, 3, 4, 5].map(id => ({id, unlockStatus: id <= 3 ? 'OPEN' : 'LOCKED', slots: []}))});
+    const result = await api.collectAccount(options);
+    assert.equal(result.qualityOk, true);
+    assert.equal(result.fieldWarnings.length, 0);
+});

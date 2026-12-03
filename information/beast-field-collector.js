@@ -69,7 +69,24 @@
         result.qualityOk = result.ok && result.warnings.length === 0;
         return result;
     }
-    const result = {version: 1, collectedAt: new Date().toISOString(), ok: false, errors: []};
+    function applyBeastSlotPresentation(field, rows) {
+        const expected = field.slots.filter(slot => slot.upgradeAttributes.length || slot.beastAttributes.length);
+        const matches = expected.every(slot => rows.filter(row => row.id === slot.id).length === 1);
+        if (!matches || rows.some(row => !expected.some(slot => slot.id === row.id))) return false;
+        for (const slot of expected) {
+            const row = rows.find(row => row.id === slot.id);
+            if (typeof row.signActive !== 'boolean') return false;
+        }
+        for (const slot of expected) {
+            const row = rows.find(row => row.id === slot.id);
+            slot.activationStatus = row.signActive ? 'ACTIVE' : 'INACTIVE';
+            slot.activationEvidence.source = 'MATCHED_SLOT_BUTTON_AND_SIGN';
+            slot.activationEvidence.presentation = row.presentation;
+        }
+        return true;
+    }
+
+    const result = {version: 2, collectedAt: new Date().toISOString(), ok: false, errors: []};
     try {
         const cc = window.cc;
         if (!cc?.director) throw new Error('게임 프레임에서 실행해 주세요.');
@@ -88,18 +105,19 @@
         result.selectedFieldId = panel._fieldList[panel._selectIndex]?.id ?? null;
         const selected = result.fields.find(field => field.id === result.selectedFieldId);
         const cells = panel.slotContent?.children || [];
-        if (selected) selected.slots.forEach((slot, index) => {
-            const node = cells[index];
-            if (!node) return;
-            slot.activationEvidence.presentation = (node.children || []).map(child => ({
-                name: child.name, active: child.active, visible: child.activeInHierarchy}));
+        const rows = cells.filter(node => node.activeInHierarchy !== false).map(node => {
+            const component = node.getComponent('EnigmaBeastFieldMainPanelCell');
+            const event = node.getComponent(cc.Button)?.clickEvents?.find(event => event.handler === 'onAttrClick');
+            return {id: Number(event?.customEventData), signActive: component?.sign?.active,
+                presentation: (node.children || []).map(child => ({name: child.name, active: child.active, visible: child.activeInHierarchy}))};
         });
+        result.renderedSelectionReady = selected ? applyBeastSlotPresentation(selected, rows) : false;
         const firstCell = cells[0]?.getComponent('EnigmaBeastFieldMainPanelCell');
         result.slotActivationSchema = firstCell && typeof firstCell.updateUI === 'function' ?
             {updateUI: Function.prototype.toString.call(firstCell.updateUI).slice(0, 20000)} : null;
         for (const field of result.fields) {
             for (const slot of field.slots) {
-                if (field.unlockStatus === 'OPEN') result.warnings.push({code: 'SLOT_ACTIVATION_UNCONFIRMED', fieldId: field.id, slotId: slot.id});
+                if (field.unlockStatus === 'OPEN' && slot.activationStatus === 'UNKNOWN') result.warnings.push({code: 'SLOT_ACTIVATION_UNCONFIRMED', fieldId: field.id, slotId: slot.id});
             }
         }
         result.qualityOk = result.ok && !result.warnings.length;

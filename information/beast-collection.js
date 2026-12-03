@@ -139,8 +139,11 @@
                     const fresh = observed.fields.find(field => field.id === id);
                     if (!fresh || fresh.unlockStatus !== 'OPEN') throw new Error(`${id}영역 상태가 조사 중 변경됐습니다.`);
                     fields.fields[fields.fields.findIndex(field => field.id === id)] = fresh;
+                    fields.warnings = (fields.warnings || []).filter(warning => warning.fieldId !== id)
+                        .concat((observed.warnings || []).filter(warning => warning.fieldId === id));
                     result.visitedFieldIds.push(id);
                 }
+                fields.qualityOk = fields.ok && !(fields.warnings || []).length;
                 result.steps.push('ACTIVE_FIELDS_VISITED');
                 Object.assign(result, api.linkFields(fields));
                 result.steps.push('BEAST_IDS_LINKED');
@@ -152,6 +155,27 @@
             }
             window.TOPWAR_BEAST_COLLECTION_DATA = result;
             return result;
+        },
+        async waitForField(id, timeout = 8000) {
+            const deadline = Date.now() + timeout;
+            let stable = null;
+            while (Date.now() < deadline) {
+                const panel = activePanel('EnigmaBeastFieldMainPanel').getComponent('EnigmaBeastFieldMainPanel');
+                const field = panel?._fieldList?.[panel._selectIndex];
+                const expected = field?.holes?.map(hole => hole.id) || [];
+                const rendered = (panel?.slotContent?.children || []).filter(node => node.activeInHierarchy !== false).map(node => {
+                    const event = node.getComponent(window.cc.Button)?.clickEvents?.find(event => event.handler === 'onAttrClick');
+                    return {id: Number(event?.customEventData), active: node.getComponent('EnigmaBeastFieldMainPanelCell')?.sign?.active};
+                });
+                if (field?.id === id && rendered.length === expected.length && expected.every(slotId =>
+                    rendered.filter(row => row.id === slotId && typeof row.active === 'boolean').length === 1)) {
+                    const signature = JSON.stringify(rendered);
+                    if (signature === stable) return;
+                    stable = signature;
+                } else stable = null;
+                await new Promise(resolve => setTimeout(resolve, 120));
+            }
+            throw new Error(`${id}영역 슬롯 화면 갱신 시간 초과`);
         },
         captureInventory() {
             const panel = activePanel('EnigmaBeastListPanel');

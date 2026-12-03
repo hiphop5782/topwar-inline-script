@@ -33,3 +33,19 @@ test('missing required fields and invalid levels fail collection', () => {
     const data = fields(); data[0].holes[0].lv = NaN;
     assert.equal(context.snapshotBeastFields(data).ok, false);
 });
+
+test('stale previous-area rows cannot determine the new area activation', () => {
+    const field = {slots: [6, 7, 8, 9, 10, 11, 12].map(id => ({id,
+        upgradeAttributes: [{}], beastAttributes: [], activationStatus: 'UNKNOWN', activationEvidence: {}}))};
+    const stale = [1, 2, 3, 4, 5].map(id => ({id, signActive: true}));
+    assert.equal(context.applyBeastSlotPresentation(field, stale), false);
+    assert.ok(field.slots.every(slot => slot.activationStatus === 'UNKNOWN'));
+    const current = [...field.slots].reverse().map(slot => ({id: slot.id, signActive: slot.id !== 8, presentation: []}));
+    assert.equal(context.applyBeastSlotPresentation(field, current), true);
+    assert.equal(field.slots.find(slot => slot.id === 8).activationStatus, 'INACTIVE');
+    assert.equal(field.slots.find(slot => slot.id === 6).activationStatus, 'ACTIVE');
+});
+test('duplicate slot IDs cannot produce a successful activation mapping', () => {
+    const field = {slots: [{id: 1, upgradeAttributes: [{}], beastAttributes: [], activationEvidence: {}}]};
+    assert.equal(context.applyBeastSlotPresentation(field, [{id: 1, signActive: true}, {id: 1, signActive: false}]), false);
+});
