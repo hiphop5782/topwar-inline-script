@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.12';
+    const VERSION = '0.9.13';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.12';
+    const VERSION = '0.9.13';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.12';
+    const SALE_SCHEMA_VERSION = '0.9.13';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -23527,7 +23527,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.12',
+        integrationVersion: '0.9.13',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24020,7 +24020,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', '동물만 조사']);
+    const activeToolLabels = new Set(['판매 정보 수집', '무기고 테스트 조사']);
 
     function saleToolButton(
         label,
@@ -24130,6 +24130,18 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    const arsenalTestButton = saleToolButton('무기고 테스트 조사', async () => {
+        arsenalTestButton.disabled = true;
+        try {
+            const result = await runProfileTask(() => window.TOPWAR_ARSENAL_TEST.run(stage => log('무기고 테스트', stage)));
+            log('무기고 테스트 결과', result);
+            const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert((result.ok ? '육군·해군·공군 조사 완료' : result.errors.map(e => e.reason).join('\n')) +
+                (copied.ok ? '\n테스트 결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
+        } catch (error) {recordError('무기고 테스트', error); alert(error.message);}
+        finally {arsenalTestButton.disabled = false;}
+    });
 
     saleToolButton('동물만 조사', async () => {
         if (!window.TOPWAR_BEAST_COLLECTION) return alert('최신 통합 스크립트를 적용해 주세요.');

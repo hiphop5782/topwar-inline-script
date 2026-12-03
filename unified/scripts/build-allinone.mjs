@@ -52,6 +52,8 @@ const installerEntries = [];
 for (const [id, relativePath] of modules) {
   let source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
   if (id === "characterTools") {
+    const arsenal = await readFile(path.join(repoRoot, "information/arsenal-test.js"), "utf8");
+    source = `${arsenal}\n${source}`;
     const beasts = await readFile(path.join(repoRoot, "information/beast-collection.js"), "utf8");
     const beastMetadata = JSON.parse(await readFile(path.join(repoRoot, "information/beast-option-metadata.json"), "utf8"));
     const fieldReader = (await readFile(path.join(repoRoot, "information/beast-field-collector.js"), "utf8"))
