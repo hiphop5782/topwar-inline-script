@@ -36698,6 +36698,28 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         visit(root); return out;
     }
     function find(type) {return allNodes().map(n => n.getComponent(type)).find(Boolean);}
+    function verifyMarchComparison(comparison, marchId, selfUid) {
+        if(!comparison)return {ok:false,reason:'능력치 창 없음'};
+        const left=comparison._LeftPlayer;
+        const index=comparison._fightIndex;
+        const marches=comparison._MailData?.reportStr?.battle?.fightMarches;
+        const indexedMarch=Array.isArray(marches)&&Number.isInteger(index)&&index>=0?marches[index]:null;
+        const diagnostics={fightType:comparison._fightType,isAttacker:comparison._Attacker,
+            leftUid:left?.uid==null?null:String(left.uid),leftMarchId:left?.marchId==null?null:String(left.marchId),
+            fightIndex:index??null,indexedAttackMarchId:indexedMarch?.attMarchId==null?null:String(indexedMarch.attMarchId),
+            expectedMarchId:marchId,expectedUid:String(selfUid)};
+        const fail=reason=>({ok:false,reason,...diagnostics});
+        if(Number(comparison._fightType)!==4)return fail('암흑 전투 유형 불일치');
+        if(comparison._Attacker!==true)return fail('공격자 측 화면 아님');
+        if(diagnostics.leftUid!==String(selfUid))return fail('왼쪽 플레이어 UID 불일치');
+        if(diagnostics.leftMarchId!=null){
+            if(diagnostics.leftMarchId!==marchId)return fail('왼쪽 플레이어 출정 ID 불일치');
+            if(diagnostics.indexedAttackMarchId!=null&&diagnostics.indexedAttackMarchId!==marchId)return fail('선택된 전투 구간 출정 ID 불일치');
+            return {ok:true,basis:'LEFT_PLAYER_MARCH_ID',...diagnostics};
+        }
+        if(diagnostics.indexedAttackMarchId===marchId)return {ok:true,basis:'REPORT_FIGHT_MARCH_INDEX',...diagnostics};
+        return fail('능력치 창에서 출정 ID를 확인할 수 없음');
+    }
     async function returnMarchTestToWorld() {
         const cc=window.cc;
         function activeComponent(type) {
@@ -37064,9 +37086,10 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         report.list.onDetailButtonClick();
         const comparison = await until(() => {
             const c = find('BattleReportComparisonPanel');
-            if (!c || c._MailData?.reportStr !== report.list.m_detailData?.reportStr) return null;
-            if (Number(c._fightType) !== 4 || c._Attacker !== true || String(c._LeftPlayer?.marchId) !== marchId ||
-                String(c._LeftPlayer?.uid) !== String(report.mail.mailData.toUser)) return null;
+            const match=verifyMarchComparison(c,marchId,report.mail.mailData.toUser);
+            result.comparisonDiagnostics=match;
+            if(!match.ok)return null;
+            result.report.comparisonBinding=match.basis;
             return c;
         }, 8000, '능력치 화면의 본인 출정 ID 확인 실패');
         await sleep(800);
@@ -37205,7 +37228,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.18';
+    const VERSION = '0.9.19';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41710,7 +41733,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * ============================================================ */
 
 
-    const VERSION = '0.9.18';
+    const VERSION = '0.9.19';
 
 
     const TAB_ORDER = [
@@ -43619,7 +43642,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.18';
+    const SALE_SCHEMA_VERSION = '0.9.19';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -60868,7 +60891,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.18',
+        integrationVersion: '0.9.19',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

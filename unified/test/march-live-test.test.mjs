@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 const source = fs.readFileSync(new URL('../../information/march-live-test.js',import.meta.url),'utf8');
-async function run({full=false,wrongReport=false,notFull=false,closeFails=false,extraTroops=0}={}) {
+async function run({full=false,wrongReport=false,notFull=false,closeFails=false,extraTroops=0,clonedComparison=false,missingPlayerMarch=false,badComparisonMarch=false}={}) {
     let attacks=0,recalls=0,now=0,comparisonOpen=false;
     const navigation=[];
     const params={heroList:[332,338,334],formationV2:1002,armyListNew:[{pos:1,armyId:905103,armyNum:48}]};
@@ -12,12 +12,12 @@ async function run({full=false,wrongReport=false,notFull=false,closeFails=false,
     function cell(id) {return {_marchId:id,node:{activeInHierarchy:true,getSiblingIndex:()=>0},LastMarchItem:true,
         getMarchInfo:()=>({marchId:id}),sendRecallMarchToServer(){recalls++;ui.cells=[];ui.myMarchLabel.string='6/7';}};}
     ui.cells=[cell('old')];
-    const reportStr={battle:{fightType:4}};
+    const reportStr={battle:{fightType:4,fightMarches:[{attMarchId:'new'}]}};
     const detail={reportStr};
     const mail={mailData:{reportId:'report',mailId:'mail',mailType:11,toUser:'self',sendTime:1},mailDetailData:detail};
     const list={m_marchData:{attMarchId:wrongReport?'other':'new',attBattlePowerVal:235595523,attArmyNum:48,attExtraArmyNum:extraTroops},m_detailData:detail,
         onDetailButtonClick(){comparisonOpen=true;}};
-    const comparison={_MailData:detail,_fightType:4,_Attacker:true,_LeftPlayer:{marchId:'new',uid:'self'},
+    const comparison={_MailData:clonedComparison?JSON.parse(JSON.stringify(detail)):detail,_fightType:4,_fightIndex:0,_Attacker:true,_LeftPlayer:{marchId:missingPlayerMarch?undefined:badComparisonMarch?'other':'new',uid:'self'},
         BuffContent:{children:[980103,980203,930103,930003,990205,990202].map(id=>({name:String(id),getChildByName:name=>({getComponent:()=>({string:name==='name'?'test':'10%'})})}))}};
     const panel={_PresetMarchNum:0,fightNode:{activeInHierarchy:true},heroArmyNum:{string:notFull?'48/50':'48/48'},getBattleParams:()=>params,
         StartFight(){attacks++;ui.cells.push(cell('new'));}};
@@ -61,6 +61,19 @@ test('total report troops includes separately reported formation reinforcement',
     const r=await run({extraTroops:40});
     assert.equal(r.result.ok,true);assert.equal(r.result.report.primaryTroops,48);
     assert.equal(r.result.report.reinforcementTroops,40);assert.equal(r.result.report.totalTroops,88);
+});
+test('cloned report objects are matched by stable IDs rather than JavaScript object identity',async()=>{
+    const r=await run({clonedComparison:true});assert.equal(r.result.ok,true);
+    assert.equal(r.result.report.comparisonBinding,'LEFT_PLAYER_MARCH_ID');
+});
+test('report fight index proves the march when legacy player record has no march ID',async()=>{
+    const r=await run({clonedComparison:true,missingPlayerMarch:true});assert.equal(r.result.ok,true);
+    assert.equal(r.result.report.comparisonBinding,'REPORT_FIGHT_MARCH_INDEX');
+});
+test('different player march is rejected even if the report index contains the expected march',async()=>{
+    const r=await run({badComparisonMarch:true});assert.equal(r.result.ok,false);
+    assert.equal(r.result.comparisonDiagnostics.reason,'왼쪽 플레이어 출정 ID 불일치');
+    assert.equal(r.result.worldReturn.ok,true);
 });
 test('another march report is never accepted and does not trigger another attack',async()=>{
     const r=await run({wrongReport:true});assert.equal(r.attacks,1);assert.equal(r.result.ok,false);assert.equal(r.result.report,null);
