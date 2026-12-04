@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.17';
+    const VERSION = '0.9.18';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.17';
+    const VERSION = '0.9.18';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.17';
+    const SALE_SCHEMA_VERSION = '0.9.18';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -6461,7 +6461,8 @@ function inspectCurrentProfileItems() {
         { key: 'decorationCatalog', label: '장식 도감·세트 정보', implemented: true },
         { key: 'beasts', label: '초능력 동물·영역', implemented: true },
         { key: 'arsenal', label: '전문강화·무기장비 (육·해·공)', implemented: true },
-        { key: 'formation', label: '군진·과학기술·특성', implemented: true }
+        { key: 'formation', label: '군진·과학기술·특성', implemented: true },
+        { key: 'troopSpecs', label: '부대별 실제 전투 스펙', implemented: true }
     ]);
 
     const SALE_PROFILE_CATEGORIES = Object.freeze({
@@ -15532,6 +15533,9 @@ function inspectCurrentProfileItems() {
             ['formation', () => window.TOPWAR_FORMATION_COLLECTION.collect({
                 open: () => openAccountBuildingFeature('formation'),
                 progress: text => notify('formation', 'running', {displayText: text})
+            })],
+            ['troopSpecs', () => window.TOPWAR_TROOP_SPEC_COLLECTION.collect({merge:false,
+                progress: text => notify('troopSpecs', 'running', {displayText:text})
             })]
         ];
         for (const [key, collect] of tasks) {
@@ -15544,7 +15548,7 @@ function inspectCurrentProfileItems() {
                 data[key] = {ok: false, qualityOk: false, errors: [{reason: error.message || String(error)}]};
             }
             try {
-                const cleanup = await prepareAccountBase();
+                const cleanup = key === 'troopSpecs' ? await window.TOPWAR_MARCH_RETURN_TO_WORLD() : await prepareAccountBase();
                 data[key].cleanup = cleanup;
                 if (!cleanup.ok) {
                     data[key].ok = false; data[key].qualityOk = false;
@@ -15557,6 +15561,7 @@ function inspectCurrentProfileItems() {
             const item = data[key];
             const summary = key === 'beasts' ? `보유 ${item.inventory?.count || 0}마리 · 활성 영역 ${item.activeFieldCount || 0}개` :
                 key === 'arsenal' ? `육·해·공 ${item.armies?.length || 0}군종` :
+                key === 'troopSpecs' ? `완료 ${item.items?.filter(i=>i.ok).length || 0}부대 · 제외 ${item.skipped?.length || 0}부대` :
                 `군진 ${item.formations?.length || 0}종 · 과학기술 ${item.science?.items?.length || 0}종 · 특성 ${item.talents?.items?.length || 0}개`;
             notify(key, item.ok ? 'done' : 'error', {displayText: summary + (item.ok ? ' 수집 완료' : ' · 미완료'),
                 reason: item.errors?.map(e => e.reason).join(' · ') || null, qualityOk: item.qualityOk});
@@ -15607,7 +15612,7 @@ function inspectCurrentProfileItems() {
         if(!basePreparation.ok){
             const failure={ok:false,qualityOk:false,stage:'BASE_PREPARATION',reason:basePreparation.reason,
                 navigation:{basePreparation},schemaVersion:SALE_SCHEMA_VERSION,collectedAt:new Date().toISOString(),
-                pendingCollectors:['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation']};
+                pendingCollectors:['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation','troopSpecs']};
             window.TOPWAR_CHARACTER_SALE_DATA=failure;
             return failure;
         }
@@ -23679,7 +23684,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.17',
+        integrationVersion: '0.9.18',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -23808,6 +23813,7 @@ function inspectCurrentProfileItems() {
                 collectCurrentHeroSkills(),
 
         collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
+        collectTroopSpecs: options => runProfileTask(() => window.TOPWAR_TROOP_SPEC_COLLECTION.collect(options)),
         inspectAccountBag: () => runProfileTask(() => inspectAccountBag()),
         inspectBuildingFeature: feature => runProfileTask(() => inspectBuildingFeature(feature)),
         inspectAccountBasicInfo: () => runProfileTask(() => inspectAccountBasicInfo()),
@@ -24172,7 +24178,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집']);
+    const activeToolLabels = new Set(['판매 정보 수집', '부대 실전 조사']);
 
     function saleToolButton(
         label,
@@ -24282,6 +24288,21 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    const troopSpecButton = saleToolButton('부대 실전 조사', async () => {
+        troopSpecButton.disabled = true;
+        try {
+            const result = await runProfileTask(() => window.TOPWAR_TROOP_SPEC_COLLECTION.collect({
+                progress: text => log('부대 실전 조사', text)
+            }));
+            log('부대별 실전 조사 결과', result);
+            const copied = await copyTextToClipboard(JSON.stringify(result, null, 2));
+            alert(`부대 조사 ${result.ok?'완료':'미완료'} · 성공 ${result.items.filter(i=>i.ok).length}부대 · 제외 ${result.skipped.length}부대` +
+                (copied.ok?'\n결과를 복사했습니다.':'\n콘솔 결과를 확인해 주세요.') +
+                (window.TOPWAR_CHARACTER_SALE_DATA?'\n기존 캐릭터 조사 결과에도 합쳤습니다.':''));
+        } catch(error) {recordError('부대 실전 조사',error);alert(error.message);}
+        finally {troopSpecButton.disabled = false;}
+    });
 
     const formationButton = saleToolButton('군진 조사', async () => {
         formationButton.disabled = true;

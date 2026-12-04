@@ -52,6 +52,13 @@ const installerEntries = [];
 for (const [id, relativePath] of modules) {
   let source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
   if (id === "characterTools") {
+    const presetLibrary = await readFile(path.join(repoRoot, "information/march-preset-survey.js"), "utf8");
+    const liveLibrary = await readFile(path.join(repoRoot, "information/march-live-test.js"), "utf8");
+    const troopLibrary = await readFile(path.join(repoRoot, "information/troop-spec-collection.js"), "utf8");
+    const presetAutoRun = '    return surveyMarchPresets(window.TOPWAR_PRESET_SURVEY_OPTIONS || {});';
+    const liveAutoRun = '    return runMarchLiveTest(window.TOPWAR_MARCH_LIVE_OPTIONS || {});';
+    if (!presetLibrary.includes(presetAutoRun) || !liveLibrary.includes(liveAutoRun)) throw new Error('March library auto-run boundary missing');
+    source = `${presetLibrary.replace(presetAutoRun, '    return window.TOPWAR_MARCH_PRESET_SURVEY;')}\n${liveLibrary.replace(liveAutoRun, '    return window.TOPWAR_MARCH_LIVE_RUN;')}\n${troopLibrary}\n${source}`;
     const formations = await readFile(path.join(repoRoot, "information/formation-collection.js"), "utf8");
     const talentMap = JSON.parse(await readFile(path.join(repoRoot, "information/formation-talent-node-map.json"), "utf8"));
     source = `window.TOPWAR_FORMATION_TALENT_MAP = ${JSON.stringify(talentMap)};\n${formations}\n${source}`;

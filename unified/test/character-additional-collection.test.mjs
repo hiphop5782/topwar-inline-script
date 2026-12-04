@@ -25,7 +25,13 @@ function setup({failBeasts = false, cleanupFailure = false} = {}) {
             TOPWAR_FORMATION_COLLECTION: {collect: async options => {
                 calls.push('formation'); options.progress('군진 특성');
                 return {ok: true, qualityOk: false, formations: [{}, {}, {}], science: {items: Array(5).fill({})}, talents: {items: Array(50).fill({})}};
-            }}
+            }},
+            TOPWAR_TROOP_SPEC_COLLECTION: {collect: async options => {
+                calls.push('troopSpecs'); options.progress('부대2 해군 리포트 확인');
+                assert.equal(options.merge,false);
+                return {ok:true,qualityOk:true,items:[{ok:true},{ok:true},{ok:true}],skipped:Array(5).fill({})};
+            }},
+            TOPWAR_MARCH_RETURN_TO_WORLD: async () => ({ok:true,finalState:'WORLD'})
         }
     };
     vm.createContext(context); vm.runInContext(source.slice(start, end), context);
@@ -33,7 +39,7 @@ function setup({failBeasts = false, cleanupFailure = false} = {}) {
 }
 test('integrated character survey collects all new features with per-stage live progress and cleanup', async () => {
     const {calls, events, run} = setup(); const data = await run();
-    assert.deepEqual(calls, ['beasts', 'arsenal', 'formation']);
+    assert.deepEqual(calls, ['beasts', 'arsenal', 'formation', 'troopSpecs']);
     for (const key of calls) {
         assert.equal(data[key].ok, true);
         assert.equal(data[key].cleanup.ok, true);
@@ -43,10 +49,12 @@ test('integrated character survey collects all new features with per-stage live 
     assert.ok(events.some(e => e.detail?.displayText === '2영역 조사'));
     assert.ok(events.some(e => e.detail?.displayText === '해군 무기장비'));
     assert.ok(events.some(e => e.detail?.displayText === '군진 특성'));
+    assert.ok(events.some(e => e.detail?.displayText === '부대2 해군 리포트 확인'));
+    assert.equal(data.troopSpecs.cleanup.finalState,'WORLD');
 });
 test('one collector failure remains an error while subsequent collectors still run', async () => {
     const {calls, events, run} = setup({failBeasts: true}); const data = await run();
-    assert.deepEqual(calls, ['beasts', 'arsenal', 'formation']);
+    assert.deepEqual(calls, ['beasts', 'arsenal', 'formation', 'troopSpecs']);
     assert.equal(data.beasts.ok, false);
     assert.match(data.beasts.errors[0].reason, /영역 확인 실패/);
     assert.equal(events.findLast(e => e.key === 'beasts').status, 'error');
