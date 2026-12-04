@@ -21,7 +21,7 @@
     const normalize = s => String(s || '').replace(/\s/g, '');
     const excludedNames = new Set(['아말리아', '크루조', '록필드', '스나이퍼', '다이애나', '키키']);
     const excludedIds = new Set([115, 116, 117, 312]); // Verified from prior account list; names are also checked.
-    const verifiedCombatIds = new Set([145,165,169,170,172,173,174,232,234,237,239,240,241,332,333,334,336,337,338]);
+    const verifiedCombatIds = new Set([145,148,165,169,170,172,173,174,232,234,237,239,240,241,332,333,334,336,337,338]);
     const heroNames = new Map();
     for (const h of [...(window.TOPWAR_CHARACTER_SALE_DATA?.heroes?.listItems || []), ...(window.TOPWAR_CHARACTER_SALE_DATA?.heroes?.items || [])]) {
         if (h.heroIdCandidate && h.name) heroNames.set(Number(h.heroIdCandidate), h.name);
