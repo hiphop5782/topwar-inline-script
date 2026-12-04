@@ -36563,7 +36563,8 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
     const normalize = s => String(s || '').replace(/\s/g, '');
     const excludedNames = new Set(['아말리아', '크루조', '록필드', '스나이퍼', '다이애나', '키키']);
     const excludedIds = new Set([115, 116, 117, 312]); // Verified from prior account list; names are also checked.
-    const verifiedCombatIds = new Set([145,148,165,169,170,172,173,174,232,234,237,239,240,241,332,333,334,336,337,338]);
+    // IDs verified against the game hero list; names in combat-hero-roster.json are documentation only.
+    const verifiedCombatIds = new Set([145,148,151,153,154,156,159,160,162,165,166,167,168,169,170,171,172,173,174,224,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,325,326,327,328,329,330,331,332,333,334,335,336,337,338]);
     const heroNames = new Map();
     for (const h of [...(window.TOPWAR_CHARACTER_SALE_DATA?.heroes?.listItems || []), ...(window.TOPWAR_CHARACTER_SALE_DATA?.heroes?.items || [])]) {
         if (h.heroIdCandidate && h.name) heroNames.set(Number(h.heroIdCandidate), h.name);
@@ -37228,7 +37229,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.20';
+    const VERSION = '0.9.21';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41733,7 +41734,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * ============================================================ */
 
 
-    const VERSION = '0.9.20';
+    const VERSION = '0.9.21';
 
 
     const TAB_ORDER = [
@@ -43642,7 +43643,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.20';
+    const SALE_SCHEMA_VERSION = '0.9.21';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -60891,7 +60892,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.20',
+        integrationVersion: '0.9.21',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
