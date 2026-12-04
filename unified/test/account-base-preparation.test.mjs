@@ -47,3 +47,9 @@ test('unrecognized open windows remain a reported blocker',async()=>{
     assert.equal(result.ok,false);
     assert.match(result.reason,/UnknownPanel/);
 });
+test('old command center left by a prior version is closed before the next collector',async()=>{
+    const {context,closed,moves}=setup('BASE',['HeadquartersPanelOld']);
+    assert.equal((await context.prepareAccountBase()).ok,true);
+    assert.deepEqual(closed,['HeadquartersPanelOld']);
+    assert.deepEqual(moves,['BASE']);
+});

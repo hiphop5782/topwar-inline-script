@@ -36563,7 +36563,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.16';
+    const VERSION = '0.9.17';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41068,7 +41068,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * ============================================================ */
 
 
-    const VERSION = '0.9.16';
+    const VERSION = '0.9.17';
 
 
     const TAB_ORDER = [
@@ -42977,7 +42977,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.16';
+    const SALE_SCHEMA_VERSION = '0.9.17';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -48366,8 +48366,28 @@ function inspectCurrentProfileItems() {
         mecha: {label: 'HT(메카)', group: 8900, method: 'btnMechaOnClick', panel: 'MechaMainPanel'},
         beasts: {label: '초능력동물', group: 8100, method: 'onEnigmaBeastListClick'},
         beastFields: {label: '초능력 영역', group: 8300, method: 'onEnigmaBeastFieldClick', panel: 'EnigmaBeastFieldMainPanel'},
-        arsenal: {label: '무기고', group: 4900, method: 'OnArmyEnhanceClick', panel: 'ArmyEquipAndScienceMainPanel'}
+        arsenal: {label: '무기고', group: 4900, buttonKey: 'BtnArmyEquipNew', panel: 'ArmyEquipAndScienceMainPanel'}
     });
+
+    async function pressArsenalEntryButton(building) {
+        if (typeof building.getTaskGuideButton !== 'function' || typeof building.HoldingUp !== 'function')
+            throw new Error('무기고 버튼 조회·건물 선택 기능 없음');
+        building.HoldingUp();
+        const deadline = Date.now() + 4000;
+        while (!disposed && Date.now() < deadline) {
+            const node = building.getTaskGuideButton('BtnArmyEquipNew');
+            if (node && isActive(node)) {
+                const row = saleFindButtonRow(item => item.enabled && item.supported && item.path === nodePath(node) && item.events?.length);
+                if (row) {
+                    const pressed = await pressGameButton(row.id, {waitMs: 200});
+                    if (!pressed.ok) throw new Error(pressed.reason || '무기고 버튼 클릭 실패');
+                    return {buttonKey: 'BtnArmyEquipNew', path: row.path, events: row.events};
+                }
+            }
+            await saleSleep(100);
+        }
+        throw new Error('무기고 BtnArmyEquipNew 버튼 확인 실패');
+    }
 
     async function inspectBuildingFeature(feature) {
         const entry = BUILDING_FEATURE_ENTRIES[feature];
@@ -48390,12 +48410,13 @@ function inspectCurrentProfileItems() {
             });
             if(candidates.length !== 1) throw new Error(`${entry.label} 대상 건물 ${candidates.length}개: 유일하게 식별하지 못함`);
             const building=candidates[0];
-            if(typeof building[entry.method] !== 'function') throw new Error('확인된 진입 함수 없음');
+            if(!entry.buttonKey && typeof building[entry.method] !== 'function') throw new Error('확인된 진입 함수 없음');
             result.building={group:entry.group, id:building._ItemId,
                 uid:String(building._UserBuildingId || building._Id || ''), name:building._ItemName,
-                path:nodePath(building.node), method:entry.method};
+                path:nodePath(building.node), method:entry.method || null, buttonKey:entry.buttonKey || null};
             // Only navigation functions verified from the user's client are allowed here.
-            building[entry.method]();
+            if(entry.buttonKey) result.building.navigation = await pressArsenalEntryButton(building);
+            else building[entry.method]();
             const deadline=Date.now()+6000;
             let panels=[];
             while(!disposed && Date.now()<deadline) {
@@ -48500,6 +48521,7 @@ function inspectCurrentProfileItems() {
         const known=['ActivityPlayerLikePop','HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
             'HeroDetailPopup2024','HeroListPopup2023','BagPanel','ShoppingMallPanel','UserInfoMainPanel',
             'ArmyEquipNewItemDesPop','ArmyMasteryPropertyPanel','ArmyMasteryPanel','ArmyEquipNewConfigurationPanel','ArmyEquipAndScienceMainPanel',
+            'HeadquartersPanelOld',
             'FightFormationAdvTalentInfoPop','FightFormationAdvTalentPanel','FightFormationAdvLobby',
             'NFightFormationAdvMainMasteryInfo','FightFormationAdvBuffDetailPanel',
             'NFightFormationAdvMain','MechaMainPanel','EnigmaBeastInfoPanel','EnigmaBeastFieldMainPanel','EnigmaBeastListPanel'];
@@ -60199,7 +60221,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.16',
+        integrationVersion: '0.9.17',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
