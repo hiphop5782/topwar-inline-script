@@ -34,6 +34,13 @@ test('failed close stops movement and prevents opening the next collector',async
     assert.equal((await context.prepareAccountBase()).ok,false);
     assert.equal(moves.length,0);
 });
+test('new collection child windows close before their parent and base navigation',async()=>{
+    const {context,closed}=setup('BASE',['ArmyMasteryPropertyPanel','ArmyMasteryPanel','ArmyEquipAndScienceMainPanel',
+        'FightFormationAdvTalentInfoPop','FightFormationAdvTalentPanel','NFightFormationAdvMain']);
+    assert.equal((await context.prepareAccountBase()).ok,true);
+    assert.deepEqual(closed,['ArmyMasteryPropertyPanel','ArmyMasteryPanel','ArmyEquipAndScienceMainPanel',
+        'FightFormationAdvTalentInfoPop','FightFormationAdvTalentPanel','NFightFormationAdvMain']);
+});
 test('unrecognized open windows remain a reported blocker',async()=>{
     const {context}=setup('BASE',['UnknownPanel']);
     const result=await context.prepareAccountBase();

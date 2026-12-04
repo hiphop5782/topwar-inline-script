@@ -26,12 +26,15 @@
     }
     async function close(type) {const c = component(type); if (c) {c.close(); const end = Date.now() + 4000; while (component(type) && Date.now() < end) await pause(); if (component(type)) throw new Error(`${type}: 창 닫기 실패`);}}
     window.TOPWAR_ARSENAL_TEST = {async run(progress = () => {}) {
+        const options = typeof progress === 'function' ? {progress} : progress;
+        progress = options.progress || (() => {});
         if (running) throw new Error('무기고 조사 진행 중');
         running = true;
         const result = {version: 1, purpose: 'ARSENAL_TEST', ok: false, armies: [], errors: [], restored: false};
         let strength, equipment, originalStrength, originalEquipment, originalPage, main, equipmentWasOpen = false;
         try {
             main = component('ArmyEquipAndScienceMainPanel');
+            if (!main && options.open) {await options.open(); main = await wait('ArmyEquipAndScienceMainPanel');}
             if (!main) throw new Error('무기고 창을 열고 실행해 주세요.');
             originalPage = main._lastPageIndex;
             if (component('ArmyEquipNewItemDesPop') || component('ArmyMasteryPropertyPanel') || component('ArmyMasteryPanel')) throw new Error('장비·전문강화 상세 창을 닫고 무기고에서 실행해 주세요.');
@@ -88,8 +91,10 @@
             running = false;
         }
         result.ok = result.armies.length === 3 && result.errors.length === 0;
-        result.qualityOk = false;
-        result.warnings = ['개발 검증 결과: 장비 설정표의 등급·옵션 해석은 추가 검증 필요'];
+        result.qualityOk = result.ok;
+        result.warnings = [];
+        result.scope = '군종별 전문 레벨·누적 효과 및 착용 장비 ID·위치·강화·잠금·합산 효과';
+        result.omittedDetails = ['장비별 이름·등급·개별 옵션은 합의된 수집 범위에서 제외'];
         window.TOPWAR_ARSENAL_TEST_RESULT = result; return result;
     }};
 })();
