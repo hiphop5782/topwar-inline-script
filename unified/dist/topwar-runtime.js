@@ -36568,7 +36568,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.15';
+    const VERSION = '0.9.16';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41073,7 +41073,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * ============================================================ */
 
 
-    const VERSION = '0.9.15';
+    const VERSION = '0.9.16';
 
 
     const TAB_ORDER = [
@@ -42982,7 +42982,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.15';
+    const SALE_SCHEMA_VERSION = '0.9.16';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -47703,6 +47703,14 @@ function inspectCurrentProfileItems() {
             }
             if (hero.skills?.available == null || hero.skills?.ok === false)
                 issues.push({code: 'SKILLS_UNCONFIRMED', hero: hero.name, reason: hero.skills?.reason});
+            if (hero.awakening?.ok === false)
+                issues.push({code: 'AWAKENING_UNCONFIRMED', hero: hero.name, reason: hero.awakening.reason});
+            for (const skill of hero.awakening?.skills || []) {
+                if (skill.ok === false || skill.restore?.restored === false)
+                    issues.push({code: 'AWAKENING_SKILL_UNCONFIRMED', hero: hero.name, index: skill.index, reason: skill.reason});
+                if (skill.lockText && skill.unlocked === true)
+                    issues.push({code: 'AWAKENING_LOCK_CONFLICT', hero: hero.name, index: skill.index});
+            }
         }
         for (const hero of titanScan?.items || []) for (const slot of hero.slots || []) {
             if (!slot.equipped) continue;
@@ -49064,7 +49072,8 @@ function inspectCurrentProfileItems() {
 
         return {
             ok:
-                !!inspected.ok,
+                !!inspected.ok && inspected.maxPreview?.restored !== false,
+            reason: inspected.maxPreview?.restored === false ? '각성 최대 미리보기 복원 실패' : null,
             index:
                 inspected.skill
                     ?.skillIndex ??
@@ -49152,6 +49161,10 @@ function inspectCurrentProfileItems() {
     }
 
 
+    function awakeningSlotPathMatches(path, index) {
+        return new RegExp(`/HeroDetailAwaken/MainNode/awakenedNode/Skillcontent[12]/${index}$`).test(path || '');
+    }
+
     async function collectCurrentHeroAwakening(
         options = {}
     ) {
@@ -49196,7 +49209,7 @@ function inspectCurrentProfileItems() {
         }
 
 
-        const root =
+        let root =
             await saleWaitForNode(
                 'HeroDetailAwaken',
                 {
@@ -49210,6 +49223,18 @@ function inspectCurrentProfileItems() {
                 }
             );
 
+
+        if (!root) {
+            // A checked toggle may refer to the previous hero while the new panel is not loaded.
+            const reset = await selectHeroDetailToggle('toggle1', options);
+            if (reset.ok) {
+                const reselected = await selectHeroDetailToggle('toggle4', options);
+                if (reselected.ok) root = await saleWaitForNode('HeroDetailAwaken', {
+                    timeout: options.tabVisibleTimeout ?? 4000,
+                    minVisibleMs: options.screenVisibleStableMs ?? SALE_VISIBLE_STABLE_MS
+                });
+            }
+        }
 
         if (!root) {
 
@@ -49264,13 +49289,7 @@ function inspectCurrentProfileItems() {
                             String(
                                 index
                             ) &&
-                        new RegExp(
-                            `/Skillcontent1/${index}$`
-                        ).test(
-                            nodePath(
-                                node
-                            )
-                        )
+                        awakeningSlotPathMatches(nodePath(node), index)
                 )[0] ||
                 null;
 
@@ -49278,14 +49297,15 @@ function inspectCurrentProfileItems() {
             if (!skillNode) {
 
                 skills.push({
-                    ok: true,
+                    ok: false,
                     index,
                     available:
                         false,
                     unlocked:
                         false,
                     reason:
-                        '각성 스킬 슬롯 없음'
+                        '각성 스킬 슬롯 확인 실패 (지원 경로 1·2)',
+                    unknown: true
                 });
 
                 continue;
@@ -49327,6 +49347,12 @@ function inspectCurrentProfileItems() {
                 );
 
 
+            if (lockText) {
+                skills.push({ok: true, index, available: true, unlocked: false, lockText,
+                    currentLevel: null, currentStage: null, reason: '각성 레벨 조건으로 잠김'});
+                continue;
+            }
+
             const skillStep =
                 await runCollectorStepWithRetries(
                     `각성 스킬 ${index + 1}`,
@@ -49349,12 +49375,7 @@ function inspectCurrentProfileItems() {
                                 item =>
                                     item?.enabled &&
                                     item?.supported &&
-                                    new RegExp(
-                                        `/HeroDetailAwaken/MainNode/awakenedNode/Skillcontent1/${index}$`
-                                    ).test(
-                                        item.path ||
-                                        ''
-                                    ) &&
+                                    awakeningSlotPathMatches(item.path, index) &&
                                     (
                                         item.events ||
                                         []
@@ -49500,6 +49521,19 @@ function inspectCurrentProfileItems() {
                         }
 
 
+                        const returnedRoot = findActiveNodeByName('HeroDetailAwaken');
+                        const popupClosed = !findActiveNodeByName('HeroAwakenSkillUpPop');
+                        if (popupClosed && compact.restore?.restored === false) {
+                            compact.restore = {restored: true, restoreMode: 'collector-close-popup'};
+                            compact.ok = !!inspected.ok || inspected.reason === '각성 최대 미리보기 복원 실패';
+                            compact.reason = null;
+                        }
+                        if (!popupClosed || !returnedRoot) {
+                            compact.ok = false;
+                            compact.reason = '각성 스킬 팝업 닫기·각성 화면 복귀 확인 실패';
+                            compact.restore = {restored: false, restoreMode: 'collector-close-popup'};
+                        }
+
                         return {
                             ...compact,
                             available:
@@ -49556,7 +49590,7 @@ function inspectCurrentProfileItems() {
         }
 
 
-        await saleWaitForNode(
+        const returnedRoot = await saleWaitForNode(
             'HeroDetailAwaken',
             {
                 timeout:
@@ -49572,7 +49606,7 @@ function inspectCurrentProfileItems() {
 
         return {
             ok:
-                skills.every(
+                !!returnedRoot && skills.length === 4 && skills.every(
                     skill =>
                         skill.ok ===
                         true
@@ -56955,6 +56989,13 @@ function inspectCurrentProfileItems() {
                     }
 
 
+                    const pendingPopup = findActiveNodeByName('HeroAwakenSkillUpPop');
+                    const pendingComponent = awakenSkillPopupComponent(pendingPopup);
+                    if (!initiallyEnabled && pendingPopup && (!pendingComponent || pendingComponent._maxLevelPreview)) {
+                        const closed = await closeSalePanelByName('HeroAwakenSkillUpPop', {timeout: 3000});
+                        if (closed.ok) result.maxPreview.restoreMode = 'close-popup';
+                    }
+
                     const afterPopup =
                         findActiveNodeByName(
                             'HeroAwakenSkillUpPop'
@@ -56982,9 +57023,7 @@ function inspectCurrentProfileItems() {
                             ? true
                             : (
                                 !afterPopup ||
-                                !afterComponent ||
-                                !afterComponent
-                                    ._maxLevelPreview
+                                (!!afterComponent && !afterComponent._maxLevelPreview)
                               );
 
 
@@ -57002,6 +57041,11 @@ function inspectCurrentProfileItems() {
             }
         }
 
+
+        if (result.maxPreview?.restored === false) {
+            result.ok = false;
+            result.reason = '각성 최대 미리보기 복원 실패';
+        }
 
         window.TOPWAR_AWAKEN_SKILL_INSPECTION =
             result;
@@ -60160,7 +60204,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.15',
+        integrationVersion: '0.9.16',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

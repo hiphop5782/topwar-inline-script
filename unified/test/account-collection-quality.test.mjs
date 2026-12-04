@@ -65,6 +65,16 @@ test('confirmed awakening display accepts separately sourced normal level', () =
     assert.equal(hero.detail.resolvedLevel, 120);
     assert.equal(hero.detail.level, null);
 });
+test('awakening audit records collection failure restoration failure and lock contradictions', () => {
+    const hero = awakenedHero();
+    hero.awakening = {ok: false, reason: '화면 없음', skills: [
+        {index: 1, ok: true, restore: {restored: false}},
+        {index: 2, ok: true, unlocked: true, lockText: '30레벨 도달 시 해제'}
+    ]};
+    assert.deepEqual(Array.from(context.auditHeroCollection([hero], null), i => i.code), [
+        'AWAKENING_UNCONFIRMED', 'AWAKENING_SKILL_UNCONFIRMED', 'AWAKENING_LOCK_CONFLICT'
+    ]);
+});
 test('missing list level, inactive awakening display and conflicting evidence keep warnings', () => {
     const cases = [
         hero => {hero.detail.resolvedLevel = null;},
