@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.30';
+    const VERSION = '0.9.31';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.30';
+    const VERSION = '0.9.31';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.30';
+    const SALE_SCHEMA_VERSION = '0.9.31';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -7011,6 +7011,7 @@ function inspectCurrentProfileItems() {
 
             try {
 
+                if(window.TOPWAR_SURVEY_CONTROL?.cancelled)return {ok:false,cancelled:true,value:lastValue,attempts,reason:'사용자 중지'};
                 lastValue =
                     await task(
                         attempt,
@@ -15579,6 +15580,7 @@ function inspectCurrentProfileItems() {
             })]
         ];
         for (const [key, collect] of tasks) {
+            if(window.TOPWAR_SURVEY_CONTROL?.cancelled){data[key]={ok:false,qualityOk:false,cancelled:true,errors:[{reason:'사용자 중지'}]};notify(key,'error',{displayText:'사용자 중지'});continue;}
             notify(key, 'running');
             try {
                 const prepared = await prepareAccountBase();
@@ -16656,6 +16658,7 @@ function inspectCurrentProfileItems() {
                 ...Object.entries(additionalData).filter(([, item]) => !item.ok).map(([key]) => key)]
         };
 
+        if(window.TOPWAR_SURVEY_CONTROL?.cancelled){saleData.cancelled=true;saleData.ok=false;saleData.qualityOk=false;}
         window.TOPWAR_CHARACTER_SALE_DATA =
             saleData;
 
@@ -22976,6 +22979,7 @@ function inspectCurrentProfileItems() {
     async function runProfileTask(task) {
         if (disposed || moving || profileBusy) return { ok: false, reason: '종료되었거나 작업 진행 중' };
         profileBusy = true;
+        window.TOPWAR_SURVEY_CONTROL={cancelled:false};
         const previousDisabled = moveButtons.map(button => button.disabled);
         moveButtons.forEach(button => { button.disabled = true; });
         try { return await task(); }
@@ -23715,7 +23719,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.30',
+        integrationVersion: '0.9.31',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24219,7 +24223,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', 'JSON 복사', '중지']);
+    const activeToolLabels = new Set(['판매 정보 수집', 'JSON 복사']);
 
     function saleToolButton(
         label,
@@ -24256,24 +24260,33 @@ function inspectCurrentProfileItems() {
     }
 
 
-    const stopSurveyButton = saleToolButton('중지', () => {
-        if(!profileBusy)return;
+    let saleCollectRunning=false;
+    function setSaleCollectButtonState(button,state) {
+        button.textContent=state==='running'?'중지':state==='stopping'?'중지 요청됨':'판매 정보 수집';
+        button.disabled=state==='stopping';
+        button.style.backgroundColor=state==='idle'?'':'#c62828';
+        button.style.borderColor=state==='idle'?'':'#ef5350';
+        button.style.color=state==='idle'?'':'#fff';
+    }
+    function requestSaleStop() {
+        if(!window.TOPWAR_SURVEY_CONTROL)window.TOPWAR_SURVEY_CONTROL={cancelled:false};
         window.TOPWAR_SURVEY_CONTROL.cancelled=true;
         stopActiveInspection();
         window.TOPWAR_MARCH_LIVE_TEST?.stop?.();
         window.TOPWAR_MARCH_ENTRY_CONTROL?.stop?.();
-        stopSurveyButton.disabled=true;stopSurveyButton.textContent='중지 요청됨';
-        log('조사 중지','현재 처리 중인 단계 정리 후 중지합니다. 수집된 결과는 보존합니다.');
-    });
-    stopSurveyButton.disabled=true;
+        setSaleCollectButtonState(collectSaleButton,'stopping');
+        log('조사 중지','현재 단계 정리 후 중지합니다. 수집된 결과는 보존합니다.');
+    }
 
     const collectSaleButton =
         saleToolButton(
             '판매 정보 수집',
             async () => {
 
-                collectSaleButton.disabled =
-                    true;
+                if(saleCollectRunning){requestSaleStop();return;}
+                if(profileBusy||moving){log('조사 대기','다른 작업이 진행 중입니다.');return;}
+                saleCollectRunning=true;
+                setSaleCollectButtonState(collectSaleButton,'running');
 
 
                 /*
@@ -24324,8 +24337,8 @@ function inspectCurrentProfileItems() {
                     stopSaleElapsedTimer();
 
 
-                    collectSaleButton.disabled =
-                        false;
+                    saleCollectRunning=false;
+                    setSaleCollectButtonState(collectSaleButton,'idle');
                 }
             }
         );
