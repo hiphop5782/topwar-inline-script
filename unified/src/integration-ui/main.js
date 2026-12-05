@@ -13,6 +13,7 @@ const INSTALL_FLAG = "__TOPWAR_ALLINONE_UI_V1__";
 const TAB_KEY = "TOPWAR_ALLINONE_ACTIVE_TAB";
 
 const MODULES = [
+  { id: "titanCanyonRegister", label: "거인의협곡 참가자 등록", panelIds: ["tc-register"] },
   { id: "serverWarRanking", label: "서버전 개인랭킹", nativeMount: mountServerWarRankingTool },
   { id: "truckScanner", label: "화물차 전투력 수집", nativeMount: mountTruckScannerTool },
   { id: "characterTools", label: "캐릭터 판매·영웅 조사", panelIds: ["topwar-nav-v093"] },
