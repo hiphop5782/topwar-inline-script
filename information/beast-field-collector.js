@@ -132,7 +132,6 @@
     window.TOPWAR_BEAST_FIELD_DATA = result;
     const json = JSON.stringify(result, null, 2);
     console.log(json);
-    if (typeof copy === 'function') copy(json);
-    else navigator.clipboard?.writeText(json).catch(() => {});
+    // Collection stores data only; clipboard writes belong to the explicit copy button.
     return result;
 })();

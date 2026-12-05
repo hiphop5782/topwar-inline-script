@@ -36307,8 +36307,7 @@ window.TOPWAR_BEAST_COLLECTION.captureFields = function() { return ((() => {
     window.TOPWAR_BEAST_FIELD_DATA = result;
     const json = JSON.stringify(result, null, 2);
     console.log(json);
-    if (typeof copy === 'function') copy(json);
-    else navigator.clipboard?.writeText(json).catch(() => {});
+    // Collection stores data only; clipboard writes belong to the explicit copy button.
     return result;
 })()); };
 /* Development survey: verified navigation only; never equip, strengthen or consume. */
@@ -37378,7 +37377,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.29';
+    const VERSION = '0.9.30';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41883,7 +41882,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.29';
+    const VERSION = '0.9.30';
 
 
     const TAB_ORDER = [
@@ -43792,7 +43791,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.29';
+    const SALE_SCHEMA_VERSION = '0.9.30';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -54032,13 +54031,6 @@ function inspectCurrentProfileItems() {
         const value = String(text ?? '');
 
         try {
-            if (navigator.clipboard?.writeText) {
-                await navigator.clipboard.writeText(value);
-                return { ok: true, method: 'clipboard' };
-            }
-        } catch {}
-
-        try {
             const textarea = document.createElement('textarea');
             textarea.value = value;
             textarea.style.cssText =
@@ -61049,11 +61041,8 @@ function inspectCurrentProfileItems() {
 
         try {
 
-            await navigator
-                .clipboard
-                .writeText(
-                    json
-                );
+            const copied = await copyTextToClipboard(json);
+            if (!copied.ok) throw new Error(copied.reason || '복사 실패');
 
 
             return {
@@ -61082,7 +61071,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.29',
+        integrationVersion: '0.9.30',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
