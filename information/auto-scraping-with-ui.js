@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.31';
+    const VERSION = '0.9.32';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.31';
+    const VERSION = '0.9.32';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.31';
+    const SALE_SCHEMA_VERSION = '0.9.32';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -16713,19 +16713,9 @@ function inspectCurrentProfileItems() {
             };
         }
 
-        const copied =
-            await copyTextToClipboard(
-                JSON.stringify(
-                    data,
-                    null,
-                    2
-                )
-            );
-
-        return {
-            ...copied,
-            data
-        };
+        const text=JSON.stringify(window.TOPWAR_RESULT_EXPORT.summary(data),null,2);
+        const copied=await copyTextToClipboard(text);
+        return {...copied,exportType:'SUMMARY',characters:text.length};
     }
 
     function inspectCharacterSaleLabels() {
@@ -23719,7 +23709,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.31',
+        integrationVersion: '0.9.32',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24223,7 +24213,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', 'JSON 복사']);
+    const activeToolLabels = new Set(['판매 정보 수집', '요약 복사', '전체 파일 저장']);
 
     function saleToolButton(
         label,
@@ -24591,7 +24581,7 @@ function inspectCurrentProfileItems() {
 
 
     saleToolButton(
-        'JSON 복사',
+        '요약 복사',
         async () => {
 
             const result =
@@ -24611,6 +24601,18 @@ function inspectCurrentProfileItems() {
         }
     );
 
+
+    const saveResultButton=saleToolButton('전체 파일 저장',async()=>{
+        saveResultButton.disabled=true;
+        try{
+            const result=await window.TOPWAR_RESULT_EXPORT.save(getCharacterSaleData(),{
+                filename:'topwar-character-'+Date.now()+'.json',
+                onProgress:bytes=>{saveResultButton.textContent='저장 중 '+(bytes/1048576).toFixed(1)+'MB';}
+            });
+            log('전체 파일 저장',result);
+        }catch(error){if(error.name!=='AbortError'){recordError('전체 파일 저장',error);alert(error.message);}}
+        finally{saveResultButton.disabled=false;saveResultButton.textContent='전체 파일 저장';}
+    });
 
     const progressBox =
         document.createElement(
