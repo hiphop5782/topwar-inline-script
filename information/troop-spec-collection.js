@@ -44,6 +44,7 @@
                 reasons:!p.eligible?p.reasons:['NOT_REQUESTED'],duplicateOf:p.duplicateOf||null}));
             if(!candidates.length)throw new Error('조건에 맞는 조사 대상 부대가 없음');
             for(const candidate of candidates){
+                if(window.TOPWAR_SURVEY_CONTROL?.cancelled){result.cancelled=true;throw Error('사용자 중지');}
                 progress(`부대${candidate.number} ${candidate.armyName} 실제 출정·리포트 조사`);
                 let item;
                 try{item=await window.TOPWAR_MARCH_LIVE_RUN({number:candidate.number,silentCopy:true,progress:text=>progress(`부대${candidate.number} · ${text}`)});}

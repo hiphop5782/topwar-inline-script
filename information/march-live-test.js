@@ -7,6 +7,7 @@
         throw new Error('부대 번호는 1~8 정수로 지정해 주세요.');
     if (window.TOPWAR_MARCH_LIVE_TEST?.running) throw new Error('실전 검증 진행 중');
     if (window.TOPWAR_MARCH_ENTRY_RUNNING) throw new Error('월드 이동·암흑 검색 진행 중');
+    if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
     const cc = window.cc;
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     function allNodes(root = cc.director.getScene()) {
@@ -159,6 +160,7 @@
                             entry.recallBeforeEntry={marchId:id,requested:true,returned:false};
                             console.log('[부대 실전 검증] 편성 진입 전 맨 아래 대열 회수 → 귀환 확인');
                             const control={stopped:false,stop(){this.stopped=true;}};window.TOPWAR_MARCH_ENTRY_CONTROL=control;
+                            if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
                             bottom.sendRecallMarchToServer();
                             const returnEnd=Date.now()+300000;
                             while(Date.now()<returnEnd){
@@ -173,6 +175,7 @@
                         }
                         if(!enemy.node?.activeInHierarchy||String(enemy.nameLabel?.string||'').replace(/\s/g,'')!=='암흑오딘육군')throw new Error('귀환 대기 중 암흑 대상 창이 변경됨');
                         console.log('[부대 실전 검증] 일반 공격 선택 → 출정 편성 진입');
+                        if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
                         enemy.onBtnClickAtack(null,'0');
                         const deployEnd=Date.now()+12000;
                         while(Date.now()<deployEnd){panel=find('BattleEmPanel');if(panel?.fightNode?.activeInHierarchy)break;await sleep(200);}
@@ -360,7 +363,8 @@
             const id = String(bottom._marchId);
             result.recall = {marchId: id, requested: false, returned: false};
             phase('맨 아래 대열 1개 회수 요청');
-            bottom.sendRecallMarchToServer(); result.recall.requested = true;
+            if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+                            bottom.sendRecallMarchToServer(); result.recall.requested = true;
             await until(() => {
                 const q = queue(); return !ids().has(id) && q.used < q.max;
             }, 300000, '대열 귀환 확인 시간 초과 — 추가 회수·출정하지 않음');
@@ -375,6 +379,7 @@
         phase('현재 선택한 암흑 유닛에 실제 출정 1회');
         result.dispatchStartedAt = Math.floor(Date.now()/1000);
         result.dispatchCalls = 1;
+        if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
         panel.StartFight(); // The same verified action as the visible 출정 button; no direct request or bypass.
         const marchId = await until(() => {
             const added = [...ids()].filter(id => !baseline.has(id));

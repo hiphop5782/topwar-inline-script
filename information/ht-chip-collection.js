@@ -39,6 +39,7 @@
         if(!total)throw Error('전체 보유 칩 수 확인 실패');
         result.sourceCount=Number(total[1]);result.selectedMecha=panel._mechaDataId;
         for(let tab=0;tab<7;tab++){
+            if(window.TOPWAR_SURVEY_CONTROL?.cancelled){result.cancelled=true;throw Error('사용자 중지');}
             panel.setBagTab(tab);await sleep(250);
             if(panel._selectBagTab!==tab)throw Error(tab+'번 슬롯 전환 실패');
             if(Number(panel._curScreenChipSchemesIndex)!==0)throw Error('조사 중 세트 필터 변경 감지');

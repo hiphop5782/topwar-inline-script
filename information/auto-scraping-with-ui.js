@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.24';
+    const VERSION = '0.9.25';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.24';
+    const VERSION = '0.9.25';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.24';
+    const SALE_SCHEMA_VERSION = '0.9.25';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -23707,7 +23707,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.24',
+        integrationVersion: '0.9.25',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24211,7 +24211,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', 'JSON 복사']);
+    const activeToolLabels = new Set(['판매 정보 수집', 'JSON 복사', '중지']);
 
     function saleToolButton(
         label,
@@ -24247,6 +24247,17 @@ function inspectCurrentProfileItems() {
         return button;
     }
 
+
+    const stopSurveyButton = saleToolButton('중지', () => {
+        if(!profileBusy)return;
+        window.TOPWAR_SURVEY_CONTROL.cancelled=true;
+        stopActiveInspection();
+        window.TOPWAR_MARCH_LIVE_TEST?.stop?.();
+        window.TOPWAR_MARCH_ENTRY_CONTROL?.stop?.();
+        stopSurveyButton.disabled=true;stopSurveyButton.textContent='중지 요청됨';
+        log('조사 중지','현재 처리 중인 단계 정리 후 중지합니다. 수집된 결과는 보존합니다.');
+    });
+    stopSurveyButton.disabled=true;
 
     const collectSaleButton =
         saleToolButton(
