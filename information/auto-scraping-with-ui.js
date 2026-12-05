@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.27';
+    const VERSION = '0.9.28';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.27';
+    const VERSION = '0.9.28';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.27';
+    const SALE_SCHEMA_VERSION = '0.9.28';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -23725,7 +23725,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.27',
+        integrationVersion: '0.9.28',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

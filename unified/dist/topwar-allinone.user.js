@@ -36686,6 +36686,31 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
  * Opens mail, finds the resulting dark-unit report, verifies its march ID, and reads stats automatically.
  * Never loops attacks, buys, speeds up, replenishes, or saves a preset. */
 (() => {
+    async function returnMarchTestToWorld() {
+        const cc=window.cc;
+        function activeComponent(type) {
+            let found=null;
+            function visit(n){if(!n?.activeInHierarchy)return;const c=n.getComponent(type);if(c)found=c;for(const child of n.children||[])visit(child);}
+            visit(cc.director.getScene());return found;
+        }
+        const result={ok:false,closed:[],navigation:null};
+        for(const type of ['BattleReportComparisonPanel','NMailBattlePanel','NMailListPanel','NMailGroupPanel','NWorldMapNEnemy','WorldMapMonsterSearchComponentNew']){
+            const c=activeComponent(type);if(!c)continue;
+            if(typeof c.close!=='function')throw new Error(`${type}: 닫기 기능 없음`);
+            c.close();const deadline=Date.now()+5000;
+            while(activeComponent(type)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
+            if(activeComponent(type))throw new Error(`${type}: 닫기 확인 실패`);
+            result.closed.push(type);
+        }
+        const nav=window.TOPWAR_NAV;
+        if(!nav?.goto||!nav.STATE?.WORLD)throw new Error('월드 복귀를 위한 통합 이동 기능 없음');
+        result.navigation=await nav.goto(nav.STATE.WORLD);
+        if(!result.navigation?.ok)throw new Error(result.navigation?.reason||'월드 복귀 실패');
+        result.finalState=nav.detect?.()?.state||null;
+        if(result.finalState!==nav.STATE.WORLD)throw new Error('월드 복귀 상태 확인 실패');
+        result.ok=true;return result;
+    }
+    window.TOPWAR_MARCH_RETURN_TO_WORLD=returnMarchTestToWorld;
     async function runMarchLiveTest(options = {}) {
     if (options.number != null && (!Number.isInteger(options.number) || options.number < 1 || options.number > 8))
         throw new Error('부대 번호는 1~8 정수로 지정해 주세요.');
@@ -36722,31 +36747,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         if(diagnostics.indexedAttackMarchId===marchId)return {ok:true,basis:'REPORT_FIGHT_MARCH_INDEX',...diagnostics};
         return fail('능력치 창에서 출정 ID를 확인할 수 없음');
     }
-    async function returnMarchTestToWorld() {
-        const cc=window.cc;
-        function activeComponent(type) {
-            let found=null;
-            function visit(n){if(!n?.activeInHierarchy)return;const c=n.getComponent(type);if(c)found=c;for(const child of n.children||[])visit(child);}
-            visit(cc.director.getScene());return found;
-        }
-        const result={ok:false,closed:[],navigation:null};
-        for(const type of ['BattleReportComparisonPanel','NMailBattlePanel','NMailListPanel','NMailGroupPanel','NWorldMapNEnemy','WorldMapMonsterSearchComponentNew']){
-            const c=activeComponent(type);if(!c)continue;
-            if(typeof c.close!=='function')throw new Error(`${type}: 닫기 기능 없음`);
-            c.close();const deadline=Date.now()+5000;
-            while(activeComponent(type)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
-            if(activeComponent(type))throw new Error(`${type}: 닫기 확인 실패`);
-            result.closed.push(type);
-        }
-        const nav=window.TOPWAR_NAV;
-        if(!nav?.goto||!nav.STATE?.WORLD)throw new Error('월드 복귀를 위한 통합 이동 기능 없음');
-        result.navigation=await nav.goto(nav.STATE.WORLD);
-        if(!result.navigation?.ok)throw new Error(result.navigation?.reason||'월드 복귀 실패');
-        result.finalState=nav.detect?.()?.state||null;
-        if(result.finalState!==nav.STATE.WORLD)throw new Error('월드 복귀 상태 확인 실패');
-        result.ok=true;return result;
-    }
-    window.TOPWAR_MARCH_RETURN_TO_WORLD=returnMarchTestToWorld;
+
     let entryRecall = null;
     let panel = find('BattleEmPanel');
     if (!panel || !panel.fightNode?.activeInHierarchy) {
@@ -37377,7 +37378,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.27';
+    const VERSION = '0.9.28';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41882,7 +41883,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.27';
+    const VERSION = '0.9.28';
 
 
     const TAB_ORDER = [
@@ -43791,7 +43792,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.27';
+    const SALE_SCHEMA_VERSION = '0.9.28';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -61081,7 +61082,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.27',
+        integrationVersion: '0.9.28',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

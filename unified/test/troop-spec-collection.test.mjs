@@ -36,6 +36,7 @@ test('libraries install without any navigation selection or attack side effects'
         assert.ok(text.includes(marker));vm.runInContext(text.replace(marker,'    return undefined;'),ctx);
     }
     assert.equal(typeof window.TOPWAR_MARCH_LIVE_RUN,'function');
+    assert.equal(typeof window.TOPWAR_MARCH_RETURN_TO_WORLD,'function');
     assert.equal(typeof window.TOPWAR_MARCH_PRESET_SURVEY,'function');
     assert.equal(window.TOPWAR_MARCH_LIVE_TEST,undefined);
 });
