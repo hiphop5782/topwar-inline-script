@@ -37378,7 +37378,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.28';
+    const VERSION = '0.9.29';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41883,7 +41883,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.28';
+    const VERSION = '0.9.29';
 
 
     const TAB_ORDER = [
@@ -43792,7 +43792,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.28';
+    const SALE_SCHEMA_VERSION = '0.9.29';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -49337,7 +49337,7 @@ function inspectCurrentProfileItems() {
         const result={ok:false,from:detect().state,closed:[]};
         const known=['ActivityPlayerLikePop','HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
             'HeroDetailPopup2024','HeroListPopup2023','BagPanel','ShoppingMallPanel','UserInfoMainPanel',
-            'ArmyEquipNewItemDesPop','ArmyMasteryPropertyPanel','ArmyMasteryPanel','ArmyEquipNewConfigurationPanel','ArmyEquipAndScienceMainPanel',
+            'ArmyEquipNewMaterialPanel','ArmyEquipNewItemDesPop','ArmyMasteryPropertyPanel','ArmyMasteryPanel','ArmyEquipNewConfigurationPanel','ArmyEquipAndScienceMainPanel',
             'HeadquartersPanelOld',
             'FightFormationAdvTalentInfoPop','FightFormationAdvTalentPanel','FightFormationAdvLobby',
             'NFightFormationAdvMainMasteryInfo','FightFormationAdvBuffDetailPanel',
@@ -61082,7 +61082,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.28',
+        integrationVersion: '0.9.29',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
