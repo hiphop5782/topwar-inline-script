@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.25';
+    const VERSION = '0.9.26';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.25';
+    const VERSION = '0.9.26';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.25';
+    const SALE_SCHEMA_VERSION = '0.9.26';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -11999,6 +11999,11 @@ function inspectCurrentProfileItems() {
             result.closed.push({name,ok:closed?.ok===true});
             if(!closed?.ok)return {...result,reason:`${name} 닫기 실패`};
         }
+        result.popupCleanup=await window.TOPWAR_STARTUP_POPUPS.close({
+            ignoreNames:['WorldServerListPanel','NWorldMinimap3D'],
+            progress:text=>log('조사 준비',text)
+        });
+        if(!result.popupCleanup.ok)return {...result,reason:result.popupCleanup.errors.join(' · ')};
         const blockers=panels().filter(node=>!(
             (detect().state===STATE.WORLD_MAP&&node.name==='WorldServerListPanel') ||
             (detect().state===STATE.WORLD_MINIMAP&&node.name==='NWorldMinimap3D')));
@@ -12006,6 +12011,8 @@ function inspectCurrentProfileItems() {
         const moved=await goto(STATE.BASE,options);
         result.movement=moved;
         if(!moved?.ok||detect().state!==STATE.BASE)return {...result,reason:moved?.reason||'기지 이동 확인 실패'};
+        result.basePopupCleanup=await window.TOPWAR_STARTUP_POPUPS.close({progress:text=>log('조사 준비',text)});
+        if(!result.basePopupCleanup.ok)return {...result,reason:result.basePopupCleanup.errors.join(' · ')};
         const remaining=panels();
         if(remaining.length)return {...result,reason:`기지 진입 후 열린 창 확인 필요: ${remaining.map(node=>node.name).join(', ')}`};
         const base=await saleWaitForNode('BuildingNode',{timeout:6000,minVisibleMs:650});
@@ -23707,7 +23714,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.25',
+        integrationVersion: '0.9.26',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

@@ -52,6 +52,7 @@ const installerEntries = [];
 for (const [id, relativePath] of modules) {
   let source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
   if (id === "characterTools") {
+    source = `${await readFile(path.join(repoRoot, "information/startup-popup-cleanup.js"), "utf8")}\n${source}`;
     const ht = await readFile(path.join(repoRoot, "information/ht-chip-collection.js"), "utf8");
     const htMap = JSON.parse(await readFile(path.join(repoRoot, "information/ht-chip-option-map.json"), "utf8"));
     const htRun = '  return collect(window.TOPWAR_HT_CHIP_OPTIONS||{});';

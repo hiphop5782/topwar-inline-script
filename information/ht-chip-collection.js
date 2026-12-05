@@ -60,6 +60,10 @@
         result.items=[...chips.values()];result.count=result.items.length;
         result.equippedCount=result.items.filter(c=>c.equipped).length;
         result.unequippedCount=result.count-result.equippedCount;
+        result.equippedMechas=[...new Set(result.items.filter(c=>c.equipped).map(c=>c.mechaId))].map(mechaId=>({
+            mechaId,
+            chips:result.items.filter(c=>c.equipped&&c.mechaId===mechaId).sort((a,b)=>a.position-b.position)
+        }));
         result.ok=result.complete&&result.restored&&result.errors.length===0;
         result.unknownOptionIds=[...new Set(result.items.flatMap(c=>[...c.baseOptions,...c.randomOptions]).filter(o=>!o.name).map(o=>o.id))];
         result.qualityIssues=result.unknownOptionIds.length?['OPTION_MAPPING_MISSING']:[];

@@ -8,7 +8,7 @@ function setup(initial, names=[], closeFails=false){
     const panels=names.map(name=>({name,path:'Home/UICanvas/PopLayer/Frame/CONTENT/'+name}));
     const moves=[],closed=[];
     const close=async name=>{closed.push(name);if(closeFails)return {ok:false};panels.splice(panels.findIndex(node=>node.name===name),1);return {ok:true};};
-    const context={STATE:{BASE:'BASE'},detect:()=>({state}),scene:()=>({}),walk:(root,fn)=>panels.forEach(fn),
+    const context={window:{TOPWAR_STARTUP_POPUPS:{close:async()=>({ok:true,closed:[]})}},STATE:{BASE:'BASE'},detect:()=>({state}),scene:()=>({}),walk:(root,fn)=>panels.forEach(fn),
         isActive:()=>true,nodePath:node=>node.path,
         closeSalePanelByName:close,closeOwnProfile:()=>close('UserInfoMainPanel'),
         goto:async target=>{moves.push(target);state=target;return {ok:true};},
