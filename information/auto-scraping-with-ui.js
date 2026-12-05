@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.21';
+    const VERSION = '0.9.22';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.21';
+    const VERSION = '0.9.22';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.21';
+    const SALE_SCHEMA_VERSION = '0.9.22';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -6462,6 +6462,7 @@ function inspectCurrentProfileItems() {
         { key: 'beasts', label: '초능력 동물·영역', implemented: true },
         { key: 'arsenal', label: '전문강화·무기장비 (육·해·공)', implemented: true },
         { key: 'formation', label: '군진·과학기술·특성', implemented: true },
+        { key: 'htChips', label: 'HT칩 전체·장착·옵션', implemented: true },
         { key: 'troopSpecs', label: '부대별 실제 전투 스펙', implemented: true }
     ]);
 
@@ -15522,6 +15523,26 @@ function inspectCurrentProfileItems() {
         });
     }
 
+    async function collectAccountHTChips(progress) {
+        const result = await window.TOPWAR_HT_CHIP_COLLECTION.collect({silentCopy:true,progress,
+            open: async () => {
+                const ready=await prepareAccountBase();if(!ready.ok)throw Error(ready.reason);
+                await openAccountBuildingFeature('mecha');
+                const main=findActiveNodeByName('MechaMainPanel')?.getComponent('MechaMainPanel');
+                if(typeof main?.onChipClick!=='function')throw Error('HT칩 진입 함수 없음');
+                main.onChipClick();
+                for(let i=0;i<30;i++){if(findActiveNodeByName('MechaChipPanel'))return;await new Promise(r=>setTimeout(r,100));}
+                throw Error('HT칩 목록 진입 실패');
+            },
+            close: async () => {
+                for(const name of ['MechaChipDetailPanel','MechaChipPanel','MechaMainPanel'])
+                    if(findActiveNodeByName(name)){const c=await closeSalePanelByName(name,{timeout:3000});if(c?.ok!==true)throw Error(name+' 닫기 실패');}
+                return prepareAccountBase();
+            }
+        });
+        return result;
+    }
+
     async function collectAdditionalCharacterData(notify) {
         const data = {};
         const tasks = [
@@ -15534,6 +15555,7 @@ function inspectCurrentProfileItems() {
                 open: () => openAccountBuildingFeature('formation'),
                 progress: text => notify('formation', 'running', {displayText: text})
             })],
+            ['htChips', () => collectAccountHTChips(text => notify('htChips','running',{displayText:text}))],
             ['troopSpecs', () => window.TOPWAR_TROOP_SPEC_COLLECTION.collect({merge:false,
                 progress: text => notify('troopSpecs', 'running', {displayText:text})
             })]
@@ -15561,6 +15583,7 @@ function inspectCurrentProfileItems() {
             const item = data[key];
             const summary = key === 'beasts' ? `보유 ${item.inventory?.count || 0}마리 · 활성 영역 ${item.activeFieldCount || 0}개` :
                 key === 'arsenal' ? `육·해·공 ${item.armies?.length || 0}군종` :
+                key === 'htChips' ? `전체 ${item.count||0}개 · 장착 ${item.equippedCount||0}개 · 미확인 옵션 ${item.unknownOptionIds?.length||0}종` :
                 key === 'troopSpecs' ? `완료 ${item.items?.filter(i=>i.ok).length || 0}부대 · 제외 ${item.skipped?.length || 0}부대` :
                 `군진 ${item.formations?.length || 0}종 · 과학기술 ${item.science?.items?.length || 0}종 · 특성 ${item.talents?.items?.length || 0}개`;
             notify(key, item.ok ? 'done' : 'error', {displayText: summary + (item.ok ? ' 수집 완료' : ' · 미완료'),
@@ -15612,7 +15635,7 @@ function inspectCurrentProfileItems() {
         if(!basePreparation.ok){
             const failure={ok:false,qualityOk:false,stage:'BASE_PREPARATION',reason:basePreparation.reason,
                 navigation:{basePreparation},schemaVersion:SALE_SCHEMA_VERSION,collectedAt:new Date().toISOString(),
-                pendingCollectors:['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation','troopSpecs']};
+                pendingCollectors:['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation','htChips','troopSpecs']};
             window.TOPWAR_CHARACTER_SALE_DATA=failure;
             return failure;
         }
@@ -23684,7 +23707,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.21',
+        integrationVersion: '0.9.22',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -23813,6 +23836,16 @@ function inspectCurrentProfileItems() {
                 collectCurrentHeroSkills(),
 
         collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
+        collectHTChips: progress => runProfileTask(async () => {
+            const result=await collectAccountHTChips(progress);
+            const sale=window.TOPWAR_CHARACTER_SALE_DATA;
+            if(sale){
+                sale.htChips=result;
+                const pending=new Set(sale.pendingCollectors||[]);pending.delete('htChips');if(!result.ok)pending.add('htChips');sale.pendingCollectors=[...pending];
+                window.TOPWAR_TROOP_SPEC_COLLECTION.mergeIntoCharacter(sale.troopSpecs||{ok:false,qualityOk:false});
+            }
+            return result;
+        }),
         collectTroopSpecs: options => runProfileTask(() => window.TOPWAR_TROOP_SPEC_COLLECTION.collect(options)),
         inspectAccountBag: () => runProfileTask(() => inspectAccountBag()),
         inspectBuildingFeature: feature => runProfileTask(() => inspectBuildingFeature(feature)),
@@ -24178,7 +24211,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', '부대 실전 조사']);
+    const activeToolLabels = new Set(['판매 정보 수집', 'HT칩 전체 조사']);
 
     function saleToolButton(
         label,
@@ -24288,6 +24321,16 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    const htChipButton = saleToolButton('HT칩 전체 조사', async () => {
+        htChipButton.disabled=true;
+        try {
+            const result=await window.TOPWAR_NAV.collectHTChips(text=>log('HT칩 조사',text));
+            const copied=await copyTextToClipboard(JSON.stringify(result,null,2));
+            alert('HT칩 조사 '+(result.ok?'완료':'미완료')+' · '+result.count+'개 · 장착 '+result.equippedCount+'개'+(copied.ok?'\n결과를 복사했습니다.':''));
+        }catch(error){recordError('HT칩 조사',error);alert(error.message);}
+        finally{htChipButton.disabled=false;}
+    });
 
     const troopSpecButton = saleToolButton('부대 실전 조사', async () => {
         troopSpecButton.disabled = true;

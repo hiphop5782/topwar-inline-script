@@ -16,7 +16,7 @@ function setup({failNumber=null}={}){
     ]};
     const sale={ok:true,qualityOk:true,pendingCollectors:[],profile:{summary:{ok:true}},heroes:{ok:true,detailQualityOk:true},
         inventory:{complete:true,close:{ok:true}},decorationCatalog:{complete:true,close:{ok:true}},
-        beasts:{ok:true,qualityOk:true},arsenal:{ok:true,qualityOk:true},formation:{ok:true,qualityOk:true},account:{missingFields:[]}};
+        beasts:{ok:true,qualityOk:true},arsenal:{ok:true,qualityOk:true},formation:{ok:true,qualityOk:true},htChips:{ok:true,qualityOk:true},account:{missingFields:[]}};
     const window={cc:{director:{getScene:()=>({activeInHierarchy:true,children:[],getComponent:()=>null})}},
         TOPWAR_CHARACTER_SALE_DATA:sale,
         TOPWAR_MARCH_LIVE_RUN:async options=>{

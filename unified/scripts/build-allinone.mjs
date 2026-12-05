@@ -52,6 +52,11 @@ const installerEntries = [];
 for (const [id, relativePath] of modules) {
   let source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
   if (id === "characterTools") {
+    const ht = await readFile(path.join(repoRoot, "information/ht-chip-collection.js"), "utf8");
+    const htMap = JSON.parse(await readFile(path.join(repoRoot, "information/ht-chip-option-map.json"), "utf8"));
+    const htRun = '  return collect(window.TOPWAR_HT_CHIP_OPTIONS||{});';
+    if (!ht.includes(htRun)) throw new Error('HT library auto-run boundary missing');
+    source = `window.TOPWAR_HT_CHIP_METADATA=${JSON.stringify(htMap)};\n${ht.replace(htRun, '  return window.TOPWAR_HT_CHIP_COLLECTION;')}\n${source}`;
     const presetLibrary = await readFile(path.join(repoRoot, "information/march-preset-survey.js"), "utf8");
     const liveLibrary = await readFile(path.join(repoRoot, "information/march-live-test.js"), "utf8");
     const troopLibrary = await readFile(path.join(repoRoot, "information/troop-spec-collection.js"), "utf8");

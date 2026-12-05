@@ -1,0 +1,349 @@
+{
+  "version": 1,
+  "options": {
+    "930000": {
+      "name": "전체 생명력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 2652,
+        "displayValue": 26.52
+      }
+    },
+    "930001": {
+      "name": "육군 생명력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "930002": {
+      "name": "해군 생명력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "930003": {
+      "name": "공군 생명력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "930100": {
+      "name": "전체 공격력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 5500,
+        "displayValue": 55
+      }
+    },
+    "930101": {
+      "name": "육군 공격력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "930102": {
+      "name": "해군 공격력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 4016,
+        "displayValue": 40.16
+      }
+    },
+    "930103": {
+      "name": "공군 공격력 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "932001": {
+      "name": "메카 공격력",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "932002": {
+      "name": "메카 생명력",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 2429,
+        "displayValue": 24.29
+      }
+    },
+    "932003": {
+      "name": "메카 데미지 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "932004": {
+      "name": "메카 데미지 감면",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "932005": {
+      "name": "메카 치명타율",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_CONFIRMED_DISPLAY",
+      "example": {
+        "rawValue": 2690,
+        "displayValue": 26.9
+      }
+    },
+    "932006": {
+      "name": "메카 치명타 데미지",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 252,
+        "displayValue": 2.52
+      }
+    },
+    "932007": {
+      "name": "메카 철벽",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 100,
+        "displayValue": 1
+      }
+    },
+    "932010": {
+      "name": "메카 방어도",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 1356,
+        "displayValue": 13.56
+      }
+    },
+    "932017": {
+      "name": "전군 원소 향상",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 112,
+        "displayValue": 1.12
+      }
+    },
+    "932018": {
+      "name": "육군 원소 향상",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 223,
+        "displayValue": 2.23
+      }
+    },
+    "932019": {
+      "name": "해군 원소 향상",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 155,
+        "displayValue": 1.55
+      }
+    },
+    "932020": {
+      "name": "공군 원소 향상",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 160,
+        "displayValue": 1.6
+      }
+    },
+    "932021": {
+      "name": "메카 원소 향상",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 959,
+        "displayValue": 9.59
+      }
+    },
+    "932022": {
+      "name": "전군 원소 저항",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 207,
+        "displayValue": 2.07
+      }
+    },
+    "932023": {
+      "name": "육군 원소 저항",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 492,
+        "displayValue": 4.92
+      }
+    },
+    "932024": {
+      "name": "해군 원소 저항",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 733,
+        "displayValue": 7.33
+      }
+    },
+    "932025": {
+      "name": "공군 원소 저항",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 184,
+        "displayValue": 1.84
+      }
+    },
+    "932026": {
+      "name": "메카 원소 저항",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 530,
+        "displayValue": 5.3
+      }
+    },
+    "932028": {
+      "name": "메카 실드 획득",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "932029": {
+      "name": "메카 공격 속도",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "980101": {
+      "name": "육군 데미지 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "980102": {
+      "name": "해군 데미지 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 436,
+        "displayValue": 4.36
+      }
+    },
+    "980103": {
+      "name": "공군 데미지 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "990202": {
+      "name": "전체 방어도 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 1197,
+        "displayValue": 11.97
+      }
+    },
+    "990203": {
+      "name": "육군 방어도 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "990204": {
+      "name": "해군 방어도 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 822,
+        "displayValue": 8.22
+      }
+    },
+    "990205": {
+      "name": "공군 방어도 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"
+    },
+    "1001001": {
+      "name": "전체 데미지 증가",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 3173,
+        "displayValue": 31.73
+      }
+    },
+    "1101015": {
+      "name": "육군 데미지 감면",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 979,
+        "displayValue": 9.79
+      }
+    },
+    "1101016": {
+      "name": "해군 데미지 감면",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 1162,
+        "displayValue": 11.62
+      }
+    },
+    "1101017": {
+      "name": "공군 데미지 감면",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 414,
+        "displayValue": 4.14
+      }
+    },
+    "1101040": {
+      "name": "전체 데미지 감면",
+      "unit": "%",
+      "rawDivisor": 100,
+      "verifiedBy": "USER_SCREENSHOT",
+      "example": {
+        "rawValue": 823,
+        "displayValue": 8.23
+      }
+    }
+  }
+}

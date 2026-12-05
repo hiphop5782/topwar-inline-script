@@ -37148,9 +37148,9 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         sale.troopSpecs=result;
         const pending=new Set(sale.pendingCollectors||[]);pending.delete('troopSpecs');if(!result.ok)pending.add('troopSpecs');sale.pendingCollectors=[...pending];
         sale.ok=[sale.profile?.summary?.ok,sale.heroes?.ok,sale.inventory?.complete,sale.inventory?.close?.ok,
-            sale.decorationCatalog?.complete,sale.decorationCatalog?.close?.ok,sale.beasts?.ok,sale.arsenal?.ok,sale.formation?.ok,result.ok].every(v=>v===true);
+            sale.decorationCatalog?.complete,sale.decorationCatalog?.close?.ok,sale.beasts?.ok,sale.arsenal?.ok,sale.formation?.ok,sale.htChips?.ok,result.ok].every(v=>v===true);
         sale.qualityOk=sale.ok&&sale.heroes?.detailQualityOk===true&&sale.beasts?.qualityOk===true&&sale.arsenal?.qualityOk===true&&
-            sale.formation?.qualityOk===true&&result.qualityOk===true&&!sale.account?.missingFields?.length&&!sale.decorationCatalog?.effectClassificationWarnings?.length;
+            sale.formation?.qualityOk===true&&sale.htChips?.qualityOk===true&&result.qualityOk===true&&!sale.account?.missingFields?.length&&!sale.decorationCatalog?.effectClassificationWarnings?.length;
         return true;
     }
     window.TOPWAR_TROOP_SPEC_COLLECTION={mergeIntoCharacter,async collect(options={}){
@@ -37211,6 +37211,83 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
     }};
 })();
 
+window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":2652,"displayValue":26.52}},"930001":{"name":"육군 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930002":{"name":"해군 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930003":{"name":"공군 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930100":{"name":"전체 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":5500,"displayValue":55}},"930101":{"name":"육군 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930102":{"name":"해군 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":4016,"displayValue":40.16}},"930103":{"name":"공군 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932001":{"name":"메카 공격력","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932002":{"name":"메카 생명력","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":2429,"displayValue":24.29}},"932003":{"name":"메카 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932004":{"name":"메카 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932005":{"name":"메카 치명타율","unit":"%","rawDivisor":100,"verifiedBy":"USER_CONFIRMED_DISPLAY","example":{"rawValue":2690,"displayValue":26.9}},"932006":{"name":"메카 치명타 데미지","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":252,"displayValue":2.52}},"932007":{"name":"메카 철벽","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":100,"displayValue":1}},"932010":{"name":"메카 방어도","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":1356,"displayValue":13.56}},"932017":{"name":"전군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":112,"displayValue":1.12}},"932018":{"name":"육군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":223,"displayValue":2.23}},"932019":{"name":"해군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":155,"displayValue":1.55}},"932020":{"name":"공군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":160,"displayValue":1.6}},"932021":{"name":"메카 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":959,"displayValue":9.59}},"932022":{"name":"전군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":207,"displayValue":2.07}},"932023":{"name":"육군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":492,"displayValue":4.92}},"932024":{"name":"해군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":733,"displayValue":7.33}},"932025":{"name":"공군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":184,"displayValue":1.84}},"932026":{"name":"메카 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":530,"displayValue":5.3}},"932028":{"name":"메카 실드 획득","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932029":{"name":"메카 공격 속도","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"980101":{"name":"육군 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"980102":{"name":"해군 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":436,"displayValue":4.36}},"980103":{"name":"공군 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"990202":{"name":"전체 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":1197,"displayValue":11.97}},"990203":{"name":"육군 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"990204":{"name":"해군 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":822,"displayValue":8.22}},"990205":{"name":"공군 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"1001001":{"name":"전체 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":3173,"displayValue":31.73}},"1101015":{"name":"육군 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":979,"displayValue":9.79}},"1101016":{"name":"해군 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":1162,"displayValue":11.62}},"1101017":{"name":"공군 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":414,"displayValue":4.14}},"1101040":{"name":"전체 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":823,"displayValue":8.23}}}};
+/* HT chip inventory test. Visits seven display tabs; never equips, upgrades or changes schemes. */
+(() => {
+  async function collect(options={}) {
+    if(window.TOPWAR_HT_CHIP_RUNNING)throw Error('HT칩 조사 진행 중');
+    const cc=window.cc, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    const result={version:1,purpose:'HT_CHIP_COLLECTION',ok:false,qualityOk:false,complete:false,items:[],tabs:[],errors:[],restored:false};
+    function find(type){const stack=[cc?.director?.getScene()];while(stack.length){const n=stack.pop();if(!n?.activeInHierarchy)continue;
+        const c=n.getComponent(type);if(c)return c;stack.push(...(n.children||[]));}return null;}
+    const chips=new Map();let panel,initialTab;
+    function read(chip){
+        if(!chip)return;
+        if(chip.id==null||!chip.cfg)throw Error('칩 ID 또는 설정 데이터 누락');
+        const buff=method=>{
+            if(typeof chip[method]!=='function')throw Error('칩 옵션 함수 누락: '+method);
+            return chip[method]().filter(b=>String(b.buffId||'').trim()).map(b=>{
+                if(!Number.isFinite(b.num))throw Error('옵션 수치 확인 실패: '+b.buffId);
+                const meta=window.TOPWAR_HT_CHIP_METADATA?.options?.[String(b.buffId)];
+                return {id:String(b.buffId),rawValue:b.num,name:meta?.name||null,unit:meta?.unit||null,value:meta?b.num/meta.rawDivisor:null};
+            });
+        };
+        const cfg=chip.cfg;
+        chips.set(String(chip.id),{id:String(chip.id),chipId:chip.chipId,level:chip.level,exp:chip.exp,
+            mechaId:chip.mechaId,equipped:Number(chip.mechaId)>0,locked:Number(chip.state)===1,
+            reservation:chip.reservation,refineTimes:chip.refineTimes,
+            position:cfg.position,type:cfg.chip_type,color:cfg.color,setId:cfg.set_id,setGroupId:cfg.set_group_id,
+            nameKey:cfg.chip_name,coreSkillId:cfg.core_chip_skill||null,isExpChip:Number(cfg.exp_chip)===1,
+            baseOptions:buff('getChipBuff'),randomOptions:buff('getRanBuff'),
+            rndAttrs:chip.rndAttrs,otherRndAttrs:chip.otherRndAttrs});
+    }
+    window.TOPWAR_HT_CHIP_RUNNING=true;
+    try{
+        await options.open?.();
+        panel=find('MechaChipPanel');if(!panel)throw Error('HT칩 목록 화면을 열어 주세요.');
+        if(find('MechaChipDetailPanel'))throw Error('칩 상세창을 닫고 목록에서 실행해 주세요.');
+        initialTab=panel._selectBagTab;
+        if(!Number.isInteger(initialTab)||initialTab<0||initialTab>6)throw Error('원래 슬롯 탭 확인 실패');
+        if(Number(panel._curScreenChipSchemesIndex)!==0)throw Error('칩 목록의 세트 필터를 전체로 설정해 주세요.');
+        const total=String(panel.chipCountLabel?.string||'').replace(/,/g,'').match(/(\d+)\s*\/\s*(\d+)/);
+        if(!total)throw Error('전체 보유 칩 수 확인 실패');
+        result.sourceCount=Number(total[1]);result.selectedMecha=panel._mechaDataId;
+        for(let tab=0;tab<7;tab++){
+            panel.setBagTab(tab);await sleep(250);
+            if(panel._selectBagTab!==tab)throw Error(tab+'번 슬롯 전환 실패');
+            if(Number(panel._curScreenChipSchemesIndex)!==0)throw Error('조사 중 세트 필터 변경 감지');
+            const rows=(panel._bagChip||[]).filter(Boolean);
+            for(const chip of rows)read(chip);
+            panel._mechaChipMap?.forEach(read);
+            result.tabs.push({position:tab,bagCount:rows.length,uniqueCount:chips.size});
+            options.progress?.('슬롯 '+tab+' 완료 · '+chips.size+'/'+result.sourceCount+'개');
+        }
+        result.complete=chips.size===result.sourceCount;
+        if(!result.complete)result.errors.push('전체 수량 불일치: '+chips.size+'/'+result.sourceCount);
+    }catch(e){result.errors.push(e.message||String(e));}
+    finally{
+        if(panel&&Number.isInteger(initialTab))try{
+            panel.setBagTab(initialTab);await sleep(250);result.restored=panel._selectBagTab===initialTab;
+            if(!result.restored)result.errors.push('원래 슬롯 탭 복원 실패');
+        }catch(e){result.errors.push('탭 복원: '+e.message);}
+        result.items=[...chips.values()];result.count=result.items.length;
+        result.equippedCount=result.items.filter(c=>c.equipped).length;
+        result.unequippedCount=result.count-result.equippedCount;
+        result.ok=result.complete&&result.restored&&result.errors.length===0;
+        result.unknownOptionIds=[...new Set(result.items.flatMap(c=>[...c.baseOptions,...c.randomOptions]).filter(o=>!o.name).map(o=>o.id))];
+        result.qualityIssues=result.unknownOptionIds.length?['OPTION_MAPPING_MISSING']:[];
+        if(options.close)try{result.cleanup=await options.close();if(result.cleanup?.ok!==true){result.ok=false;result.errors.push('HT 화면 정리 실패');}}catch(e){result.ok=false;result.errors.push('HT 화면 정리: '+e.message);}
+        result.qualityOk=result.ok&&result.qualityIssues.length===0;
+        window.TOPWAR_HT_CHIP_DATA=result;window.TOPWAR_HT_CHIP_RUNNING=false;
+        const json=JSON.stringify(result,null,2);console.log(json);
+        if(!options.silentCopy)try{if(typeof copy==='function')copy(json);else await navigator.clipboard.writeText(json);}catch{}
+    }
+    return result;
+  }
+  window.TOPWAR_HT_CHIP_COLLECTION={collect};
+  return window.TOPWAR_HT_CHIP_COLLECTION;
+})();
+
 (() => {
     'use strict';
     const installation = {};
@@ -37234,7 +37311,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.21';
+    const VERSION = '0.9.22';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41739,7 +41816,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
      * ============================================================ */
 
 
-    const VERSION = '0.9.21';
+    const VERSION = '0.9.22';
 
 
     const TAB_ORDER = [
@@ -43648,7 +43725,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.21';
+    const SALE_SCHEMA_VERSION = '0.9.22';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -43675,6 +43752,7 @@ function inspectCurrentProfileItems() {
         { key: 'beasts', label: '초능력 동물·영역', implemented: true },
         { key: 'arsenal', label: '전문강화·무기장비 (육·해·공)', implemented: true },
         { key: 'formation', label: '군진·과학기술·특성', implemented: true },
+        { key: 'htChips', label: 'HT칩 전체·장착·옵션', implemented: true },
         { key: 'troopSpecs', label: '부대별 실제 전투 스펙', implemented: true }
     ]);
 
@@ -52735,6 +52813,26 @@ function inspectCurrentProfileItems() {
         });
     }
 
+    async function collectAccountHTChips(progress) {
+        const result = await window.TOPWAR_HT_CHIP_COLLECTION.collect({silentCopy:true,progress,
+            open: async () => {
+                const ready=await prepareAccountBase();if(!ready.ok)throw Error(ready.reason);
+                await openAccountBuildingFeature('mecha');
+                const main=findActiveNodeByName('MechaMainPanel')?.getComponent('MechaMainPanel');
+                if(typeof main?.onChipClick!=='function')throw Error('HT칩 진입 함수 없음');
+                main.onChipClick();
+                for(let i=0;i<30;i++){if(findActiveNodeByName('MechaChipPanel'))return;await new Promise(r=>setTimeout(r,100));}
+                throw Error('HT칩 목록 진입 실패');
+            },
+            close: async () => {
+                for(const name of ['MechaChipDetailPanel','MechaChipPanel','MechaMainPanel'])
+                    if(findActiveNodeByName(name)){const c=await closeSalePanelByName(name,{timeout:3000});if(c?.ok!==true)throw Error(name+' 닫기 실패');}
+                return prepareAccountBase();
+            }
+        });
+        return result;
+    }
+
     async function collectAdditionalCharacterData(notify) {
         const data = {};
         const tasks = [
@@ -52747,6 +52845,7 @@ function inspectCurrentProfileItems() {
                 open: () => openAccountBuildingFeature('formation'),
                 progress: text => notify('formation', 'running', {displayText: text})
             })],
+            ['htChips', () => collectAccountHTChips(text => notify('htChips','running',{displayText:text}))],
             ['troopSpecs', () => window.TOPWAR_TROOP_SPEC_COLLECTION.collect({merge:false,
                 progress: text => notify('troopSpecs', 'running', {displayText:text})
             })]
@@ -52774,6 +52873,7 @@ function inspectCurrentProfileItems() {
             const item = data[key];
             const summary = key === 'beasts' ? `보유 ${item.inventory?.count || 0}마리 · 활성 영역 ${item.activeFieldCount || 0}개` :
                 key === 'arsenal' ? `육·해·공 ${item.armies?.length || 0}군종` :
+                key === 'htChips' ? `전체 ${item.count||0}개 · 장착 ${item.equippedCount||0}개 · 미확인 옵션 ${item.unknownOptionIds?.length||0}종` :
                 key === 'troopSpecs' ? `완료 ${item.items?.filter(i=>i.ok).length || 0}부대 · 제외 ${item.skipped?.length || 0}부대` :
                 `군진 ${item.formations?.length || 0}종 · 과학기술 ${item.science?.items?.length || 0}종 · 특성 ${item.talents?.items?.length || 0}개`;
             notify(key, item.ok ? 'done' : 'error', {displayText: summary + (item.ok ? ' 수집 완료' : ' · 미완료'),
@@ -52825,7 +52925,7 @@ function inspectCurrentProfileItems() {
         if(!basePreparation.ok){
             const failure={ok:false,qualityOk:false,stage:'BASE_PREPARATION',reason:basePreparation.reason,
                 navigation:{basePreparation},schemaVersion:SALE_SCHEMA_VERSION,collectedAt:new Date().toISOString(),
-                pendingCollectors:['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation','troopSpecs']};
+                pendingCollectors:['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation','htChips','troopSpecs']};
             window.TOPWAR_CHARACTER_SALE_DATA=failure;
             return failure;
         }
@@ -60897,7 +60997,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.21',
+        integrationVersion: '0.9.22',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -61026,6 +61126,16 @@ function inspectCurrentProfileItems() {
                 collectCurrentHeroSkills(),
 
         collectTitanSweep: options => runProfileTask(() => collectTitanSweep(options)),
+        collectHTChips: progress => runProfileTask(async () => {
+            const result=await collectAccountHTChips(progress);
+            const sale=window.TOPWAR_CHARACTER_SALE_DATA;
+            if(sale){
+                sale.htChips=result;
+                const pending=new Set(sale.pendingCollectors||[]);pending.delete('htChips');if(!result.ok)pending.add('htChips');sale.pendingCollectors=[...pending];
+                window.TOPWAR_TROOP_SPEC_COLLECTION.mergeIntoCharacter(sale.troopSpecs||{ok:false,qualityOk:false});
+            }
+            return result;
+        }),
         collectTroopSpecs: options => runProfileTask(() => window.TOPWAR_TROOP_SPEC_COLLECTION.collect(options)),
         inspectAccountBag: () => runProfileTask(() => inspectAccountBag()),
         inspectBuildingFeature: feature => runProfileTask(() => inspectBuildingFeature(feature)),
@@ -61391,7 +61501,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', '부대 실전 조사']);
+    const activeToolLabels = new Set(['판매 정보 수집', 'HT칩 전체 조사']);
 
     function saleToolButton(
         label,
@@ -61501,6 +61611,16 @@ function inspectCurrentProfileItems() {
                 (copied.ok ? '\n결과를 복사했습니다.' : '\n콘솔 결과를 확인해 주세요.'));
         });
     }
+
+    const htChipButton = saleToolButton('HT칩 전체 조사', async () => {
+        htChipButton.disabled=true;
+        try {
+            const result=await window.TOPWAR_NAV.collectHTChips(text=>log('HT칩 조사',text));
+            const copied=await copyTextToClipboard(JSON.stringify(result,null,2));
+            alert('HT칩 조사 '+(result.ok?'완료':'미완료')+' · '+result.count+'개 · 장착 '+result.equippedCount+'개'+(copied.ok?'\n결과를 복사했습니다.':''));
+        }catch(error){recordError('HT칩 조사',error);alert(error.message);}
+        finally{htChipButton.disabled=false;}
+    });
 
     const troopSpecButton = saleToolButton('부대 실전 조사', async () => {
         troopSpecButton.disabled = true;

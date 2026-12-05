@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../../information/ht-chip-collection.js',import.meta.url),'utf8');
+const metadata=JSON.parse(fs.readFileSync(new URL('../../information/ht-chip-option-map.json',import.meta.url),'utf8'));
+async function run({total=7,unknown=false,closeOk=true}={}) {
+    const chips=Array.from({length:7},(_,position)=>({id:'900719925474099'+position,chipId:100+position,level:25,
+        mechaId:position===0?1007:0,cfg:{position,chip_type:2,color:5,set_id:1},
+        getChipBuff:()=>[{buffId:unknown?'unknown':'932001',num:5500}],getRanBuff:()=>[]}));
+    const panel={_selectBagTab:3,_curScreenChipSchemesIndex:0,_mechaDataId:1007,chipCountLabel:{string:total+'/3000'},
+        _bagChip:[chips[3]],_mechaChipMap:new Map([[0,chips[0]]]),
+        setBagTab(tab){this._selectBagTab=tab;this._bagChip=[chips[tab]];}};
+    const root={activeInHierarchy:true,children:[],getComponent:t=>t==='MechaChipPanel'?panel:null};
+    const window={cc:{director:{getScene:()=>root}},TOPWAR_HT_CHIP_METADATA:metadata};
+    const ctx=vm.createContext({window,console:{log(){}},setTimeout:fn=>fn(),navigator:{clipboard:{writeText:async()=>{}}}});
+    vm.runInContext(source.replace('  return collect(window.TOPWAR_HT_CHIP_OPTIONS||{});','  return window.TOPWAR_HT_CHIP_COLLECTION;'),ctx);
+    assert.equal(window.TOPWAR_HT_CHIP_DATA,undefined);
+    const result=await window.TOPWAR_HT_CHIP_COLLECTION.collect({silentCopy:true,close:async()=>({ok:closeOk})});
+    assert.equal(panel._selectBagTab,3);return result;
+}
+test('seven slot sweep deduplicates equipped chip, maps options and restores original tab',async()=>{
+    const r=await run();assert.equal(r.ok,true);assert.equal(r.qualityOk,true);assert.equal(r.count,7);
+    assert.equal(r.equippedCount,1);assert.equal(r.items[0].baseOptions[0].value,55);
+    assert.equal(typeof r.items[0].id,'string');assert.equal(r.tabs.length,7);
+});
+test('inventory count mismatch cannot succeed',async()=>{const r=await run({total:8});assert.equal(r.ok,false);assert.equal(r.complete,false);});
+test('unknown option preserves raw value and fails quality',async()=>{const r=await run({unknown:true});assert.equal(r.ok,true);assert.equal(r.qualityOk,false);assert.deepEqual([...r.unknownOptionIds],['unknown']);});
+test('cleanup failure cannot succeed',async()=>{const r=await run({closeOk:false});assert.equal(r.ok,false);assert.equal(r.qualityOk,false);});

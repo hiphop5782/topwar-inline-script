@@ -14,9 +14,9 @@
         sale.troopSpecs=result;
         const pending=new Set(sale.pendingCollectors||[]);pending.delete('troopSpecs');if(!result.ok)pending.add('troopSpecs');sale.pendingCollectors=[...pending];
         sale.ok=[sale.profile?.summary?.ok,sale.heroes?.ok,sale.inventory?.complete,sale.inventory?.close?.ok,
-            sale.decorationCatalog?.complete,sale.decorationCatalog?.close?.ok,sale.beasts?.ok,sale.arsenal?.ok,sale.formation?.ok,result.ok].every(v=>v===true);
+            sale.decorationCatalog?.complete,sale.decorationCatalog?.close?.ok,sale.beasts?.ok,sale.arsenal?.ok,sale.formation?.ok,sale.htChips?.ok,result.ok].every(v=>v===true);
         sale.qualityOk=sale.ok&&sale.heroes?.detailQualityOk===true&&sale.beasts?.qualityOk===true&&sale.arsenal?.qualityOk===true&&
-            sale.formation?.qualityOk===true&&result.qualityOk===true&&!sale.account?.missingFields?.length&&!sale.decorationCatalog?.effectClassificationWarnings?.length;
+            sale.formation?.qualityOk===true&&sale.htChips?.qualityOk===true&&result.qualityOk===true&&!sale.account?.missingFields?.length&&!sale.decorationCatalog?.effectClassificationWarnings?.length;
         return true;
     }
     window.TOPWAR_TROOP_SPEC_COLLECTION={mergeIntoCharacter,async collect(options={}){
