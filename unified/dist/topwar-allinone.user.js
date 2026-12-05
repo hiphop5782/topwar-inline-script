@@ -37306,7 +37306,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.22';
+    const VERSION = '0.9.23';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41811,7 +41811,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.22';
+    const VERSION = '0.9.23';
 
 
     const TAB_ORDER = [
@@ -43720,7 +43720,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.22';
+    const SALE_SCHEMA_VERSION = '0.9.23';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -60992,7 +60992,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.22',
+        integrationVersion: '0.9.23',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -61610,7 +61610,7 @@ function inspectCurrentProfileItems() {
     const htChipButton = saleToolButton('HT칩 전체 조사', async () => {
         htChipButton.disabled=true;
         try {
-            const result=await window.TOPWAR_NAV.collectHTChips(text=>log('HT칩 조사',text));
+            const result=await api.collectHTChips(text=>log('HT칩 조사',text));
             const copied=await copyTextToClipboard(JSON.stringify(result,null,2));
             alert('HT칩 조사 '+(result.ok?'완료':'미완료')+' · '+result.count+'개 · 장착 '+result.equippedCount+'개'+(copied.ok?'\n결과를 복사했습니다.':''));
         }catch(error){recordError('HT칩 조사',error);alert(error.message);}

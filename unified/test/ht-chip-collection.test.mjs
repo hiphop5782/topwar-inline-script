@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../../information/ht-chip-collection.js',import.meta.url),'utf8');
 const metadata=JSON.parse(fs.readFileSync(new URL('../../information/ht-chip-option-map.json',import.meta.url),'utf8'));
+test('HT button uses its own character API after unified UI restores navigation API',()=>{
+    const ui=fs.readFileSync(new URL('../../information/auto-scraping-with-ui.js',import.meta.url),'utf8');
+    const handler=ui.slice(ui.indexOf("const htChipButton ="),ui.indexOf('const troopSpecButton ='));
+    assert.ok(handler.includes('await api.collectHTChips('));
+    assert.ok(!handler.includes('window.TOPWAR_NAV.collectHTChips'));
+});
 async function run({total=7,unknown=false,closeOk=true}={}) {
     const chips=Array.from({length:7},(_,position)=>({id:'900719925474099'+position,chipId:100+position,level:25,
         mechaId:position===0?1007:0,cfg:{position,chip_type:2,color:5,set_id:1},
