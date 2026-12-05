@@ -1,5 +1,25 @@
 /* HT chip inventory test. Visits seven display tabs; never equips, upgrades or changes schemes. */
 (() => {
+  function readMothership(main) {
+    const mecha=(main._mechaList||[]).find(m=>Number(m.mechaId)===1008);
+    if(!mecha)return {ok:false,reason:'모함 설정 데이터 없음'};
+    if(Number(main._curSelectMecha)!==1008)return {ok:false,reason:'모함 선택 상태 확인 실패'};
+    const skills=(main._skillState||[]).filter(s=>Number(s.belongMechaId)===1008).map(s=>({
+        skillId:String(s.mechaSkillId),unlocked:s.isOpen===true,currentParts:Number(s.curFixCount),requiredParts:Number(s.needFixCount)}));
+    const counts=String(mecha.mechaCfg.bonus_need_count||'').split('|').map(Number);
+    const effects=String(mecha.mechaCfg.bonus_effect||'').split('|');
+    const stages=counts.map((requiredParts,index)=>{
+        const skillIds=(effects[index]||'').split(',').filter(Boolean);
+        const matches=skillIds.map(id=>skills.find(s=>s.skillId===id&&s.requiredParts===requiredParts));
+        return {stage:index+1,requiredParts,skillIds,unlocked:matches.every(Boolean)?matches.every(s=>s.unlocked):null};
+    });
+    const currentParts=skills[0]?.currentParts;
+    const ok=stages.length>0&&stages.every(s=>s.requiredParts>0&&s.skillIds.length&&s.unlocked!==null)&&
+        Number.isInteger(currentParts)&&skills.every(s=>s.currentParts===currentParts&&s.unlocked===(currentParts>=s.requiredParts));
+    return {ok,mechaId:1008,owned:!!mecha.mechaServerData,currentParts,totalParts:String(mecha.mechaCfg.position).split('|').length,
+        unlockedStage:ok?stages.filter(s=>s.unlocked).length:null,totalStages:stages.length,stages,skills,
+        ...(!ok?{reason:'모함 단계·스킬 해제 상태 불일치'}:{})};
+  }
   async function collect(options={}) {
     if(window.TOPWAR_HT_CHIP_RUNNING)throw Error('HT칩 조사 진행 중');
     const cc=window.cc, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -29,7 +49,8 @@
     }
     window.TOPWAR_HT_CHIP_RUNNING=true;
     try{
-        await options.open?.();
+        const opened=await options.open?.();
+        if(opened?.mothership)result.mothership=opened.mothership;
         panel=find('MechaChipPanel');if(!panel)throw Error('HT칩 목록 화면을 열어 주세요.');
         if(find('MechaChipDetailPanel'))throw Error('칩 상세창을 닫고 목록에서 실행해 주세요.');
         initialTab=panel._selectBagTab;
@@ -67,6 +88,7 @@
         result.ok=result.complete&&result.restored&&result.errors.length===0;
         result.unknownOptionIds=[...new Set(result.items.flatMap(c=>[...c.baseOptions,...c.randomOptions]).filter(o=>!o.name).map(o=>o.id))];
         result.qualityIssues=result.unknownOptionIds.length?['OPTION_MAPPING_MISSING']:[];
+        if(options.requireMothership&&result.mothership?.ok!==true)result.qualityIssues.push('MOTHERSHIP_STAGE_UNCONFIRMED');
         if(options.close)try{result.cleanup=await options.close();if(result.cleanup?.ok!==true){result.ok=false;result.errors.push('HT 화면 정리 실패');}}catch(e){result.ok=false;result.errors.push('HT 화면 정리: '+e.message);}
         result.qualityOk=result.ok&&result.qualityIssues.length===0;
         window.TOPWAR_HT_CHIP_DATA=result;window.TOPWAR_HT_CHIP_RUNNING=false;
@@ -75,6 +97,6 @@
     }
     return result;
   }
-  window.TOPWAR_HT_CHIP_COLLECTION={collect};
+  window.TOPWAR_HT_CHIP_COLLECTION={collect,readMothership};
   return collect(window.TOPWAR_HT_CHIP_OPTIONS||{});
 })();

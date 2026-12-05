@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.26';
+    const VERSION = '0.9.27';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.26';
+    const VERSION = '0.9.27';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.26';
+    const SALE_SCHEMA_VERSION = '0.9.27';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -15531,14 +15531,25 @@ function inspectCurrentProfileItems() {
     }
 
     async function collectAccountHTChips(progress) {
-        const result = await window.TOPWAR_HT_CHIP_COLLECTION.collect({silentCopy:true,progress,
+        const result = await window.TOPWAR_HT_CHIP_COLLECTION.collect({silentCopy:true,progress,requireMothership:true,
             open: async () => {
                 const ready=await prepareAccountBase();if(!ready.ok)throw Error(ready.reason);
                 await openAccountBuildingFeature('mecha');
                 const main=findActiveNodeByName('MechaMainPanel')?.getComponent('MechaMainPanel');
                 if(typeof main?.onChipClick!=='function')throw Error('HT칩 진입 함수 없음');
+                const initial=main._curSelectMecha;
+                let mothership;
+                try {
+                    if(typeof main.cellSelectCall!=='function')throw Error('모함 화면 선택 기능 없음');
+                    progress?.('메카모함 단계 해제 상태 조사');
+                    main.cellSelectCall(1008);await new Promise(r=>setTimeout(r,250));
+                    mothership=window.TOPWAR_HT_CHIP_COLLECTION.readMothership(main);
+                } finally {
+                    main.cellSelectCall(initial);await new Promise(r=>setTimeout(r,250));
+                    if(main._curSelectMecha!==initial)throw Error('원래 메카 선택 복원 실패');
+                }
                 main.onChipClick();
-                for(let i=0;i<30;i++){if(findActiveNodeByName('MechaChipPanel'))return;await new Promise(r=>setTimeout(r,100));}
+                for(let i=0;i<30;i++){if(findActiveNodeByName('MechaChipPanel'))return {mothership};await new Promise(r=>setTimeout(r,100));}
                 throw Error('HT칩 목록 진입 실패');
             },
             close: async () => {
@@ -23714,7 +23725,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.26',
+        integrationVersion: '0.9.27',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

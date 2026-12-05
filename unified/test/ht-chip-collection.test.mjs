@@ -37,3 +37,15 @@ test('stop preserves partial chip results, restores tab and performs cleanup',as
     const r=await run({cancelAfter:1});assert.equal(r.cancelled,true);assert.equal(r.ok,false);
     assert.equal(r.count,2);assert.equal(r.tabs.length,2);assert.equal(r.restored,true);assert.equal(r.cleanup.ok,true);
 });
+test('mothership reports four of six unlock stages for six repaired parts, not seven skills as seven stages',()=>{
+    const window={};vm.runInNewContext(source.replace('  return collect(window.TOPWAR_HT_CHIP_OPTIONS||{});','  return window.TOPWAR_HT_CHIP_COLLECTION;'),{window});
+    const cfg={position:'1|2|3|4|5|6|7|8|9',bonus_need_count:'1|2|4|6|7|9',bonus_effect:'107007,107001|107002|107003|107004|107005|107006'};
+    const ids=['107007','107001','107002','107003','107004','107005','107006'],counts=[1,1,2,4,6,7,9];
+    const main={_curSelectMecha:1008,_mechaList:[{mechaId:1008,mechaCfg:cfg,mechaServerData:{level:101}}],
+        _skillState:ids.map((id,i)=>({mechaSkillId:id,belongMechaId:1008,curFixCount:6,needFixCount:counts[i],isOpen:counts[i]<=6}))};
+    const r=window.TOPWAR_HT_CHIP_COLLECTION.readMothership(main);
+    assert.equal(r.ok,true);assert.equal(r.unlockedStage,4);assert.equal(r.totalStages,6);assert.equal(r.currentParts,6);
+    assert.equal(r.stages[4].unlocked,false);assert.equal(r.stages[5].unlocked,false);
+    main._skillState[0].isOpen=false;assert.equal(window.TOPWAR_HT_CHIP_COLLECTION.readMothership(main).ok,false);
+    main._curSelectMecha=1007;assert.equal(window.TOPWAR_HT_CHIP_COLLECTION.readMothership(main).ok,false);
+});

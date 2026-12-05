@@ -37220,6 +37220,26 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
 window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":2652,"displayValue":26.52}},"930001":{"name":"육군 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930002":{"name":"해군 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930003":{"name":"공군 생명력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930100":{"name":"전체 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":5500,"displayValue":55}},"930101":{"name":"육군 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"930102":{"name":"해군 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":4016,"displayValue":40.16}},"930103":{"name":"공군 공격력 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932001":{"name":"메카 공격력","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932002":{"name":"메카 생명력","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":2429,"displayValue":24.29}},"932003":{"name":"메카 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932004":{"name":"메카 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932005":{"name":"메카 치명타율","unit":"%","rawDivisor":100,"verifiedBy":"USER_CONFIRMED_DISPLAY","example":{"rawValue":2690,"displayValue":26.9}},"932006":{"name":"메카 치명타 데미지","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":252,"displayValue":2.52}},"932007":{"name":"메카 철벽","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":100,"displayValue":1}},"932010":{"name":"메카 방어도","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":1356,"displayValue":13.56}},"932017":{"name":"전군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":112,"displayValue":1.12}},"932018":{"name":"육군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":223,"displayValue":2.23}},"932019":{"name":"해군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":155,"displayValue":1.55}},"932020":{"name":"공군 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":160,"displayValue":1.6}},"932021":{"name":"메카 원소 향상","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":959,"displayValue":9.59}},"932022":{"name":"전군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":207,"displayValue":2.07}},"932023":{"name":"육군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":492,"displayValue":4.92}},"932024":{"name":"해군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":733,"displayValue":7.33}},"932025":{"name":"공군 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":184,"displayValue":1.84}},"932026":{"name":"메카 원소 저항","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":530,"displayValue":5.3}},"932028":{"name":"메카 실드 획득","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"932029":{"name":"메카 공격 속도","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"980101":{"name":"육군 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"980102":{"name":"해군 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":436,"displayValue":4.36}},"980103":{"name":"공군 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"990202":{"name":"전체 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":1197,"displayValue":11.97}},"990203":{"name":"육군 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"990204":{"name":"해군 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":822,"displayValue":8.22}},"990205":{"name":"공군 방어도 증가","unit":"%","rawDivisor":100,"verifiedBy":"PRIOR_REPORT_OR_CHIP_DISPLAY_MAPPING"},"1001001":{"name":"전체 데미지 증가","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":3173,"displayValue":31.73}},"1101015":{"name":"육군 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":979,"displayValue":9.79}},"1101016":{"name":"해군 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":1162,"displayValue":11.62}},"1101017":{"name":"공군 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":414,"displayValue":4.14}},"1101040":{"name":"전체 데미지 감면","unit":"%","rawDivisor":100,"verifiedBy":"USER_SCREENSHOT","example":{"rawValue":823,"displayValue":8.23}}}};
 /* HT chip inventory test. Visits seven display tabs; never equips, upgrades or changes schemes. */
 (() => {
+  function readMothership(main) {
+    const mecha=(main._mechaList||[]).find(m=>Number(m.mechaId)===1008);
+    if(!mecha)return {ok:false,reason:'모함 설정 데이터 없음'};
+    if(Number(main._curSelectMecha)!==1008)return {ok:false,reason:'모함 선택 상태 확인 실패'};
+    const skills=(main._skillState||[]).filter(s=>Number(s.belongMechaId)===1008).map(s=>({
+        skillId:String(s.mechaSkillId),unlocked:s.isOpen===true,currentParts:Number(s.curFixCount),requiredParts:Number(s.needFixCount)}));
+    const counts=String(mecha.mechaCfg.bonus_need_count||'').split('|').map(Number);
+    const effects=String(mecha.mechaCfg.bonus_effect||'').split('|');
+    const stages=counts.map((requiredParts,index)=>{
+        const skillIds=(effects[index]||'').split(',').filter(Boolean);
+        const matches=skillIds.map(id=>skills.find(s=>s.skillId===id&&s.requiredParts===requiredParts));
+        return {stage:index+1,requiredParts,skillIds,unlocked:matches.every(Boolean)?matches.every(s=>s.unlocked):null};
+    });
+    const currentParts=skills[0]?.currentParts;
+    const ok=stages.length>0&&stages.every(s=>s.requiredParts>0&&s.skillIds.length&&s.unlocked!==null)&&
+        Number.isInteger(currentParts)&&skills.every(s=>s.currentParts===currentParts&&s.unlocked===(currentParts>=s.requiredParts));
+    return {ok,mechaId:1008,owned:!!mecha.mechaServerData,currentParts,totalParts:String(mecha.mechaCfg.position).split('|').length,
+        unlockedStage:ok?stages.filter(s=>s.unlocked).length:null,totalStages:stages.length,stages,skills,
+        ...(!ok?{reason:'모함 단계·스킬 해제 상태 불일치'}:{})};
+  }
   async function collect(options={}) {
     if(window.TOPWAR_HT_CHIP_RUNNING)throw Error('HT칩 조사 진행 중');
     const cc=window.cc, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -37249,7 +37269,8 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
     }
     window.TOPWAR_HT_CHIP_RUNNING=true;
     try{
-        await options.open?.();
+        const opened=await options.open?.();
+        if(opened?.mothership)result.mothership=opened.mothership;
         panel=find('MechaChipPanel');if(!panel)throw Error('HT칩 목록 화면을 열어 주세요.');
         if(find('MechaChipDetailPanel'))throw Error('칩 상세창을 닫고 목록에서 실행해 주세요.');
         initialTab=panel._selectBagTab;
@@ -37287,6 +37308,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
         result.ok=result.complete&&result.restored&&result.errors.length===0;
         result.unknownOptionIds=[...new Set(result.items.flatMap(c=>[...c.baseOptions,...c.randomOptions]).filter(o=>!o.name).map(o=>o.id))];
         result.qualityIssues=result.unknownOptionIds.length?['OPTION_MAPPING_MISSING']:[];
+        if(options.requireMothership&&result.mothership?.ok!==true)result.qualityIssues.push('MOTHERSHIP_STAGE_UNCONFIRMED');
         if(options.close)try{result.cleanup=await options.close();if(result.cleanup?.ok!==true){result.ok=false;result.errors.push('HT 화면 정리 실패');}}catch(e){result.ok=false;result.errors.push('HT 화면 정리: '+e.message);}
         result.qualityOk=result.ok&&result.qualityIssues.length===0;
         window.TOPWAR_HT_CHIP_DATA=result;window.TOPWAR_HT_CHIP_RUNNING=false;
@@ -37295,7 +37317,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
     }
     return result;
   }
-  window.TOPWAR_HT_CHIP_COLLECTION={collect};
+  window.TOPWAR_HT_CHIP_COLLECTION={collect,readMothership};
   return window.TOPWAR_HT_CHIP_COLLECTION;
 })();
 
@@ -37360,7 +37382,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.26';
+    const VERSION = '0.9.27';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -41865,7 +41887,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.26';
+    const VERSION = '0.9.27';
 
 
     const TAB_ORDER = [
@@ -43774,7 +43796,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.26';
+    const SALE_SCHEMA_VERSION = '0.9.27';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -52870,14 +52892,25 @@ function inspectCurrentProfileItems() {
     }
 
     async function collectAccountHTChips(progress) {
-        const result = await window.TOPWAR_HT_CHIP_COLLECTION.collect({silentCopy:true,progress,
+        const result = await window.TOPWAR_HT_CHIP_COLLECTION.collect({silentCopy:true,progress,requireMothership:true,
             open: async () => {
                 const ready=await prepareAccountBase();if(!ready.ok)throw Error(ready.reason);
                 await openAccountBuildingFeature('mecha');
                 const main=findActiveNodeByName('MechaMainPanel')?.getComponent('MechaMainPanel');
                 if(typeof main?.onChipClick!=='function')throw Error('HT칩 진입 함수 없음');
+                const initial=main._curSelectMecha;
+                let mothership;
+                try {
+                    if(typeof main.cellSelectCall!=='function')throw Error('모함 화면 선택 기능 없음');
+                    progress?.('메카모함 단계 해제 상태 조사');
+                    main.cellSelectCall(1008);await new Promise(r=>setTimeout(r,250));
+                    mothership=window.TOPWAR_HT_CHIP_COLLECTION.readMothership(main);
+                } finally {
+                    main.cellSelectCall(initial);await new Promise(r=>setTimeout(r,250));
+                    if(main._curSelectMecha!==initial)throw Error('원래 메카 선택 복원 실패');
+                }
                 main.onChipClick();
-                for(let i=0;i<30;i++){if(findActiveNodeByName('MechaChipPanel'))return;await new Promise(r=>setTimeout(r,100));}
+                for(let i=0;i<30;i++){if(findActiveNodeByName('MechaChipPanel'))return {mothership};await new Promise(r=>setTimeout(r,100));}
                 throw Error('HT칩 목록 진입 실패');
             },
             close: async () => {
@@ -61053,7 +61086,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.26',
+        integrationVersion: '0.9.27',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
