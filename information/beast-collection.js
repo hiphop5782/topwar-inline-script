@@ -33,6 +33,32 @@
         }
         return null;
     }
+    // Run the game's own attribute renderer against detached label sinks. No game nodes or actions are changed.
+    function readOptionValues(raw) {
+        try {
+            const Type = window.cc?.js?.getClassByName?.('EnigmaBeastAttr');
+            if (typeof Type?.prototype?.updateUI !== 'function') return [];
+            const rows = [];
+            const makeRow = () => {
+                const labels = {name: {}, value: {}};
+                const row = {active: false, labels, getChildByName: key => labels[key] || null};
+                rows.push(row); return row;
+            };
+            const mainContent = makeRow();
+            const children = (own(raw, 'baseBuff') || []).map(makeRow);
+            const renderer = Object.create(Type.prototype);
+            renderer.mainContent = mainContent;
+            renderer.attrContent = {children, getComponent: () => null};
+            renderer.updateNodeLabel = (label, text) => {if (label) label.text = String(text);};
+            renderer.updateUI(raw, 0, 0);
+            return rows.map(row => {
+                const displayValue = row.active ? row.labels.value.text : null;
+                const match = displayValue?.match(/^\+?(-?\d+(?:\.\d+)?)(%)?$/);
+                return match ? {value: Number(match[1]), unit: match[2] ? 'percent' : 'number',
+                    displayValue, valueStatus: 'GAME_RENDERER'} : null;
+            });
+        } catch {return [];}
+    }
     function normalizeBeasts(records, visible = []) {
         const items = [], errors = [], warnings = [], seen = new Set();
         for (const [index, record] of records.entries()) {
@@ -43,13 +69,15 @@
             const evidence = visible.find(row => row.id === id);
             const cfg = own(record, '_cfg') || {};
             const metadata = window.TOPWAR_BEAST_METADATA || {};
+            const values = readOptionValues(raw);
             const options = [{kind: 'main', id: own(raw, 'mainBuff')},
                 ...(own(raw, 'baseBuff') || []).map(optionId => ({kind: 'base', id: optionId}))]
-                .filter(option => option.id).map(option => {
+                .map((option, index) => {
                     const key = `${option.kind}:${option.id}`;
                     return {...option, name: metadata.optionNames?.[key] || null,
-                        unit: metadata.optionUnits?.[key] || null, value: null, valueStatus: 'CALCULATION_UNVERIFIED'};
-                });
+                        unit: metadata.optionUnits?.[key] || null, value: null, valueStatus: 'CALCULATION_UNVERIFIED',
+                        ...(values[index] || {})};
+                }).filter(option => option.id);
             const item = {id, raw: plain(raw), fields: plain(record), visibleEvidence: evidence || null,
                 name: evidence?.name || metadata.typeStarNames?.[`${own(cfg, 'type')}:${own(raw, 'star')}`] || null,
                 level: own(raw, 'level') ?? null, star: own(raw, 'star') ?? null,
@@ -58,7 +86,7 @@
             item.missingFields = ['name', 'level', 'star', 'quality', 'potential'].filter(key => item[key] == null);
             if (item.missingFields.length) warnings.push({code: 'BEAST_FIELDS_UNCONFIRMED', id, fields: item.missingFields});
             if (options.some(option => !option.name)) warnings.push({code: 'OPTION_NAME_UNCONFIRMED', id});
-            if (options.length) warnings.push({code: 'OPTION_VALUES_UNCONFIRMED', id});
+            if (options.some(option => option.value == null)) warnings.push({code: 'OPTION_VALUES_UNCONFIRMED', id});
             items.push(item);
         }
         return {ok: errors.length === 0, qualityOk: !errors.length && !warnings.length, count: items.length,

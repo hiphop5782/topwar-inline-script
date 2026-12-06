@@ -60,3 +60,30 @@ test('unseen option IDs stay unknown instead of inheriting another option name',
     assert.ok(result.warnings.some(row => row.code === 'OPTION_NAME_UNCONFIRMED'));
     delete context.window.TOPWAR_BEAST_METADATA;
 });
+
+test('animal option values use the game renderer and retain formatted precision and zero', () => {
+    class Attr {
+        updateUI(raw) {
+            this.mainContent.active = true;
+            this.updateNodeLabel(this.mainContent.getChildByName('value'), '+3');
+            raw.baseBuff.forEach((id, i) => {
+                const row = this.attrContent.children[i]; row.active = true;
+                this.updateNodeLabel(row.getChildByName('value'), i ? '+0%' : '+13.695%');
+            });
+        }
+    }
+    context.window.cc = {js: {getClassByName: name => name === 'EnigmaBeastAttr' ? Attr : null}};
+    try {
+        const result = api.normalizeBeasts([{data: {id:'890', level:100, star:5, potential:14604,
+            mainBuff:520000,baseBuff:[520110,520010]},_cfg:{type:1,quality:5}}]);
+        assert.deepEqual(Array.from(result.items[0].options, o=>o.value), [3,13.695,0]);
+        assert.equal(result.items[0].options[1].displayValue, '+13.695%');
+        assert.equal(result.items[0].options[1].unit, 'percent');
+        assert.equal(result.items[0].options[0].valueStatus, 'GAME_RENDERER');
+        assert.ok(!result.warnings.some(w=>w.code==='OPTION_VALUES_UNCONFIRMED'));
+        Attr.prototype.updateUI = () => {throw Error('module unavailable');};
+        const failed = api.normalizeBeasts([{data:{id:'891',mainBuff:520000}}]);
+        assert.equal(failed.items[0].options[0].value, null);
+        assert.ok(failed.warnings.some(w=>w.code==='OPTION_VALUES_UNCONFIRMED'));
+    } finally {delete context.window.cc;}
+});

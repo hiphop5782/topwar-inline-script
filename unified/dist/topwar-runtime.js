@@ -36201,6 +36201,32 @@ window.TOPWAR_BEAST_METADATA = {"version":2,"source":"Verified development sweep
         }
         return null;
     }
+    // Run the game's own attribute renderer against detached label sinks. No game nodes or actions are changed.
+    function readOptionValues(raw) {
+        try {
+            const Type = window.cc?.js?.getClassByName?.('EnigmaBeastAttr');
+            if (typeof Type?.prototype?.updateUI !== 'function') return [];
+            const rows = [];
+            const makeRow = () => {
+                const labels = {name: {}, value: {}};
+                const row = {active: false, labels, getChildByName: key => labels[key] || null};
+                rows.push(row); return row;
+            };
+            const mainContent = makeRow();
+            const children = (own(raw, 'baseBuff') || []).map(makeRow);
+            const renderer = Object.create(Type.prototype);
+            renderer.mainContent = mainContent;
+            renderer.attrContent = {children, getComponent: () => null};
+            renderer.updateNodeLabel = (label, text) => {if (label) label.text = String(text);};
+            renderer.updateUI(raw, 0, 0);
+            return rows.map(row => {
+                const displayValue = row.active ? row.labels.value.text : null;
+                const match = displayValue?.match(/^\+?(-?\d+(?:\.\d+)?)(%)?$/);
+                return match ? {value: Number(match[1]), unit: match[2] ? 'percent' : 'number',
+                    displayValue, valueStatus: 'GAME_RENDERER'} : null;
+            });
+        } catch {return [];}
+    }
     function normalizeBeasts(records, visible = []) {
         const items = [], errors = [], warnings = [], seen = new Set();
         for (const [index, record] of records.entries()) {
@@ -36211,13 +36237,15 @@ window.TOPWAR_BEAST_METADATA = {"version":2,"source":"Verified development sweep
             const evidence = visible.find(row => row.id === id);
             const cfg = own(record, '_cfg') || {};
             const metadata = window.TOPWAR_BEAST_METADATA || {};
+            const values = readOptionValues(raw);
             const options = [{kind: 'main', id: own(raw, 'mainBuff')},
                 ...(own(raw, 'baseBuff') || []).map(optionId => ({kind: 'base', id: optionId}))]
-                .filter(option => option.id).map(option => {
+                .map((option, index) => {
                     const key = `${option.kind}:${option.id}`;
                     return {...option, name: metadata.optionNames?.[key] || null,
-                        unit: metadata.optionUnits?.[key] || null, value: null, valueStatus: 'CALCULATION_UNVERIFIED'};
-                });
+                        unit: metadata.optionUnits?.[key] || null, value: null, valueStatus: 'CALCULATION_UNVERIFIED',
+                        ...(values[index] || {})};
+                }).filter(option => option.id);
             const item = {id, raw: plain(raw), fields: plain(record), visibleEvidence: evidence || null,
                 name: evidence?.name || metadata.typeStarNames?.[`${own(cfg, 'type')}:${own(raw, 'star')}`] || null,
                 level: own(raw, 'level') ?? null, star: own(raw, 'star') ?? null,
@@ -36226,7 +36254,7 @@ window.TOPWAR_BEAST_METADATA = {"version":2,"source":"Verified development sweep
             item.missingFields = ['name', 'level', 'star', 'quality', 'potential'].filter(key => item[key] == null);
             if (item.missingFields.length) warnings.push({code: 'BEAST_FIELDS_UNCONFIRMED', id, fields: item.missingFields});
             if (options.some(option => !option.name)) warnings.push({code: 'OPTION_NAME_UNCONFIRMED', id});
-            if (options.length) warnings.push({code: 'OPTION_VALUES_UNCONFIRMED', id});
+            if (options.some(option => option.value == null)) warnings.push({code: 'OPTION_VALUES_UNCONFIRMED', id});
             items.push(item);
         }
         return {ok: errors.length === 0, qualityOk: !errors.length && !warnings.length, count: items.length,
@@ -37798,7 +37826,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.38';
+    const VERSION = '0.9.39';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42303,7 +42331,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.38';
+    const VERSION = '0.9.39';
 
 
     const TAB_ORDER = [
@@ -44212,7 +44240,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.38';
+    const SALE_SCHEMA_VERSION = '0.9.39';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -61507,7 +61535,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.38',
+        integrationVersion: '0.9.39',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
