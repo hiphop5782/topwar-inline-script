@@ -36009,6 +36009,8 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     }
     let rows = [], loading = false, moving = false, loaded = false;
     let autoTimer = null;
+    const seenRewards = /* @__PURE__ */ new Map();
+    const rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
     function render() {
       list.replaceChildren();
       const visible = rows.filter((row) => row.end > Date.now() && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value));
@@ -36019,10 +36021,18 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       for (const row of visible) {
         const line = document.createElement("div");
         line.style.cssText = "display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #444";
+        const isNew = (seenRewards.get(rewardKey(row))?.highlightUntil ?? 0) > Date.now();
+        if (isNew) line.style.cssText += ";background:#493b16;border-left:3px solid #facc15;padding-left:6px;border-radius:4px";
         const label = document.createElement("span");
         label.style.cssText = "flex:1;font-size:11px;overflow-wrap:anywhere;white-space:pre-line";
         label.textContent = `S${row.serverId} · ${REWARD_TYPES[row.cityReward.itemId]}
 (${row.x}, ${row.y}) · ${Math.ceil((row.end - Date.now()) / 6e4)}분 남음`;
+        if (isNew) {
+          const badge = document.createElement("strong");
+          badge.textContent = "NEW ";
+          badge.style.color = "#fde047";
+          label.prepend(badge);
+        }
         const button = document.createElement("button");
         button.textContent = "이동";
         button.disabled = moving;
@@ -36052,6 +36062,12 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       status.textContent = "보상 목록 불러오는 중…";
       try {
         const result = await loadRewards();
+        const now = Date.now();
+        for (const [key, value] of seenRewards) if (value.end <= now) seenRewards.delete(key);
+        for (const row of result.rows) {
+          const key = rewardKey(row);
+          if (!seenRewards.has(key)) seenRewards.set(key, { end: row.end, highlightUntil: loaded ? now + 6e4 : 0 });
+        }
         rows = result.rows;
         loaded = true;
         status.textContent = `${rows.length}개 · ${(/* @__PURE__ */ new Date()).toLocaleTimeString()} 갱신 · 공개 보상 목록`;
