@@ -48,15 +48,24 @@
             captureReward(panel,frame);
             const candidates=nodes().filter(n=>inside(n,frame)).map(node=>({node,button:node.getComponent(cc.Button)}))
                 .filter(({button})=>button&&button.interactable!==false&&button.clickEvents?.length&&
-                    button.clickEvents.every(e=>e&&e.target&&closeHandler.test(e.handler)));
+                    button.clickEvents.every(e=>e&&e.target&&(closeHandler.test(e.handler)||(
+                        panel.name==='rewardOutPanel'&&e.handler==='onMaskCloseClick'&&inside(e.target,panel)&&
+                        e.target.getComponent?.('RewardComponentNew')
+                    ))));
             const candidate=candidates.find(c=>inside(c.node,panel))||candidates[0];
             if(!candidate){result.errors.push(panel.name+'의 닫기 기능 확인 필요');break;}
             const event=candidate.button.clickEvents;
             options.progress?.('시작 팝업 닫기 · '+panel.name);
             try{
-                cc.Component.EventHandler.emitEvents(event,{target:candidate.node,currentTarget:candidate.node});
-                const end=Date.now()+2500;
-                while(panels().includes(panel)&&Date.now()<end)await sleep(100);
+                const reward=panel.name==='rewardOutPanel'&&event.some(e=>e.handler==='onMaskCloseClick');
+                for(let click=0;click<(reward?3:1)&&panels().includes(panel);click++){
+                    if(reward)await sleep(450); // Verified reward controller ignores its first 0.3 seconds.
+                    if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+                    if(!candidate.node.activeInHierarchy||candidate.button.interactable===false)break;
+                    cc.Component.EventHandler.emitEvents(event,{target:candidate.node,currentTarget:candidate.node});
+                    const end=Date.now()+(reward?1000:2500);
+                    while(panels().includes(panel)&&Date.now()<end)await sleep(100);
+                }
                 if(panels().includes(panel))throw Error('닫힘 확인 실패');
                 result.closed.push({panel:panel.name,handlers:event.map(e=>e.handler)});
             }catch(e){result.errors.push(panel.name+': '+e.message);break;}

@@ -57,6 +57,17 @@ test('recurring event reminder is dismissed before collection starts',async()=>{
     assert.equal((await context.prepareAccountBase()).ok,true);
     assert.deepEqual(closed,['ActivityFunctionRemindPop']);
 });
+test('building entry retries once only after a verified reward interruption is dismissed',async()=>{
+    let entries=0;
+    const ctx=vm.createContext({prepareAccountBase:async()=>({ok:true}),
+        inspectBuildingFeature:async()=>({ok:++entries===2,reason:'reward interrupted'}),
+        window:{TOPWAR_STARTUP_POPUPS:{close:async()=>({ok:true,closed:[{panel:'rewardOutPanel'}]})}}});
+    const start=source.indexOf('    async function openAccountBuildingFeature(');
+    vm.runInContext(source.slice(start,source.indexOf('    async function collectAccountBeasts(',start)),ctx);
+    await ctx.openAccountBuildingFeature('arsenal');assert.equal(entries,2);
+    entries=0;ctx.window.TOPWAR_STARTUP_POPUPS.close=async()=>({ok:true,closed:[]});
+    await assert.rejects(ctx.openAccountBuildingFeature('arsenal'),/reward interrupted/);assert.equal(entries,1);
+});
 test('old command center left by a prior version is closed before the next collector',async()=>{
     const {context,closed,moves}=setup('BASE',['HeadquartersPanelOld']);
     assert.equal((await context.prepareAccountBase()).ok,true);

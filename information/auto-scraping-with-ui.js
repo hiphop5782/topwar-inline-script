@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.34';
+    const VERSION = '0.9.35';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.34';
+    const VERSION = '0.9.35';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.34';
+    const SALE_SCHEMA_VERSION = '0.9.35';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -15503,7 +15503,11 @@ function inspectCurrentProfileItems() {
     async function openAccountBuildingFeature(feature) {
         const prepared = await prepareAccountBase();
         if (!prepared.ok) throw new Error(prepared.reason);
-        const opened = await inspectBuildingFeature(feature);
+        let opened = await inspectBuildingFeature(feature);
+        if(!opened.ok){
+            const interruption=await window.TOPWAR_STARTUP_POPUPS.close();
+            if(interruption.ok&&interruption.closed.some(c=>c.panel==='rewardOutPanel')&&!window.TOPWAR_SURVEY_CONTROL?.cancelled)opened=await inspectBuildingFeature(feature);
+        }
         if (!opened.ok) throw new Error(opened.reason || opened.errors?.join(' · ') || `${feature} 진입 실패`);
     }
 
@@ -23726,7 +23730,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.34',
+        integrationVersion: '0.9.35',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

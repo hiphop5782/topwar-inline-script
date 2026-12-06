@@ -37587,15 +37587,24 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
             captureReward(panel,frame);
             const candidates=nodes().filter(n=>inside(n,frame)).map(node=>({node,button:node.getComponent(cc.Button)}))
                 .filter(({button})=>button&&button.interactable!==false&&button.clickEvents?.length&&
-                    button.clickEvents.every(e=>e&&e.target&&closeHandler.test(e.handler)));
+                    button.clickEvents.every(e=>e&&e.target&&(closeHandler.test(e.handler)||(
+                        panel.name==='rewardOutPanel'&&e.handler==='onMaskCloseClick'&&inside(e.target,panel)&&
+                        e.target.getComponent?.('RewardComponentNew')
+                    ))));
             const candidate=candidates.find(c=>inside(c.node,panel))||candidates[0];
             if(!candidate){result.errors.push(panel.name+'의 닫기 기능 확인 필요');break;}
             const event=candidate.button.clickEvents;
             options.progress?.('시작 팝업 닫기 · '+panel.name);
             try{
-                cc.Component.EventHandler.emitEvents(event,{target:candidate.node,currentTarget:candidate.node});
-                const end=Date.now()+2500;
-                while(panels().includes(panel)&&Date.now()<end)await sleep(100);
+                const reward=panel.name==='rewardOutPanel'&&event.some(e=>e.handler==='onMaskCloseClick');
+                for(let click=0;click<(reward?3:1)&&panels().includes(panel);click++){
+                    if(reward)await sleep(450); // Verified reward controller ignores its first 0.3 seconds.
+                    if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+                    if(!candidate.node.activeInHierarchy||candidate.button.interactable===false)break;
+                    cc.Component.EventHandler.emitEvents(event,{target:candidate.node,currentTarget:candidate.node});
+                    const end=Date.now()+(reward?1000:2500);
+                    while(panels().includes(panel)&&Date.now()<end)await sleep(100);
+                }
                 if(panels().includes(panel))throw Error('닫힘 확인 실패');
                 result.closed.push({panel:panel.name,handlers:event.map(e=>e.handler)});
             }catch(e){result.errors.push(panel.name+': '+e.message);break;}
@@ -37694,7 +37703,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.34';
+    const VERSION = '0.9.35';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42199,7 +42208,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.34';
+    const VERSION = '0.9.35';
 
 
     const TAB_ORDER = [
@@ -44108,7 +44117,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.34';
+    const SALE_SCHEMA_VERSION = '0.9.35';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -53176,7 +53185,11 @@ function inspectCurrentProfileItems() {
     async function openAccountBuildingFeature(feature) {
         const prepared = await prepareAccountBase();
         if (!prepared.ok) throw new Error(prepared.reason);
-        const opened = await inspectBuildingFeature(feature);
+        let opened = await inspectBuildingFeature(feature);
+        if(!opened.ok){
+            const interruption=await window.TOPWAR_STARTUP_POPUPS.close();
+            if(interruption.ok&&interruption.closed.some(c=>c.panel==='rewardOutPanel')&&!window.TOPWAR_SURVEY_CONTROL?.cancelled)opened=await inspectBuildingFeature(feature);
+        }
         if (!opened.ok) throw new Error(opened.reason || opened.errors?.join(' · ') || `${feature} 진입 실패`);
     }
 
@@ -61399,7 +61412,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.34',
+        integrationVersion: '0.9.35',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

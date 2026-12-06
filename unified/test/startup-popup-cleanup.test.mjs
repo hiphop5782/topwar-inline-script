@@ -8,6 +8,7 @@ async function run(handler,panelName='OfferPanel'){
     const root=node('Home'),canvas=node('UICanvas',root),layer=node('PopLayer',canvas),frame=node('UIFrameNone',layer),content=node('CONTENT',frame),panel=node(panelName,content),button=node('anything',frame);
     class RewardController { onTouchEnd(){throw Error('diagnosis must not invoke this');} }
     panel._components=[new RewardController()];
+    panel.getComponent=type=>type==='RewardComponentNew'?panel._components[0]:null;
     let calls=0;button.getComponent=()=>({interactable:true,clickEvents:[{handler,target:panel}]});
     const window={cc:{Button:'Button',js:{getClassName:()=> 'RewardController'},director:{getScene:()=>root},Component:{EventHandler:{emitEvents(){calls++;panel.activeInHierarchy=false;button.activeInHierarchy=false;}}}}};
     const context=vm.createContext({window,setTimeout:fn=>fn()});vm.runInContext(source,context);
@@ -25,4 +26,11 @@ test('unrecognized reward dismissal captures bounded code evidence without invok
     assert.equal(result.popupFindings[0].panel,'rewardOutPanel');
     assert.match(result.popupFindings[0].components[0].methods.onTouchEnd,/diagnosis must not invoke/);
     assert.ok(JSON.stringify(result.popupFindings).length<30000);
+});
+test('verified reward continuation event closes reward popup after its display guard',async()=>{
+    const {result,calls}=await run('onMaskCloseClick','rewardOutPanel');
+    assert.equal(result.ok,true);assert.equal(calls,1);assert.equal(result.closed[0].handlers[0],'onMaskCloseClick');
+});
+test('reward-only mask handler is not allowed on unrelated windows',async()=>{
+    const {result,calls}=await run('onMaskCloseClick');assert.equal(result.ok,false);assert.equal(calls,0);
 });
