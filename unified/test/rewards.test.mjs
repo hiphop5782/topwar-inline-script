@@ -16,15 +16,15 @@ test("공개 목록 장애 시 대체 주소를 사용하고 인증정보를 보
   });
   assert.equal(calls, 2); assert.equal(result.rows.length, 1);
 });
-test("월드맵 준비 후 대상 서버와 좌표로 이동한다", async () => {
+test("전체 월드맵이 아닌 실제 지도에서 대상 서버와 좌표로 이동한다", async () => {
   const calls = [];
   await moveToReward(row(), {
     TOPWAR_NAV: { goto: async target => { calls.push(target); return { ok: true }; } },
     TOPWAR: { moveMapToStableUnified: async (x, y, options) => {
-      calls.push([x, y, options.serverId]); return { ok: true };
+      calls.push([x, y, options.serverId, options.scale]); return { ok: true };
     } }
   });
-  assert.deepEqual(calls, ["WORLD_MAP", [45, 67, 123]]);
+  assert.deepEqual(calls, ["WORLD", [45, 67, 123, 1]]);
 });
 test("조사 중이거나 만료된 보상은 이동하지 않는다", async () => {
   await assert.rejects(moveToReward(row(), { TOPWAR_RECOVERY: { hasActiveAutomation: () => true } }), /중지/);
@@ -34,5 +34,5 @@ test("지도 진입 실패는 좌표 이동을 실행하지 않는다", async ()
   await assert.rejects(moveToReward(row(), {
     TOPWAR_NAV: { goto: async () => ({ ok: false }) },
     TOPWAR: { moveMapToStableUnified: () => assert.fail("unexpected move") }
-  }), /월드맵/);
+  }), /실제 지도/);
 });

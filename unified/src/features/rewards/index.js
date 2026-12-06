@@ -37,12 +37,12 @@ export async function moveToReward(row, env = window) {
   if (busy()) throw new Error("실행 중인 조사를 먼저 중지하세요.");
   if (!normalizeRewards({ locations: [row] }).length) throw new Error("만료되었거나 잘못된 보상입니다. 새로고침하세요.");
   if (!env.TOPWAR?.moveMapToStableUnified || !env.TOPWAR_NAV?.goto) throw new Error("게임 지도 기능이 아직 준비되지 않았습니다.");
-  const ready = await env.TOPWAR_NAV.goto("WORLD_MAP", { timeout: 15000 });
-  if (!ready?.ok) throw new Error("월드맵을 열지 못했습니다.");
+  const ready = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15000 });
+  if (!ready?.ok) throw new Error("실제 지도를 열지 못했습니다.");
   if (busy()) throw new Error("조사가 시작되어 이동을 취소했습니다.");
   if (Number(row.cityReward.endTimeMilli) <= Date.now()) throw new Error("보상이 만료되었습니다.");
   const result = await env.TOPWAR.moveMapToStableUnified(Number(row.x), Number(row.y), {
-    serverId: Number(row.serverId), subMap: Number(row.subMap ?? 0), collectCache: false
+    serverId: Number(row.serverId), subMap: Number(row.subMap ?? 0), scale: 1, collectCache: false
   });
   if (!result?.ok) throw new Error("해당 서버·좌표 이동을 확인하지 못했습니다. 다시 시도하세요.");
   return result;
