@@ -35950,7 +35950,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end };
       unique.set(`${serverId}:${row.cityReward.instanceId ?? `${x}:${y}:${row.cityReward.itemId}:${end}`}`, item);
     }
-    return [...unique.values()].sort((a, b) => a.end - b.end || a.serverId - b.serverId);
+    return [...unique.values()].sort((a, b) => b.end - a.end || a.serverId - b.serverId);
   }
   async function loadRewards(fetcher = fetch) {
     for (const [index, url] of SOURCES.entries()) {

@@ -13,7 +13,8 @@ export function normalizeRewards(data, now = Date.now()) {
     const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end };
     unique.set(`${serverId}:${row.cityReward.instanceId ?? `${x}:${y}:${row.cityReward.itemId}:${end}`}`, item);
   }
-  return [...unique.values()].sort((a, b) => a.end - b.end || a.serverId - b.serverId);
+  // 상자 유지 시간은 동일하므로 만료 시각이 늦을수록 새로 생성된 상자다.
+  return [...unique.values()].sort((a, b) => b.end - a.end || a.serverId - b.serverId);
 }
 
 export async function loadRewards(fetcher = fetch) {
