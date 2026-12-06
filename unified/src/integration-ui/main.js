@@ -4,6 +4,7 @@ import { installQuickRewardDispatch, createQuickRewardDispatchSettings } from ".
 import { createQuickRewardServerList } from "../features/quick-reward/progress.js";
 import { installFullScanDispatch, createFullScanSettings, createFullScanServerList } from "../features/full-scan/index.js";
 import { createThiefProgressBar } from "../features/thief/progress.js";
+import { createRewardsPage } from "../features/rewards/index.js";
 
 installQuickRewardDispatch();
 installFullScanDispatch();
@@ -101,7 +102,7 @@ function addStyles() {
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -156,6 +157,7 @@ function setTab(name) {
     button.dataset.active = String(button.dataset.tab === name);
   });
   localStorage.setItem(TAB_KEY, name);
+  [...panel.querySelectorAll(".tw-all-page")].find(page => page.dataset.page === name)?.onTabShow?.();
 }
 
 function mountExistingPanel(module, host) {
@@ -300,7 +302,7 @@ function integrate(panel) {
   const originalChildren = [...body.children];
   const tabs = document.createElement("nav");
   tabs.id = "tw-all-tabs";
-  for (const [name, label] of [["survey", "조사"], ["tools", "도구"], ["settings", "설정"]]) {
+  for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["tools", "도구"], ["settings", "설정"]]) {
     const button = document.createElement("button");
     button.dataset.tab = name;
     button.textContent = label;
@@ -347,7 +349,7 @@ function integrate(panel) {
     advanced.open = false;
     settings.append(advanced);
   }
-  body.replaceChildren(tabs, survey, tools, settings);
+  body.replaceChildren(tabs, survey, createRewardsPage(), tools, settings);
   setTab(localStorage.getItem(TAB_KEY) || "survey");
   console.info("[TopWar All-in-One] existing components connected to unified UI");
   return true;

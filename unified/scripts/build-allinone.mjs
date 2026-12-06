@@ -25,10 +25,16 @@ function stripMetadata(source) {
   return source.replace(/^\s*\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==\s*/, "");
 }
 
-const coreSource = stripMetadata(await readFile(
-  path.join(repoRoot, "tampermonkey", "worldmap-scanner", "worldmap-scanner-latest.js"),
-  "utf8"
-));
+const scannerPath = path.join(repoRoot, "tampermonkey", "worldmap-scanner", "worldmap-scanner-latest.js");
+const rewardMarker = "/* TOPWAR_STANDALONE_REWARDS_GENERATED */";
+const scannerSource = (await readFile(scannerPath, "utf8")).split(rewardMarker)[0].trimEnd();
+const coreSource = stripMetadata(scannerSource);
+const standaloneRewards = await build({
+  entryPoints: [path.join(unifiedRoot, "src/features/rewards/standalone.js")],
+  bundle: true, platform: "browser", format: "iife", target: ["es2022"],
+  charset: "utf8", legalComments: "none", write: false
+});
+await writeFile(scannerPath, `${scannerSource}\n\n${rewardMarker}\n${standaloneRewards.outputFiles[0].text}`, "utf8");
 
 const modules = [
   ["titanCanyonRegister", "information/titan-canyon-register.js"],

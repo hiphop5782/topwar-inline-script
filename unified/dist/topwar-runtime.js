@@ -73957,6 +73957,169 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
+  // src/features/rewards/index.js
+  var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
+  var SOURCES = ["https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
+  function normalizeRewards(data, now = Date.now()) {
+    if (!Array.isArray(data?.locations)) throw new Error("보상 목록 형식이 올바르지 않습니다.");
+    const unique = /* @__PURE__ */ new Map();
+    for (const row of data.locations) {
+      const { serverId, x, y } = row || {};
+      const end = Number(row?.cityReward?.endTimeMilli);
+      if (![serverId, x, y].every((v) => v !== null && v !== "" && Number.isInteger(Number(v))) || Number(serverId) <= 0 || Number(x) < 0 || Number(y) < 0 || !Number.isFinite(end) || end <= now || !REWARD_TYPES[row?.cityReward?.itemId]) continue;
+      const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end };
+      unique.set(`${serverId}:${row.cityReward.instanceId ?? `${x}:${y}:${row.cityReward.itemId}:${end}`}`, item);
+    }
+    return [...unique.values()].sort((a, b) => a.end - b.end || a.serverId - b.serverId);
+  }
+  async function loadRewards(fetcher = fetch) {
+    for (const [index, url] of SOURCES.entries()) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1e4);
+      try {
+        const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        return { rows: normalizeRewards(data), fallback: index > 0 };
+      } catch (error) {
+        if (index === SOURCES.length - 1) throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  }
+  async function moveToReward(row, env = window) {
+    const busy = () => env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.();
+    if (busy()) throw new Error("실행 중인 조사를 먼저 중지하세요.");
+    if (!normalizeRewards({ locations: [row] }).length) throw new Error("만료되었거나 잘못된 보상입니다. 새로고침하세요.");
+    if (!env.TOPWAR?.moveMapToStableUnified || !env.TOPWAR_NAV?.goto) throw new Error("게임 지도 기능이 아직 준비되지 않았습니다.");
+    const ready = await env.TOPWAR_NAV.goto("WORLD_MAP", { timeout: 15e3 });
+    if (!ready?.ok) throw new Error("월드맵을 열지 못했습니다.");
+    if (busy()) throw new Error("조사가 시작되어 이동을 취소했습니다.");
+    if (Number(row.cityReward.endTimeMilli) <= Date.now()) throw new Error("보상이 만료되었습니다.");
+    const result = await env.TOPWAR.moveMapToStableUnified(Number(row.x), Number(row.y), {
+      serverId: Number(row.serverId),
+      subMap: Number(row.subMap ?? 0),
+      collectCache: false
+    });
+    if (!result?.ok) throw new Error("해당 서버·좌표 이동을 확인하지 못했습니다. 다시 시도하세요.");
+    return result;
+  }
+  function createRewardsPage() {
+    const page = document.createElement("section");
+    page.className = "tw-all-page";
+    page.dataset.page = "rewards";
+    page.innerHTML = `<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
+    <input aria-label="보상 서버 번호" placeholder="전체 서버" type="number" min="1" style="width:90px">
+    <select aria-label="보상 종류"><option value="">전체 보상</option></select>
+    <button type="button">새로고침</button>
+    <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button></div>
+    <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
+    <div data-list style="max-height:55vh;overflow:auto"></div>`;
+    const server = page.querySelector("input"), type = page.querySelector("select");
+    const refresh = page.querySelector("button"), status = page.querySelector("[data-status]");
+    const list = page.querySelector("[data-list]");
+    const autoRefresh = page.querySelector("[data-auto-refresh]");
+    for (const [id, label] of Object.entries(REWARD_TYPES)) {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = label;
+      type.append(option);
+    }
+    let rows = [], loading = false, moving = false, loaded = false;
+    let autoTimer = null;
+    function render() {
+      list.replaceChildren();
+      const visible = rows.filter((row) => row.end > Date.now() && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value));
+      if (!visible.length) {
+        list.textContent = loaded ? "표시할 보상이 없습니다." : "보상 목록을 불러오세요.";
+        return;
+      }
+      for (const row of visible) {
+        const line = document.createElement("div");
+        line.style.cssText = "display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #444";
+        const label = document.createElement("span");
+        label.style.cssText = "flex:1;font-size:11px;overflow-wrap:anywhere;white-space:pre-line";
+        label.textContent = `S${row.serverId} · ${REWARD_TYPES[row.cityReward.itemId]}
+(${row.x}, ${row.y}) · ${Math.ceil((row.end - Date.now()) / 6e4)}분 남음`;
+        const button = document.createElement("button");
+        button.textContent = "이동";
+        button.disabled = moving;
+        button.addEventListener("click", async () => {
+          if (moving) return;
+          moving = true;
+          render();
+          status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 중…`;
+          try {
+            await moveToReward(row);
+            status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 완료`;
+          } catch (error) {
+            status.textContent = error.message;
+          } finally {
+            moving = false;
+            render();
+          }
+        });
+        line.append(label, button);
+        list.append(line);
+      }
+    }
+    async function reload() {
+      if (loading) return;
+      loading = true;
+      refresh.disabled = true;
+      status.textContent = "보상 목록 불러오는 중…";
+      try {
+        const result = await loadRewards();
+        rows = result.rows;
+        loaded = true;
+        status.textContent = `${rows.length}개 · ${(/* @__PURE__ */ new Date()).toLocaleTimeString()} 갱신 · 공개 보상 목록`;
+      } catch {
+        status.textContent = "목록을 불러오지 못했습니다. 새로고침으로 다시 시도하세요.";
+      } finally {
+        loading = false;
+        refresh.disabled = false;
+        render();
+      }
+    }
+    refresh.addEventListener("click", reload);
+    autoRefresh.addEventListener("click", () => {
+      if (autoTimer !== null) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      } else {
+        void reload();
+        autoTimer = setInterval(() => {
+          if (!page.isConnected) {
+            clearInterval(autoTimer);
+            autoTimer = null;
+            return;
+          }
+          void reload();
+        }, 1e4);
+      }
+      const enabled = autoTimer !== null;
+      autoRefresh.textContent = enabled ? "자동 갱신 ON · 10초" : "자동 갱신 OFF";
+      autoRefresh.setAttribute("aria-pressed", String(enabled));
+      autoRefresh.style.background = enabled ? "#15803d" : "";
+      autoRefresh.style.color = enabled ? "#fff" : "";
+    });
+    server.addEventListener("input", render);
+    type.addEventListener("change", render);
+    page.onTabShow = () => {
+      render();
+      if (!loaded) void reload();
+    };
+    const timer = setInterval(() => {
+      if (!page.isConnected) {
+        clearInterval(timer);
+        return;
+      }
+      if (!page.hidden && !moving) render();
+    }, 1e4);
+    return page;
+  }
+
   // src/integration-ui/main.js
   installQuickRewardDispatch();
   installFullScanDispatch();
@@ -74051,7 +74214,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -74107,6 +74270,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       button.dataset.active = String(button.dataset.tab === name);
     });
     localStorage.setItem(TAB_KEY, name);
+    [...panel.querySelectorAll(".tw-all-page")].find((page) => page.dataset.page === name)?.onTabShow?.();
   }
   function mountExistingPanel(module, host) {
     for (const id of module.panelIds || []) {
@@ -74238,7 +74402,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const originalChildren = [...body.children];
     const tabs = document.createElement("nav");
     tabs.id = "tw-all-tabs";
-    for (const [name, label] of [["survey", "조사"], ["tools", "도구"], ["settings", "설정"]]) {
+    for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["tools", "도구"], ["settings", "설정"]]) {
       const button = document.createElement("button");
       button.dataset.tab = name;
       button.textContent = label;
@@ -74282,7 +74446,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       advanced.open = false;
       settings.append(advanced);
     }
-    body.replaceChildren(tabs, survey, tools, settings);
+    body.replaceChildren(tabs, survey, createRewardsPage(), tools, settings);
     setTab(localStorage.getItem(TAB_KEY) || "survey");
     console.info("[TopWar All-in-One] existing components connected to unified UI");
     return true;
