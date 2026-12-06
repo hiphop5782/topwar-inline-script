@@ -65,7 +65,7 @@
         return fail('능력치 창에서 출정 ID를 확인할 수 없음');
     }
 
-    const energyUses=[];
+    const energyUses=options._energyUses||[];
     async function replenishEnergy(){
         if(energyUses.length>=3)throw Error('체력 포션 사용 한도 도달 — 추가 사용·출정 중단');
         if(typeof window.TOPWAR_MARCH_ENERGY?.useOne!=='function')throw Error('체력 포션 모듈 없음');
@@ -73,7 +73,7 @@
         window.TOPWAR_MARCH_ENERGY_LAST=energyUses;
         if(!use.ok)throw Object.assign(Error(use.reason),{energyUses});
     }
-    let entryRecall = null;
+    let entryRecall = options._entryRecall||null;
     let panel = find('BattleEmPanel');
     if (!panel || !panel.fightNode?.activeInHierarchy) {
         window.TOPWAR_MARCH_ENTRY_RUNNING = true;
@@ -167,6 +167,7 @@
                             const bottom=rows[rows.length-1];
                             if(!bottom?.LastMarchItem||typeof bottom.sendRecallMarchToServer!=='function'||!bottom.getMarchInfo(bottom._marchId))throw new Error('편성 진입 전 맨 아래 회수 대열 검증 실패');
                             const id=String(bottom._marchId);
+                            if(entryRecall?.requested)throw Error('체력 보충 후 대열이 다시 가득 참 — 추가 회수하지 않음');
                             entry.recallBeforeEntry={marchId:id,requested:true,returned:false};
                             console.log('[부대 실전 검증] 편성 진입 전 맨 아래 대열 회수 → 귀환 확인');
                             const control={stopped:false,stop(){this.stopped=true;}};window.TOPWAR_MARCH_ENTRY_CONTROL=control;
@@ -192,7 +193,12 @@
                             if(find('BuyEnergyPanel')){
                                 await replenishEnergy();
                                 if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
-                                if(!enemy.node?.activeInHierarchy)throw Error('체력 보충 후 암흑 대상 확인 실패');
+                                if(!enemy.node?.activeInHierarchy){
+                                    if((options._energyReentries||0)>=3)throw Error('체력 보충 후 암흑 대상 재검색 한도 초과');
+                                    window.TOPWAR_MARCH_ENTRY_RUNNING=false;
+                                    return await runMarchLiveTest({...options,_energyUses:energyUses,
+                                        _entryRecall:entry.recallBeforeEntry||entryRecall,_energyReentries:(options._energyReentries||0)+1});
+                                }
                                 enemy.onBtnClickAtack(null,'0');deployEnd=Date.now()+12000;
                             }
                             panel=find('BattleEmPanel');if(panel?.fightNode?.activeInHierarchy)break;await sleep(200);
@@ -258,8 +264,8 @@
         if(!preset)throw new Error('검증된 번호의 편성 버튼 없음');
         panel.onPresetMarchBtnClick({target:preset.getChildByName('normal')||preset.getChildByName('selected')});
         await sleep(1100);
-        entryRecall = entry.recallBeforeEntry || null;
-        } finally { window.TOPWAR_MARCH_ENTRY_RUNNING = false; }
+        entryRecall = entry.recallBeforeEntry || entryRecall;
+        } catch(error) {error.energyUses=energyUses;throw error;} finally { window.TOPWAR_MARCH_ENTRY_RUNNING = false; }
     }
     if(options.number != null && panel._PresetMarchNum !== options.number-1){
         const preset=panel.presetMarchBtnList?.find(n=>Number(n.name)===options.number-1);
@@ -374,6 +380,7 @@
     try {
         const beforeQueue = queue(); result.beforeQueue = beforeQueue;
         if (beforeQueue.used >= beforeQueue.max) {
+            if(entryRecall?.requested)throw Error('이미 회수한 흐름에서 대열이 다시 가득 참 — 추가 회수하지 않음');
             const ordered = cells().sort((a,b) => a.node.getSiblingIndex()-b.node.getSiblingIndex());
             const bottom = ordered[ordered.length-1];
             if (!bottom?.LastMarchItem || typeof bottom.sendRecallMarchToServer !== 'function' || !bottom.getMarchInfo(bottom._marchId))

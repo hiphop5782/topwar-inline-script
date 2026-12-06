@@ -14,7 +14,20 @@
                 out[k]=small(v[k],depth+1);
             }return out;
         }
-        return {exportType:'SUMMARY',fullDataPreserved:true,data:small(data),popupFindings:(data?.popupFindings||[]).slice(0,1)};
+        const shortError=e=>String(e?.reason||e?.message||e||'').slice(0,600);
+        const stages={};
+        for(const key of ['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation','htChips','troopSpecs']){
+            const s=data?.[key];if(!s)continue;
+            stages[key]={ok:s.ok??s.summary?.ok,qualityOk:s.qualityOk??s.detailQualityOk,complete:s.complete,
+                errors:(Array.isArray(s.errors)?s.errors:[]).slice(0,8).map(shortError),
+                warnings:(Array.isArray(s.warnings)?s.warnings:[]).slice(0,5).map(shortError)};
+        }
+        const energyUse=e=>({itemId:e.itemId,amount:e.amount,used:e.used,ok:e.ok,before:e.before,after:e.after,reason:e.reason});
+        return {exportType:'SUMMARY',fullDataPreserved:true,version:data?.schemaVersion||data?.source?.version,
+            status:{ok:data?.ok,qualityOk:data?.qualityOk,pendingCollectors:data?.pendingCollectors,stages,
+                troops:(data?.troopSpecs?.items||[]).slice(0,8).map(i=>({number:i.number,ok:i.ok,errors:(i.errors||[]).slice(0,3).map(shortError),energyUses:(i.energyUses||[]).slice(0,3).map(energyUse)})),
+                energyItemCount:data?.troopSpecs?.energyItemCount},
+            data:small(data),popupFindings:(data?.popupFindings||[]).slice(0,1)};
     }
     function* tokens(value,ancestors=new Set(),arrayItem=false) {
         if(value===null){yield 'null';return;}

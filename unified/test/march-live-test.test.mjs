@@ -137,8 +137,8 @@ test('four dark categories resolve to verified Odin group 61; unknown attack con
     assert.equal(window.TOPWAR_MARCH_ENTRY_SCHEMA.dispatched,false);
     assert.ok(window.TOPWAR_MARCH_ENTRY_SCHEMA.components.some(c=>c.type==='Target'));
 });
-test('verified target uses single attack entry and recalls bottom queue before opening deployment',async()=>{
-    let now=0;const calls=[];
+for(const resetAfterEnergy of [false,true])test(resetAfterEnergy?'energy dialog target reset re-searches once and preserves potion/recall history':'verified target uses single attack entry and recalls bottom queue before opening deployment',async()=>{
+    let now=0,entryCount=0;const calls=[];
     class Component {}
     class Node {
         constructor(name,components={}){this.name=name;this.components=components;this._components=Object.values(components);this.children=[];this.activeInHierarchy=true;for(const c of this._components)c.node=this;}
@@ -158,7 +158,7 @@ test('verified target uses single attack entry and recalls bottom queue before o
     }
     class Enemy extends Component {
         constructor(){super();this.nameLabel={string:'암흑 오딘 육군'};}
-        onBtnClickAtack(_e,mode){calls.push('attack-entry:'+mode);this.node.activeInHierarchy=false;pop.add(new Node('BattlePanel',{BattleEmPanel:new Panel()}));}
+        onBtnClickAtack(_e,mode){calls.push('attack-entry:'+mode);this.node.activeInHierarchy=false;if(resetAfterEnergy&&entryCount++===0){pop.add(new Node('Energy',{BuyEnergyPanel:{}}));return;}pop.add(new Node('BattlePanel',{BattleEmPanel:new Panel()}));}
     }
     class Cell extends Component {constructor(){super();this._data={id:61,type:1};this.namelabel={string:'암흑 오딘 육군'};}getId(){return 61;}getType(){return 1;}}
     class Search extends Component {
@@ -169,10 +169,12 @@ test('verified target uses single attack entry and recalls bottom queue before o
     }
     root.add(new Node('UI',{NWorldMapUIComponent:{onBtnClickMonsterSearch(){pop.add(new Node('prefabMonsterSearchNew',{WorldMapMonsterSearchComponentNew:new Search()}));}}}));
     const window={cc:{director:{getScene:()=>root},Node,Component,Asset:class {},Label:'Label',RichText:'RichText',Button:'Button',js:{getClassName:c=>c.constructor.name}},
+        TOPWAR_MARCH_ENERGY:{useOne:async()=>{calls.push('energy');for(const n of pop.children)if(n.name==='Energy')n.activeInHierarchy=false;return {ok:true,used:true,amount:1,itemId:600001};}},
         TOPWAR_NAV:{STATE:{WORLD:'WORLD'},goto:async()=>({ok:true})},
         TOPWAR_PRESET_SURVEY_RESULT:{candidateNumbers:[1],presets:[{number:1,eligible:true,params,armyTypes:[301],armyName:'공군'}]}};
     await vm.runInNewContext(source,{window,setTimeout:fn=>fn(),Date:{now:()=>now+=1000},console:{log(){}},copy(){}});
-    assert.deepEqual(calls,['recall','attack-entry:0','dispatch']);
+    assert.deepEqual(calls,resetAfterEnergy?['recall','attack-entry:0','energy','attack-entry:0','dispatch']:['recall','attack-entry:0','dispatch']);
+    assert.equal(window.TOPWAR_MARCH_LIVE_RESULT.energyUses.length,resetAfterEnergy?1:0);
     assert.equal(window.TOPWAR_MARCH_LIVE_RESULT.recall.returned,true);
     assert.equal(window.TOPWAR_MARCH_LIVE_RESULT.dispatchCalls,1);
     assert.equal(window.TOPWAR_MARCH_ENTRY_RUNNING,false);
