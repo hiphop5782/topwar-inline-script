@@ -37725,8 +37725,9 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
             const energy=()=>{const m=String(p.LabEnergy?.string||'').replace(/,/g,'').match(/(\d+)\s*\/\s*(\d+)/);if(!m)throw Error('현재 체력 확인 실패');return {current:Number(m[1]),max:Number(m[2])};};
             const id=c=>Number(c.ItemId??c._ItemId);
             const owned=c=>c?.node?.activeInHierarchy!==false&&c.getShopItemType?.()===0&&Number(c.PropItem?._itemCount)>0;
-            const item=[600001,600002].map(itemId=>(p.ItemList||[]).find(c=>id(c)===itemId&&owned(c))).find(Boolean);
-            if(!item)throw Error('보유한 일반 체력 포션 없음');
+            const recovery={600001:10,700003:30,700004:30,600002:50};
+            const item=[600001,700003,700004,600002].map(itemId=>(p.ItemList||[]).find(c=>id(c)===itemId&&owned(c))).find(Boolean);
+            if(!item)throw Error('보유한 사용 가능 체력 아이템 없음');
             if(p._useItemLock)throw Error('다른 체력 아이템 사용 처리 중');
             const before=energy();if(before.current>=before.max)throw Error('체력이 이미 가득 참');
             const itemId=id(item),count=Number(item.PropItem._itemCount);
@@ -37735,7 +37736,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
             const selected=p.ItemList[p.CurrItemIndex];
             if(id(selected)!==itemId||!owned(selected)||p.BtnUse?.active!==true)throw Error('보유 포션 선택 확인 실패');
             if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
-            result.itemId=itemId;result.amount=1;result.before=before.current;result.countBefore=count;
+            result.itemId=itemId;result.expectedRecovery=recovery[itemId];result.amount=1;result.before=before.current;result.countBefore=count;
             p.UseItem();result.used=true;
             const end=Date.now()+10000;
             while(Date.now()<end){
@@ -37777,7 +37778,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.36';
+    const VERSION = '0.9.37';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42282,7 +42283,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.36';
+    const VERSION = '0.9.37';
 
 
     const TAB_ORDER = [
@@ -44191,7 +44192,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.36';
+    const SALE_SCHEMA_VERSION = '0.9.37';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -61486,7 +61487,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.36',
+        integrationVersion: '0.9.37',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
