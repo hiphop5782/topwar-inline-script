@@ -22,3 +22,8 @@ test('circular result aborts file rather than reporting successful download',asy
     await assert.rejects(api.save(data,{picker:async()=>({createWritable:async()=>({write:async()=>{},abort:async()=>{aborted=true;}})})}),/순환/);
     assert.equal(aborted,true);
 });
+test('summary keeps automatically captured reward close evidence',()=>{
+    const api=load(),findings=[{panel:'rewardOutPanel',components:[{methods:{onTouchEnd:'function(){this.close();}'}}]}];
+    const result=api.summary({ok:false,popupFindings:findings});
+    assert.equal(result.popupFindings[0].components[0].methods.onTouchEnd,findings[0].components[0].methods.onTouchEnd);
+});

@@ -14,7 +14,7 @@
                 out[k]=small(v[k],depth+1);
             }return out;
         }
-        return {exportType:'SUMMARY',fullDataPreserved:true,data:small(data)};
+        return {exportType:'SUMMARY',fullDataPreserved:true,data:small(data),popupFindings:(data?.popupFindings||[]).slice(0,1)};
     }
     function* tokens(value,ancestors=new Set(),arrayItem=false) {
         if(value===null){yield 'null';return;}

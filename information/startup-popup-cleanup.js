@@ -8,6 +8,36 @@
         function nodes(){const out=[],stack=[cc.director.getScene()];while(stack.length){const n=stack.pop();if(!n?.activeInHierarchy)continue;out.push(n);stack.push(...(n.children||[]));}return out;}
         function panels(){return nodes().filter(n=>/\/PopLayer\/[^/]+\/(?:BG\/)?CONTENT\/[^/]+$/.test(path(n))&&!options.ignoreNames?.includes(n.name));}
         function inside(n,root){for(;n;n=n.parent)if(n===root)return true;return false;}
+        function captureReward(panel,frame){
+            if(panel.name!=='rewardOutPanel')return;
+            const saved=window.TOPWAR_POPUP_EVIDENCE ||= [];
+            if(saved.some(e=>e.panel==='rewardOutPanel'))return;
+            let budget=20000;
+            const clip=(value,max=1800)=>{const text=String(value||'').slice(0,Math.min(max,Math.max(0,budget)));budget-=text.length;return text;};
+            const evidence={panel:panel.name,framePath:path(frame),controls:[],components:[],labels:[]};
+            for(const n of nodes().filter(n=>inside(n,frame))){
+                if(budget<=0)break;
+                for(const c of(n._components||[]).filter(Boolean)){
+                    const events=[...(c.clickEvents||[]),...(c.checkEvents||[])].filter(Boolean);
+                    if(events.length&&evidence.controls.length<30)evidence.controls.push({nodePath:clip(path(n),250),events:events.slice(0,5).map(e=>({handler:clip(e.handler,100),component:clip(e.component,100),customEventData:clip(e.customEventData,80),target:e.target?clip(path(e.target),250):null}))});
+                    const type=cc.js?.getClassName?.(c)||'';
+                    if(/^(?:cc\.|sp\.)/.test(type)||evidence.components.length>=12)continue;
+                    const methods={};
+                    for(let proto=Object.getPrototypeOf(c),depth=0;proto&&depth<3;proto=Object.getPrototypeOf(proto),depth++){
+                        for(const[name,desc]of Object.entries(Object.getOwnPropertyDescriptors(proto))){
+                            if(Object.keys(methods).length>=8||budget<=0)break;
+                            if(/close|hide|touch|click|back|onShow|cpnEnable/i.test(name)&&typeof desc.value==='function'&&!methods[name])methods[name]=clip(String(desc.value));
+                        }
+                    }
+                    if(Object.keys(methods).length)evidence.components.push({type:clip(type,100),methods});
+                }
+                if(evidence.labels.length<6)for(const t of[cc.Label,cc.RichText].filter(Boolean)){
+                    const text=n.getComponent(t)?.string;if(text)evidence.labels.push(clip(text,120));
+                }
+            }
+            saved.push(evidence);
+            result.popupFindings=saved;
+        }
         for(let attempt=0;attempt<12;attempt++){
             if(window.TOPWAR_SURVEY_CONTROL?.cancelled){result.errors.push('사용자 중지');break;}
             const opened=panels();
@@ -15,6 +45,7 @@
             // Scene traversal visits the last sibling first (the topmost dialog).
             const panel=opened[0];let frame=panel;
             while(frame.parent&&!/\/PopLayer\/[^/]+$/.test(path(frame)))frame=frame.parent;
+            captureReward(panel,frame);
             const candidates=nodes().filter(n=>inside(n,frame)).map(node=>({node,button:node.getComponent(cc.Button)}))
                 .filter(({button})=>button&&button.interactable!==false&&button.clickEvents?.length&&
                     button.clickEvents.every(e=>e&&e.target&&closeHandler.test(e.handler)));

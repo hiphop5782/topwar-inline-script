@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.33';
+    const VERSION = '0.9.34';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.33';
+    const VERSION = '0.9.34';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.33';
+    const SALE_SCHEMA_VERSION = '0.9.34';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -15656,6 +15656,7 @@ function inspectCurrentProfileItems() {
             const failure={ok:false,qualityOk:false,stage:'BASE_PREPARATION',reason:basePreparation.reason,
                 navigation:{basePreparation},schemaVersion:SALE_SCHEMA_VERSION,collectedAt:new Date().toISOString(),
                 pendingCollectors:['profile','heroes','inventory','decorationCatalog','beasts','arsenal','formation','htChips','troopSpecs']};
+            failure.popupFindings=window.TOPWAR_POPUP_EVIDENCE||[];
             window.TOPWAR_CHARACTER_SALE_DATA=failure;
             return failure;
         }
@@ -16659,6 +16660,7 @@ function inspectCurrentProfileItems() {
         };
 
         if(window.TOPWAR_SURVEY_CONTROL?.cancelled){saleData.cancelled=true;saleData.ok=false;saleData.qualityOk=false;}
+        saleData.popupFindings=window.TOPWAR_POPUP_EVIDENCE||[];
         window.TOPWAR_CHARACTER_SALE_DATA =
             saleData;
 
@@ -22970,6 +22972,7 @@ function inspectCurrentProfileItems() {
         if (disposed || moving || profileBusy) return { ok: false, reason: '종료되었거나 작업 진행 중' };
         profileBusy = true;
         window.TOPWAR_SURVEY_CONTROL={cancelled:false};
+        window.TOPWAR_POPUP_EVIDENCE=[];
         let reminderClosing=null;
         const attemptedReminders=new WeakSet();
         const reminderTimer=setInterval(()=>{
@@ -23723,7 +23726,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.33',
+        integrationVersion: '0.9.34',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
