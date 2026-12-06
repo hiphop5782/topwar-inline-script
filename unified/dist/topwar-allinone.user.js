@@ -36909,10 +36909,11 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
             visit(cc.director.getScene());return found;
         }
         const result={ok:false,closed:[],navigation:null};
-        for(const type of ['BattleReportComparisonPanel','NMailBattlePanel','NMailListPanel','NMailGroupPanel','NWorldMapNEnemy','WorldMapMonsterSearchComponentNew']){
+        for(const type of ['BuyEnergyPanel','BattleReportComparisonPanel','NMailBattlePanel','NMailListPanel','NMailGroupPanel','NWorldMapNEnemy','WorldMapMonsterSearchComponentNew']){
             const c=activeComponent(type);if(!c)continue;
-            if(typeof c.close!=='function')throw new Error(`${type}: 닫기 기능 없음`);
-            c.close();const deadline=Date.now()+5000;
+            const close=type==='BuyEnergyPanel'?c.OnCloseClick:c.close;
+            if(typeof close!=='function')throw new Error(`${type}: 닫기 기능 없음`);
+            close.call(c);const deadline=Date.now()+5000;
             while(activeComponent(type)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
             if(activeComponent(type))throw new Error(`${type}: 닫기 확인 실패`);
             result.closed.push(type);
@@ -36963,6 +36964,14 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         return fail('능력치 창에서 출정 ID를 확인할 수 없음');
     }
 
+    const energyUses=[];
+    async function replenishEnergy(){
+        if(energyUses.length>=3)throw Error('체력 포션 사용 한도 도달 — 추가 사용·출정 중단');
+        if(typeof window.TOPWAR_MARCH_ENERGY?.useOne!=='function')throw Error('체력 포션 모듈 없음');
+        const use=await window.TOPWAR_MARCH_ENERGY.useOne();energyUses.push(use);
+        window.TOPWAR_MARCH_ENERGY_LAST=energyUses;
+        if(!use.ok)throw Object.assign(Error(use.reason),{energyUses});
+    }
     let entryRecall = null;
     let panel = find('BattleEmPanel');
     if (!panel || !panel.fightNode?.activeInHierarchy) {
@@ -37077,9 +37086,17 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
                         console.log('[부대 실전 검증] 일반 공격 선택 → 출정 편성 진입');
                         if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
                         enemy.onBtnClickAtack(null,'0');
-                        const deployEnd=Date.now()+12000;
-                        while(Date.now()<deployEnd){panel=find('BattleEmPanel');if(panel?.fightNode?.activeInHierarchy)break;await sleep(200);}
-                        entry.attackEntryMode='SINGLE_ATTACK_0';
+                        let deployEnd=Date.now()+12000;
+                        while(Date.now()<deployEnd){
+                            if(find('BuyEnergyPanel')){
+                                await replenishEnergy();
+                                if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+                                if(!enemy.node?.activeInHierarchy)throw Error('체력 보충 후 암흑 대상 확인 실패');
+                                enemy.onBtnClickAtack(null,'0');deployEnd=Date.now()+12000;
+                            }
+                            panel=find('BattleEmPanel');if(panel?.fightNode?.activeInHierarchy)break;await sleep(200);
+                        }
+                        entry.attackEntryMode='SINGLE_ATTACK_0';entry.energyUses=energyUses;
                     }
                 }
                 entry.purpose='MARCH_TARGET_ACTION_SCHEMA';entry.phase=panel?'DEPLOYMENT_OPENED':'DARK_SEARCH_SENT';
@@ -37150,7 +37167,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         await sleep(1100);
         if(panel._PresetMarchNum!==options.number-1)throw new Error('지정 부대 선택 확인 실패');
     }
-    if(options.prepareOnly)return {ok:true,purpose:'DEPLOYMENT_PREPARED',number:panel._PresetMarchNum+1,recall:entryRecall};
+    if(options.prepareOnly)return {ok:true,purpose:'DEPLOYMENT_PREPARED',number:panel._PresetMarchNum+1,recall:entryRecall,energyUses};
     const number = panel._PresetMarchNum + 1;
     if (!Number.isInteger(number) || number < 1) throw new Error('먼저 저장 부대1을 선택해 주세요.');
     const survey = window.TOPWAR_PRESET_SURVEY_RESULT?.presets?.find(p => p.number === number);
@@ -37190,7 +37207,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
     window.TOPWAR_MARCH_LIVE_TEST = state;
     const result = {version: 4, purpose: 'SINGLE_REAL_MARCH_TEST', reportNavigation: 'AUTOMATIC', ok: false, phase: 'PRECHECK',
         number, armyType: survey.armyTypes[0], armyName: survey.armyName, params: initial, filled,
-        dispatchCalls: 0, recall: entryRecall, candidateMarchId: null, report: null, errors: []};
+        dispatchCalls: 0, energyUses, recall: entryRecall, candidateMarchId: null, report: null, errors: []};
     window.TOPWAR_MARCH_LIVE_RESULT = result;
     function phase(text) {result.phase = text; options.progress?.(text,number); console.log('[부대 실전 검증]', text);}
     async function until(check, timeout, message) {
@@ -37281,11 +37298,22 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         result.dispatchCalls = 1;
         if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
         panel.StartFight(); // The same verified action as the visible 출정 button; no direct request or bypass.
-        const marchId = await until(() => {
-            const added = [...ids()].filter(id => !baseline.has(id));
-            if (added.length > 1) throw new Error('새 대열이 여러 개 생겨 출정 연결이 불명확함');
-            return added[0] || null;
-        }, 20000, '출정 성공 확인 실패 — 확인창·오류를 확인해 주세요. 자동 재출정하지 않음');
+        let marchId=null,dispatchDeadline=Date.now()+20000;
+        while(Date.now()<dispatchDeadline){
+            if(state.stopped||window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+            const added=[...ids()].filter(id=>!baseline.has(id));
+            if(added.length>1)throw Error('새 대열이 여러 개 생겨 출정 연결이 불명확함');
+            if(added.length===1){marchId=added[0];break;}
+            if(find('BuyEnergyPanel')){
+                await replenishEnergy();
+                if(!panel.node?.activeInHierarchy||panel._PresetMarchNum+1!==number||key(readParams())!==key(initial))throw Error('체력 보충 후 편성 변경됨');
+                if([...ids()].some(id=>!baseline.has(id)))throw Error('체력 보충 중 새 출정 감지 — 재출정 중단');
+                if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+                fullness();result.dispatchCalls++;panel.StartFight();dispatchDeadline=Date.now()+20000;
+            }
+            await sleep(250);
+        }
+        if(!marchId)throw Error('출정 성공 확인 실패 — 확인되지 않은 오류에서는 재출정하지 않음');
         result.candidateMarchId = marchId;
         phase('우편 → 암흑 군단 → 새 전투 리포트 자동 탐색');
         await openMatchingDarkReport(marchId, result.dispatchStartedAt);
@@ -37398,7 +37426,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
                 progress(`부대${candidate.number} ${candidate.armyName} 실제 출정·리포트 조사`);
                 let item;
                 try{item=await window.TOPWAR_MARCH_LIVE_RUN({number:candidate.number,silentCopy:true,progress:text=>progress(`부대${candidate.number} · ${text}`)});}
-                catch(error){item={ok:false,number:candidate.number,errors:[String(error)],worldReturn:{ok:false}};}
+                catch(error){item={ok:false,number:candidate.number,errors:[String(error)],energyUses:error.energyUses||[],worldReturn:{ok:false}};}
                 result.items.push(item);
                 if(!item.ok)result.errors.push({number:candidate.number,reason:item.errors?.join(' · ')||'실전 조사 미완료'});
                 // Never start another attack while an earlier flow left an unverified window/return state.
@@ -37420,6 +37448,8 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
                 result.worldReturn=await window.TOPWAR_MARCH_RETURN_TO_WORLD();
             }catch(error){result.ok=false;result.qualityOk=false;result.complete=false;result.errors.push({stage:'cleanup',reason:String(error)});}
             result.elapsedMs=Date.now()-started;
+            result.energyUses=[...(result.preparation?.energyUses||[]),...result.items.flatMap(i=>i.energyUses||[])];
+            result.energyItemCount=result.energyUses.filter(e=>e.used).reduce((sum,e)=>sum+(e.amount||0),0);
             window.TOPWAR_TROOP_SPEC_DATA=result;
             if(options.merge!==false)mergeIntoCharacter(result);
             running=false;
@@ -37675,6 +37705,50 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
     window.TOPWAR_RESULT_EXPORT={summary,tokens,save};
 })();
 
+/* Uses one verified owned potion only when the game's energy dialog is open. No purchases. */
+(() => {
+    window.TOPWAR_MARCH_ENERGY={async useOne(){
+        const cc=window.cc,sleep=ms=>new Promise(r=>setTimeout(r,ms));
+        function find(){const stack=[cc.director.getScene()];while(stack.length){const n=stack.pop();if(!n?.activeInHierarchy)continue;const c=n.getComponent('BuyEnergyPanel');if(c)return c;stack.push(...(n.children||[]));}return null;}
+        const result={ok:false,used:false};
+        try{
+            const p=find();if(!p)throw Error('체력 보충창 없음');
+            const readyEnd=Date.now()+5000;
+            while(p._energyUpdate===false&&Date.now()<readyEnd)await sleep(100);
+            if(p._energyUpdate===false)throw Error('체력 정보 갱신 확인 실패');
+            p.SecondUpdate?.();
+            const energy=()=>{const m=String(p.LabEnergy?.string||'').replace(/,/g,'').match(/(\d+)\s*\/\s*(\d+)/);if(!m)throw Error('현재 체력 확인 실패');return {current:Number(m[1]),max:Number(m[2])};};
+            const id=c=>Number(c.ItemId??c._ItemId);
+            const owned=c=>c?.node?.activeInHierarchy!==false&&c.getShopItemType?.()===0&&Number(c.PropItem?._itemCount)>0;
+            const item=[600001,600002].map(itemId=>(p.ItemList||[]).find(c=>id(c)===itemId&&owned(c))).find(Boolean);
+            if(!item)throw Error('보유한 일반 체력 포션 없음');
+            if(p._useItemLock)throw Error('다른 체력 아이템 사용 처리 중');
+            const before=energy();if(before.current>=before.max)throw Error('체력이 이미 가득 참');
+            const itemId=id(item),count=Number(item.PropItem._itemCount);
+            if(typeof p.OnUserItemClick!=='function'||typeof p.UseItem!=='function'||typeof p.OnCloseClick!=='function')throw Error('체력 아이템 기능 확인 실패');
+            p.OnUserItemClick(itemId);
+            const selected=p.ItemList[p.CurrItemIndex];
+            if(id(selected)!==itemId||!owned(selected)||p.BtnUse?.active!==true)throw Error('보유 포션 선택 확인 실패');
+            if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+            result.itemId=itemId;result.amount=1;result.before=before.current;result.countBefore=count;
+            p.UseItem();result.used=true;
+            const end=Date.now()+10000;
+            while(Date.now()<end){
+                p.SecondUpdate?.();
+                const after=energy(),now=(p.ItemList||[]).find(c=>id(c)===itemId),remaining=now?.node?.activeInHierarchy===false?0:Number(now?.PropItem?._itemCount??0);
+                if(remaining===count-1&&after.current>before.current){result.after=after.current;result.countAfter=remaining;break;}
+                await sleep(100);
+            }
+            if(result.after==null)throw Error('포션 사용 후 수량 감소·체력 증가 확인 실패 — 추가 사용하지 않음');
+            p.OnCloseClick();const endClose=Date.now()+3000;
+            while(find()&&Date.now()<endClose)await sleep(100);
+            if(find())throw Error('체력 보충창 닫힘 확인 실패');
+            result.ok=true;
+        }catch(e){result.reason=e.message||String(e);}
+        return result;
+    }};
+})();
+
 (() => {
     'use strict';
     const installation = {};
@@ -37698,7 +37772,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.35';
+    const VERSION = '0.9.36';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42203,7 +42277,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.35';
+    const VERSION = '0.9.36';
 
 
     const TAB_ORDER = [
@@ -44112,7 +44186,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.35';
+    const SALE_SCHEMA_VERSION = '0.9.36';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -61407,7 +61481,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.35',
+        integrationVersion: '0.9.36',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

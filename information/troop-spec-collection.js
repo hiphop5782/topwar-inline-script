@@ -48,7 +48,7 @@
                 progress(`부대${candidate.number} ${candidate.armyName} 실제 출정·리포트 조사`);
                 let item;
                 try{item=await window.TOPWAR_MARCH_LIVE_RUN({number:candidate.number,silentCopy:true,progress:text=>progress(`부대${candidate.number} · ${text}`)});}
-                catch(error){item={ok:false,number:candidate.number,errors:[String(error)],worldReturn:{ok:false}};}
+                catch(error){item={ok:false,number:candidate.number,errors:[String(error)],energyUses:error.energyUses||[],worldReturn:{ok:false}};}
                 result.items.push(item);
                 if(!item.ok)result.errors.push({number:candidate.number,reason:item.errors?.join(' · ')||'실전 조사 미완료'});
                 // Never start another attack while an earlier flow left an unverified window/return state.
@@ -70,6 +70,8 @@
                 result.worldReturn=await window.TOPWAR_MARCH_RETURN_TO_WORLD();
             }catch(error){result.ok=false;result.qualityOk=false;result.complete=false;result.errors.push({stage:'cleanup',reason:String(error)});}
             result.elapsedMs=Date.now()-started;
+            result.energyUses=[...(result.preparation?.energyUses||[]),...result.items.flatMap(i=>i.energyUses||[])];
+            result.energyItemCount=result.energyUses.filter(e=>e.used).reduce((sum,e)=>sum+(e.amount||0),0);
             window.TOPWAR_TROOP_SPEC_DATA=result;
             if(options.merge!==false)mergeIntoCharacter(result);
             running=false;

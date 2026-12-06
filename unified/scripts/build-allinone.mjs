@@ -53,6 +53,7 @@ const installerEntries = [];
 for (const [id, relativePath] of modules) {
   let source = stripMetadata(await readFile(path.join(repoRoot, relativePath), "utf8"));
   if (id === "characterTools") {
+    source = `${await readFile(path.join(repoRoot, "information/march-energy.js"), "utf8")}\n${source}`;
     source = `${await readFile(path.join(repoRoot, "information/result-export.js"), "utf8")}\n${source}`;
     source = `${await readFile(path.join(repoRoot, "information/startup-popup-cleanup.js"), "utf8")}\n${source}`;
     const ht = await readFile(path.join(repoRoot, "information/ht-chip-collection.js"), "utf8");

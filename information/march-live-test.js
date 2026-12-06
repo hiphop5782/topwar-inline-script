@@ -10,10 +10,11 @@
             visit(cc.director.getScene());return found;
         }
         const result={ok:false,closed:[],navigation:null};
-        for(const type of ['BattleReportComparisonPanel','NMailBattlePanel','NMailListPanel','NMailGroupPanel','NWorldMapNEnemy','WorldMapMonsterSearchComponentNew']){
+        for(const type of ['BuyEnergyPanel','BattleReportComparisonPanel','NMailBattlePanel','NMailListPanel','NMailGroupPanel','NWorldMapNEnemy','WorldMapMonsterSearchComponentNew']){
             const c=activeComponent(type);if(!c)continue;
-            if(typeof c.close!=='function')throw new Error(`${type}: 닫기 기능 없음`);
-            c.close();const deadline=Date.now()+5000;
+            const close=type==='BuyEnergyPanel'?c.OnCloseClick:c.close;
+            if(typeof close!=='function')throw new Error(`${type}: 닫기 기능 없음`);
+            close.call(c);const deadline=Date.now()+5000;
             while(activeComponent(type)&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));
             if(activeComponent(type))throw new Error(`${type}: 닫기 확인 실패`);
             result.closed.push(type);
@@ -64,6 +65,14 @@
         return fail('능력치 창에서 출정 ID를 확인할 수 없음');
     }
 
+    const energyUses=[];
+    async function replenishEnergy(){
+        if(energyUses.length>=3)throw Error('체력 포션 사용 한도 도달 — 추가 사용·출정 중단');
+        if(typeof window.TOPWAR_MARCH_ENERGY?.useOne!=='function')throw Error('체력 포션 모듈 없음');
+        const use=await window.TOPWAR_MARCH_ENERGY.useOne();energyUses.push(use);
+        window.TOPWAR_MARCH_ENERGY_LAST=energyUses;
+        if(!use.ok)throw Object.assign(Error(use.reason),{energyUses});
+    }
     let entryRecall = null;
     let panel = find('BattleEmPanel');
     if (!panel || !panel.fightNode?.activeInHierarchy) {
@@ -178,9 +187,17 @@
                         console.log('[부대 실전 검증] 일반 공격 선택 → 출정 편성 진입');
                         if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
                         enemy.onBtnClickAtack(null,'0');
-                        const deployEnd=Date.now()+12000;
-                        while(Date.now()<deployEnd){panel=find('BattleEmPanel');if(panel?.fightNode?.activeInHierarchy)break;await sleep(200);}
-                        entry.attackEntryMode='SINGLE_ATTACK_0';
+                        let deployEnd=Date.now()+12000;
+                        while(Date.now()<deployEnd){
+                            if(find('BuyEnergyPanel')){
+                                await replenishEnergy();
+                                if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+                                if(!enemy.node?.activeInHierarchy)throw Error('체력 보충 후 암흑 대상 확인 실패');
+                                enemy.onBtnClickAtack(null,'0');deployEnd=Date.now()+12000;
+                            }
+                            panel=find('BattleEmPanel');if(panel?.fightNode?.activeInHierarchy)break;await sleep(200);
+                        }
+                        entry.attackEntryMode='SINGLE_ATTACK_0';entry.energyUses=energyUses;
                     }
                 }
                 entry.purpose='MARCH_TARGET_ACTION_SCHEMA';entry.phase=panel?'DEPLOYMENT_OPENED':'DARK_SEARCH_SENT';
@@ -251,7 +268,7 @@
         await sleep(1100);
         if(panel._PresetMarchNum!==options.number-1)throw new Error('지정 부대 선택 확인 실패');
     }
-    if(options.prepareOnly)return {ok:true,purpose:'DEPLOYMENT_PREPARED',number:panel._PresetMarchNum+1,recall:entryRecall};
+    if(options.prepareOnly)return {ok:true,purpose:'DEPLOYMENT_PREPARED',number:panel._PresetMarchNum+1,recall:entryRecall,energyUses};
     const number = panel._PresetMarchNum + 1;
     if (!Number.isInteger(number) || number < 1) throw new Error('먼저 저장 부대1을 선택해 주세요.');
     const survey = window.TOPWAR_PRESET_SURVEY_RESULT?.presets?.find(p => p.number === number);
@@ -291,7 +308,7 @@
     window.TOPWAR_MARCH_LIVE_TEST = state;
     const result = {version: 4, purpose: 'SINGLE_REAL_MARCH_TEST', reportNavigation: 'AUTOMATIC', ok: false, phase: 'PRECHECK',
         number, armyType: survey.armyTypes[0], armyName: survey.armyName, params: initial, filled,
-        dispatchCalls: 0, recall: entryRecall, candidateMarchId: null, report: null, errors: []};
+        dispatchCalls: 0, energyUses, recall: entryRecall, candidateMarchId: null, report: null, errors: []};
     window.TOPWAR_MARCH_LIVE_RESULT = result;
     function phase(text) {result.phase = text; options.progress?.(text,number); console.log('[부대 실전 검증]', text);}
     async function until(check, timeout, message) {
@@ -382,11 +399,22 @@
         result.dispatchCalls = 1;
         if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
         panel.StartFight(); // The same verified action as the visible 출정 button; no direct request or bypass.
-        const marchId = await until(() => {
-            const added = [...ids()].filter(id => !baseline.has(id));
-            if (added.length > 1) throw new Error('새 대열이 여러 개 생겨 출정 연결이 불명확함');
-            return added[0] || null;
-        }, 20000, '출정 성공 확인 실패 — 확인창·오류를 확인해 주세요. 자동 재출정하지 않음');
+        let marchId=null,dispatchDeadline=Date.now()+20000;
+        while(Date.now()<dispatchDeadline){
+            if(state.stopped||window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+            const added=[...ids()].filter(id=>!baseline.has(id));
+            if(added.length>1)throw Error('새 대열이 여러 개 생겨 출정 연결이 불명확함');
+            if(added.length===1){marchId=added[0];break;}
+            if(find('BuyEnergyPanel')){
+                await replenishEnergy();
+                if(!panel.node?.activeInHierarchy||panel._PresetMarchNum+1!==number||key(readParams())!==key(initial))throw Error('체력 보충 후 편성 변경됨');
+                if([...ids()].some(id=>!baseline.has(id)))throw Error('체력 보충 중 새 출정 감지 — 재출정 중단');
+                if(window.TOPWAR_SURVEY_CONTROL?.cancelled)throw Error('사용자 중지');
+                fullness();result.dispatchCalls++;panel.StartFight();dispatchDeadline=Date.now()+20000;
+            }
+            await sleep(250);
+        }
+        if(!marchId)throw Error('출정 성공 확인 실패 — 확인되지 않은 오류에서는 재출정하지 않음');
         result.candidateMarchId = marchId;
         phase('우편 → 암흑 군단 → 새 전투 리포트 자동 탐색');
         await openMatchingDarkReport(marchId, result.dispatchStartedAt);
