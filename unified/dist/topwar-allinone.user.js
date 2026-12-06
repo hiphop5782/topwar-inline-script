@@ -37658,7 +37658,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.32';
+    const VERSION = '0.9.33';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42163,7 +42163,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.32';
+    const VERSION = '0.9.33';
 
 
     const TAB_ORDER = [
@@ -44072,7 +44072,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.32';
+    const SALE_SCHEMA_VERSION = '0.9.33';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -49616,7 +49616,7 @@ function inspectCurrentProfileItems() {
 
     async function prepareAccountBase(options = {}) {
         const result={ok:false,from:detect().state,closed:[]};
-        const known=['ActivityPlayerLikePop','HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
+        const known=['ActivityFunctionRemindPop','ActivityPlayerLikePop','HeroAwakenSkillUpPop','HeroEquipDetailPop','HeroEquipWearPanel','HeroStrengthenPanelNew',
             'HeroDetailPopup2024','HeroListPopup2023','BagPanel','ShoppingMallPanel','UserInfoMainPanel',
             'ArmyEquipNewMaterialPanel','ArmyEquipNewItemDesPop','ArmyMasteryPropertyPanel','ArmyMasteryPanel','ArmyEquipNewConfigurationPanel','ArmyEquipAndScienceMainPanel',
             'HeadquartersPanelOld',
@@ -60607,11 +60607,25 @@ function inspectCurrentProfileItems() {
         if (disposed || moving || profileBusy) return { ok: false, reason: '종료되었거나 작업 진행 중' };
         profileBusy = true;
         window.TOPWAR_SURVEY_CONTROL={cancelled:false};
+        let reminderClosing=null;
+        const attemptedReminders=new WeakSet();
+        const reminderTimer=setInterval(()=>{
+            if(disposed||reminderClosing)return;
+            const panel=findActiveNodeByName('ActivityFunctionRemindPop');
+            if(!panel||attemptedReminders.has(panel))return;
+            attemptedReminders.add(panel);
+            reminderClosing=closeSalePanelByName('ActivityFunctionRemindPop',{timeout:2500})
+                .then(result=>{if(!result.ok)recordError('이벤트 알림 닫기',new Error(result.reason||'닫힘 확인 실패'));})
+                .catch(error=>recordError('이벤트 알림 닫기',error))
+                .finally(()=>{reminderClosing=null;});
+        },500);
         const previousDisabled = moveButtons.map(button => button.disabled);
         moveButtons.forEach(button => { button.disabled = true; });
         try { return await task(); }
         catch (error) { return recordError('프로필', error); }
         finally {
+            clearInterval(reminderTimer);
+            if(reminderClosing)await reminderClosing;
             profileBusy = false;
             moveButtons.forEach((button, i) => { button.disabled = previousDisabled[i]; });
         }
@@ -61346,7 +61360,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.32',
+        integrationVersion: '0.9.33',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

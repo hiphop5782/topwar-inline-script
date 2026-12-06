@@ -52,6 +52,11 @@ test('weapon material child panel closes before arsenal parent',async()=>{
     assert.equal((await context.prepareAccountBase()).ok,true);
     assert.deepEqual(closed,['ArmyEquipNewMaterialPanel','ArmyEquipAndScienceMainPanel']);
 });
+test('recurring event reminder is dismissed before collection starts',async()=>{
+    const {context,closed}=setup('BASE',['ActivityFunctionRemindPop']);
+    assert.equal((await context.prepareAccountBase()).ok,true);
+    assert.deepEqual(closed,['ActivityFunctionRemindPop']);
+});
 test('old command center left by a prior version is closed before the next collector',async()=>{
     const {context,closed,moves}=setup('BASE',['HeadquartersPanelOld']);
     assert.equal((await context.prepareAccountBase()).ok,true);
