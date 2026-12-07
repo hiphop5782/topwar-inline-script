@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeRewards, loadRewards, moveToReward } from "../src/features/rewards/index.js";
 const row = () => ({ serverId: 123, x: 45, y: 67, cityReward: { itemId: 260617002, endTimeMilli: Date.now() + 60000 } });
+test("홈페이지와 같은 최신 API를 캐시 없이 우선 조회한다", async () => {
+  const result = await loadRewards(async (url, options) => {
+    assert.equal(new URL(url).origin + new URL(url).pathname, "https://datahub.progamer.info/api/v1/data/city-rewards");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.credentials, "omit");
+    return { ok: true, json: async () => ({ locations: [row()] }) };
+  });
+  assert.equal(result.fallback, false);
+  assert.equal(result.rows.length, 1);
+});
 test("보상 목록은 만료·잘못된 좌표·중복을 제외한다", () => {
   const good = row();
   assert.deepEqual(normalizeRewards({ locations: [good, good, { ...good, x: null },

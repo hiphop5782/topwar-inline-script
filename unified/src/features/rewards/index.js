@@ -1,5 +1,5 @@
 export const REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
-const SOURCES = ["https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
+const SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
 
 export function normalizeRewards(data, now = Date.now()) {
   if (!Array.isArray(data?.locations)) throw new Error("보상 목록 형식이 올바르지 않습니다.");
@@ -22,7 +22,7 @@ export async function loadRewards(fetcher = fetch) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", signal: controller.signal });
+      const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", cache: "no-store", signal: controller.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       return { rows: normalizeRewards(data), fallback: index > 0 };
@@ -112,7 +112,7 @@ export function createRewardsPage() {
         if (!seenRewards.has(key)) seenRewards.set(key, { end: row.end, highlightUntil: loaded ? now + 60000 : 0 });
       }
       rows = result.rows; loaded = true;
-      status.textContent = `${rows.length}개 · ${new Date().toLocaleTimeString()} 갱신 · 공개 보상 목록`;
+      status.textContent = `${rows.length}개 · ${new Date().toLocaleTimeString()} 갱신 · ${result.fallback ? "저장본 (최신 조회 실패·반영 지연 가능)" : "최신 보상 목록"}`;
     } catch { status.textContent = "목록을 불러오지 못했습니다. 새로고침으로 다시 시도하세요."; }
     finally { loading = false; refresh.disabled = false; render(); }
   }

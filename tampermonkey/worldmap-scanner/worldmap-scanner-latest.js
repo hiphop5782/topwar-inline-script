@@ -35939,7 +35939,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
 (() => {
   // src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
-  var SOURCES = ["https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
+  var SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
   function normalizeRewards(data, now = Date.now()) {
     if (!Array.isArray(data?.locations)) throw new Error("보상 목록 형식이 올바르지 않습니다.");
     const unique = /* @__PURE__ */ new Map();
@@ -35957,7 +35957,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 1e4);
       try {
-        const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", signal: controller.signal });
+        const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         return { rows: normalizeRewards(data), fallback: index > 0 };
@@ -36070,7 +36070,7 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
         }
         rows = result.rows;
         loaded = true;
-        status.textContent = `${rows.length}개 · ${(/* @__PURE__ */ new Date()).toLocaleTimeString()} 갱신 · 공개 보상 목록`;
+        status.textContent = `${rows.length}개 · ${(/* @__PURE__ */ new Date()).toLocaleTimeString()} 갱신 · ${result.fallback ? "저장본 (최신 조회 실패·반영 지연 가능)" : "최신 보상 목록"}`;
       } catch {
         status.textContent = "목록을 불러오지 못했습니다. 새로고침으로 다시 시도하세요.";
       } finally {
