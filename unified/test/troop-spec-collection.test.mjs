@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const read=name=>fs.readFileSync(new URL('../../information/'+name,import.meta.url),'utf8');
 const source=read('troop-spec-collection.js');
-function setup({failNumber=null}={}){
+function setup({failNumber=null,preparationFailure=false}={}){
     const calls=[];
     const survey={restored:true,errors:[],presets:[
         ...[1,2,3].map(number=>({number,eligible:true,armyName:({1:'공군',2:'해군',3:'육군'})[number],reasons:[]})),
@@ -20,7 +20,7 @@ function setup({failNumber=null}={}){
     const window={cc:{director:{getScene:()=>({activeInHierarchy:true,children:[],getComponent:()=>null})}},
         TOPWAR_CHARACTER_SALE_DATA:sale,
         TOPWAR_MARCH_LIVE_RUN:async options=>{
-            if(options.prepareOnly){calls.push('prepare');return{ok:true};}
+            if(options.prepareOnly){calls.push('prepare');return preparationFailure?{phase:'DARK_SEARCH_CELL_NOT_FOUND',reason:'no target',loadedSearchCells:[]}:{ok:true};}
             calls.push(options.number);const ok=options.number!==failNumber;
             return{number:options.number,ok,report:ok?{actualPower:100+options.number,totalTroops:431}:null,worldReturn:{ok},errors:ok?[]:['return failed']};
         },
@@ -58,4 +58,11 @@ test('unverified return state stops subsequent attacks and marks result incomple
 test('no eligible requested numbers does not claim a completed survey',async()=>{
     const m=setup();const r=await m.collect({numbers:[6,7]});
     assert.deepEqual(m.calls,['prepare']);assert.equal(r.ok,false);assert.equal(r.items.length,0);
+});
+
+test('failed entry preserves the preparation evidence and stops before survey or attack',async()=>{
+ const m=setup({preparationFailure:true});const r=await m.collect();
+ assert.equal(r.ok,false);assert.equal(r.preparation.phase,'DARK_SEARCH_CELL_NOT_FOUND');
+ assert.match(r.errors[0].reason,/DARK_SEARCH_CELL_NOT_FOUND/);
+ assert.deepEqual(m.calls,['prepare']);assert.equal(r.worldReturn.ok,true);
 });

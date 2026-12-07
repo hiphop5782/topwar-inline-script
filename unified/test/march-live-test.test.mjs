@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 const source = fs.readFileSync(new URL('../../information/march-live-test.js',import.meta.url),'utf8');
-async function run({full=false,wrongReport=false,notFull=false,closeFails=false,extraTroops=0,clonedComparison=false,missingPlayerMarch=false,badComparisonMarch=false}={}) {
+async function run({full=false,wrongReport=false,notFull=false,closeFails=false,extraTroops=0,clonedComparison=false,missingPlayerMarch=false,badComparisonMarch=false,missingArmor=false,rawArmor=false,missingEffects=false}={}) {
     let attacks=0,recalls=0,now=0,comparisonOpen=false;
     const navigation=[];
     const params={heroList:[332,338,334],formationV2:1002,armyListNew:[{pos:1,armyId:905103,armyNum:48}]};
@@ -18,7 +18,12 @@ async function run({full=false,wrongReport=false,notFull=false,closeFails=false,
     const list={m_marchData:{attMarchId:wrongReport?'other':'new',attBattlePowerVal:235595523,attArmyNum:48,attExtraArmyNum:extraTroops},m_detailData:detail,
         onDetailButtonClick(){comparisonOpen=true;}};
     const comparison={_MailData:clonedComparison?JSON.parse(JSON.stringify(detail)):detail,_fightType:4,_fightIndex:0,_Attacker:true,_LeftPlayer:{marchId:missingPlayerMarch?undefined:badComparisonMarch?'other':'new',uid:'self'},
-        BuffContent:{children:[980103,980203,930103,930003,990205,990202].map(id=>({name:String(id),getChildByName:name=>({getComponent:()=>({string:name==='name'?'test':'10%'})})}))}};
+        BuffContent:{children:[980103,980203,930103,930003,990205,990202].filter(id=>!missingArmor||id!==990205).map(id=>({name:String(id),getChildByName:name=>({getComponent:()=>({string:name==='name'?'test':'10%'})})}))}};
+    if(missingArmor){
+        if(!missingEffects)comparison._LeftPlayer.effectBuffs=rawArmor?[{id:990205,val:100}]:[];
+        comparison.checkBuffSkip=()=>false;
+        comparison.AddOneBuffToBuffPool=(id,value,pool)=>({...pool,[id]:{left:value}});
+    }
     const panel={_PresetMarchNum:0,fightNode:{activeInHierarchy:true},heroArmyNum:{string:notFull?'48/50':'48/48'},getBattleParams:()=>params,
         StartFight(){attacks++;ui.cells.push(cell('new'));}};
     const panelNode=node('BattleEmPanel',panel), uiNode=node('NWorldMapUIMyMarchComponent',ui),mailNode=node('NMailBattlePanel',mail),listNode=node('NBPWidgetArmyListNew',list),comparisonNode=node('BattleReportComparisonPanel',comparison);
@@ -178,4 +183,12 @@ for(const resetAfterEnergy of [false,true])test(resetAfterEnergy?'energy dialog 
     assert.equal(window.TOPWAR_MARCH_LIVE_RESULT.recall.returned,true);
     assert.equal(window.TOPWAR_MARCH_LIVE_RESULT.dispatchCalls,1);
     assert.equal(window.TOPWAR_MARCH_ENTRY_RUNNING,false);
+});
+
+test('omitted armor is zero only when a complete native report pool confirms absence',async()=>{
+ const zero=await run({missingArmor:true});assert.equal(zero.result.ok,true);
+ const stat=zero.result.report.stats.find(s=>s.id===990205);
+ assert.equal(stat.value,'0%');assert.equal(stat.source,'REPORT_EFFECT_POOL_ZERO');
+ const unknown=await run({missingArmor:true,missingEffects:true});assert.equal(unknown.result.ok,false);
+ const nonzero=await run({missingArmor:true,rawArmor:true});assert.equal(nonzero.result.ok,false);
 });

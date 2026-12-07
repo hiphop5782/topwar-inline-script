@@ -32,8 +32,8 @@
             if(typeof window.TOPWAR_MARCH_LIVE_RUN!=='function'||typeof window.TOPWAR_MARCH_PRESET_SURVEY!=='function')throw new Error('부대 조사 모듈 없음');
             progress('월드 이동·암흑 검색·편성 조사 준비');
             const prepared=await window.TOPWAR_MARCH_LIVE_RUN({prepareOnly:true,number:1,silentCopy:true,progress});
-            if(!prepared?.ok)throw new Error('암흑 출정 편성 화면 준비 실패');
             result.preparation=prepared;
+            if(!prepared?.ok)throw new Error('암흑 출정 편성 화면 준비 실패: '+(prepared?.phase||prepared?.reason||'진입 결과 없음'));
             progress('번호별 영웅·군종·충원·중복 조사');
             result.survey=await window.TOPWAR_MARCH_PRESET_SURVEY({silentCopy:true,progress});
             if(result.survey.errors?.length||!result.survey.restored)throw new Error('편성 순회·원래 편성 복원 확인 실패');

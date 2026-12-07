@@ -136,14 +136,11 @@
                 while(Date.now()<targetEnd){
                     panel=find('BattleEmPanel');
                     if(panel?.fightNode?.activeInHierarchy)break;
-                    const pop=allNodes().find(n=>n.name==='PopLayer');
-                    if(!find('WorldMapMonsterSearchComponentNew')&&pop?.children?.some(n=>n.activeInHierarchy)){
-                        await sleep(700);break;
-                    }
+                    if(find('NWorldMapNEnemy'))break;
                     await sleep(200);
                 }
                 panel=find('BattleEmPanel');
-                if(!panel){
+                if(!panel?.fightNode?.activeInHierarchy){
                     const enemyEnd=Date.now()+7000;
                     let enemy=find('NWorldMapNEnemy');
                     while(!enemy&&Date.now()<enemyEnd){await sleep(150);enemy=find('NWorldMapNEnemy');}
@@ -255,7 +252,7 @@
         console.log(entry);
         const text=JSON.stringify(entry,null,2);
         if(!panel?.fightNode?.activeInHierarchy){
-            if(typeof copy==='function'){copy(text);console.log('암흑 검색 진입 결과를 복사했습니다. 아직 출정하지 않았습니다.');}else console.log(text);
+            if(!options.silentCopy&&typeof copy==='function'){copy(text);console.log('암흑 검색 진입 결과를 복사했습니다. 아직 출정하지 않았습니다.');}else console.log(entry);
             return entry;
         }
         const first=options.number ?? window.TOPWAR_PRESET_SURVEY_RESULT?.candidateNumbers?.[0] ?? (options.prepareOnly?1:null);
@@ -457,6 +454,25 @@
             const label = name => node?.getChildByName(name)?.getComponent(cc.Label)?.string ?? null;
             return {id, name: label('name'), value: label('left')};
         });
+        // InitBuffs omits zero-only rows. Rebuild its pool with the game's own grouping/filtering rules
+        // before accepting an absent armor row as zero; missing/unreadable report data stays unknown.
+        const leftEffects=comparison._LeftPlayer?.effectBuffs;
+        const special=comparison._leftSpecialBuff;
+        if(Array.isArray(leftEffects)&&(!special||Array.isArray(special.effects))&&
+            typeof comparison.AddOneBuffToBuffPool==='function'&&typeof comparison.checkBuffSkip==='function'){
+            let pool={};
+            for(const effect of [...leftEffects,...(special?.effects||[])]){
+                const id=effect.id||effect.bufid,value=effect.id?effect.val:effect.value;
+                if(!Number.isFinite(Number(id))||!Number.isFinite(value))throw Error('리포트 원본 능력치 형식 확인 실패');
+                if(!comparison.checkBuffSkip(id))pool=comparison.AddOneBuffToBuffPool(id,value,pool,true);
+            }
+            const armorNames={990203:'육군 방어도 증가',990204:'해군 방어도 증가',990205:'공군 방어도 증가',990202:'전체 방어도 증가'};
+            for(const stat of stats){
+                if(stat.name==null&&stat.value==null&&armorNames[stat.id]&&pool[stat.id]==null){
+                    Object.assign(stat,{name:armorNames[stat.id],value:'0%',source:'REPORT_EFFECT_POOL_ZERO',rawValue:0});
+                }
+            }
+        }
         result.report.stats = stats;
         if (stats.some(s => s.name == null || s.value == null)) throw new Error('필수 군종 능력치 누락');
         result.ok = true; phase('실제 출정·리포트 연결·군종 스펙 검증 완료');

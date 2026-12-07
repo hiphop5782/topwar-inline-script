@@ -37063,14 +37063,11 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
                 while(Date.now()<targetEnd){
                     panel=find('BattleEmPanel');
                     if(panel?.fightNode?.activeInHierarchy)break;
-                    const pop=allNodes().find(n=>n.name==='PopLayer');
-                    if(!find('WorldMapMonsterSearchComponentNew')&&pop?.children?.some(n=>n.activeInHierarchy)){
-                        await sleep(700);break;
-                    }
+                    if(find('NWorldMapNEnemy'))break;
                     await sleep(200);
                 }
                 panel=find('BattleEmPanel');
-                if(!panel){
+                if(!panel?.fightNode?.activeInHierarchy){
                     const enemyEnd=Date.now()+7000;
                     let enemy=find('NWorldMapNEnemy');
                     while(!enemy&&Date.now()<enemyEnd){await sleep(150);enemy=find('NWorldMapNEnemy');}
@@ -37182,7 +37179,7 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
         console.log(entry);
         const text=JSON.stringify(entry,null,2);
         if(!panel?.fightNode?.activeInHierarchy){
-            if(typeof copy==='function'){copy(text);console.log('암흑 검색 진입 결과를 복사했습니다. 아직 출정하지 않았습니다.');}else console.log(text);
+            if(!options.silentCopy&&typeof copy==='function'){copy(text);console.log('암흑 검색 진입 결과를 복사했습니다. 아직 출정하지 않았습니다.');}else console.log(entry);
             return entry;
         }
         const first=options.number ?? window.TOPWAR_PRESET_SURVEY_RESULT?.candidateNumbers?.[0] ?? (options.prepareOnly?1:null);
@@ -37384,6 +37381,25 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
             const label = name => node?.getChildByName(name)?.getComponent(cc.Label)?.string ?? null;
             return {id, name: label('name'), value: label('left')};
         });
+        // InitBuffs omits zero-only rows. Rebuild its pool with the game's own grouping/filtering rules
+        // before accepting an absent armor row as zero; missing/unreadable report data stays unknown.
+        const leftEffects=comparison._LeftPlayer?.effectBuffs;
+        const special=comparison._leftSpecialBuff;
+        if(Array.isArray(leftEffects)&&(!special||Array.isArray(special.effects))&&
+            typeof comparison.AddOneBuffToBuffPool==='function'&&typeof comparison.checkBuffSkip==='function'){
+            let pool={};
+            for(const effect of [...leftEffects,...(special?.effects||[])]){
+                const id=effect.id||effect.bufid,value=effect.id?effect.val:effect.value;
+                if(!Number.isFinite(Number(id))||!Number.isFinite(value))throw Error('리포트 원본 능력치 형식 확인 실패');
+                if(!comparison.checkBuffSkip(id))pool=comparison.AddOneBuffToBuffPool(id,value,pool,true);
+            }
+            const armorNames={990203:'육군 방어도 증가',990204:'해군 방어도 증가',990205:'공군 방어도 증가',990202:'전체 방어도 증가'};
+            for(const stat of stats){
+                if(stat.name==null&&stat.value==null&&armorNames[stat.id]&&pool[stat.id]==null){
+                    Object.assign(stat,{name:armorNames[stat.id],value:'0%',source:'REPORT_EFFECT_POOL_ZERO',rawValue:0});
+                }
+            }
+        }
         result.report.stats = stats;
         if (stats.some(s => s.name == null || s.value == null)) throw new Error('필수 군종 능력치 누락');
         result.ok = true; phase('실제 출정·리포트 연결·군종 스펙 검증 완료');
@@ -37445,8 +37461,8 @@ window.TOPWAR_FORMATION_TALENT_MAP = {"version":1,"purpose":"FORMATION_TALENT_NO
             if(typeof window.TOPWAR_MARCH_LIVE_RUN!=='function'||typeof window.TOPWAR_MARCH_PRESET_SURVEY!=='function')throw new Error('부대 조사 모듈 없음');
             progress('월드 이동·암흑 검색·편성 조사 준비');
             const prepared=await window.TOPWAR_MARCH_LIVE_RUN({prepareOnly:true,number:1,silentCopy:true,progress});
-            if(!prepared?.ok)throw new Error('암흑 출정 편성 화면 준비 실패');
             result.preparation=prepared;
+            if(!prepared?.ok)throw new Error('암흑 출정 편성 화면 준비 실패: '+(prepared?.phase||prepared?.reason||'진입 결과 없음'));
             progress('번호별 영웅·군종·충원·중복 조사');
             result.survey=await window.TOPWAR_MARCH_PRESET_SURVEY({silentCopy:true,progress});
             if(result.survey.errors?.length||!result.survey.restored)throw new Error('편성 순회·원래 편성 복원 확인 실패');
@@ -37821,7 +37837,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.41';
+    const VERSION = '0.9.42';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42326,7 +42342,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.41';
+    const VERSION = '0.9.42';
 
 
     const TAB_ORDER = [
@@ -44235,7 +44251,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.41';
+    const SALE_SCHEMA_VERSION = '0.9.42';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -61540,7 +61556,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.41',
+        integrationVersion: '0.9.42',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
