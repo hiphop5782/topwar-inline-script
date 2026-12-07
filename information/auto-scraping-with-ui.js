@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.40';
+    const VERSION = '0.9.41';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.40';
+    const VERSION = '0.9.41';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.40';
+    const SALE_SCHEMA_VERSION = '0.9.41';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -14253,10 +14253,11 @@ function inspectCurrentProfileItems() {
                         await runCollectorStepWithRetries(
                             `${identity.name} 장착 스킬`,
                             async () => {
-                                // The previous hero can leave the shared detail panel on the star/awakening tab.
+                                // Existing visible skills are authoritative; optional tab recovery must not block them.
+                                const current = collectCurrentHeroSkills();
+                                if (current.ok) return current;
                                 const toggle = await selectHeroDetailToggle('toggle1', options);
-                                if (!toggle.ok) return {ok: false, available: null, status: 'UNKNOWN',
-                                    reason: toggle.reason || '장착 스킬 기본 탭 선택 실패', count: 0, items: []};
+                                if (!toggle.ok) return current;
                                 await saleWaitForNode('HeroDetailSkillNode', {
                                     timeout: options.tabVisibleTimeout ?? 2400,
                                     minVisibleMs: options.screenVisibleStableMs ?? SALE_VISIBLE_STABLE_MS
@@ -23739,7 +23740,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.40',
+        integrationVersion: '0.9.41',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

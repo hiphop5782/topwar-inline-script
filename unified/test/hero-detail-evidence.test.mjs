@@ -35,12 +35,17 @@ test('missing or inactive skill panels remain unknown and record their structure
     assert.equal(result.diagnostics.nodes[0].visible, false);
 });
 
-test('each equipped skill retry restores the base tab and waits for its panel before reading', () => {
-    const start = source.indexOf('const skillStep =');
-    const end = source.indexOf('const skills =', start);
-    const block = source.slice(start, end);
-    assert.ok(block.indexOf("selectHeroDetailToggle('toggle1', options)") >= 0);
-    assert.ok(block.indexOf("saleWaitForNode('HeroDetailSkillNode'") > block.indexOf("selectHeroDetailToggle('toggle1', options)"));
-    assert.ok(block.indexOf('return collectCurrentHeroSkills()') > block.indexOf("saleWaitForNode('HeroDetailSkillNode'"));
-    assert.match(block, /if \(!toggle\.ok\) return \{ok: false/);
+test('visible skills are read before optional tab recovery and absent tabs retain original diagnostics', async () => {
+    const start = source.lastIndexOf('const skillStep =', source.indexOf('${identity.name} 장착 스킬'));
+    const block = source.slice(start, source.indexOf('const skills =', start));
+    const callback = block.slice(block.indexOf('async () => {'), block.indexOf('                            },') + '                            }'.length).trim().replace(/,$/, '');
+    let selected = 0;
+    const good = {ok:true,items:[{level:7}]}, missing = {ok:false,reason:'HeroDetailSkillNode 없음'};
+    const context = vm.createContext({collectCurrentHeroSkills:()=>good,
+        selectHeroDetailToggle:async()=>{selected++;return {ok:false};}, options:{}});
+    assert.equal(await vm.runInContext('('+callback+')()',context),good);
+    assert.equal(selected,0);
+    context.collectCurrentHeroSkills=()=>missing;
+    assert.equal(await vm.runInContext('('+callback+')()',context),missing);
+    assert.equal(selected,1);
 });
