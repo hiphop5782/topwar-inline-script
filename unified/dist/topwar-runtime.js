@@ -73993,10 +73993,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       const { serverId, x, y } = row || {};
       const end = Number(row?.cityReward?.endTimeMilli);
       if (![serverId, x, y].every((v) => v !== null && v !== "" && Number.isInteger(Number(v))) || Number(serverId) <= 0 || Number(x) < 0 || Number(y) < 0 || !Number.isFinite(end) || end <= now || !REWARD_TYPES[row?.cityReward?.itemId]) continue;
-      const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end };
+      const discoveredAt = [row.cityRewardSeenAt, row.foundAt].map((value) => Date.parse(value ?? "")).find(Number.isFinite) ?? 0;
+      const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end, discoveredAt };
       unique.set(`${serverId}:${row.cityReward.instanceId ?? `${x}:${y}:${row.cityReward.itemId}:${end}`}`, item);
     }
-    return [...unique.values()].sort((a, b) => b.end - a.end || a.serverId - b.serverId);
+    return [...unique.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
   }
   async function loadRewards(fetcher = fetch) {
     for (const [index, url] of SOURCES.entries()) {

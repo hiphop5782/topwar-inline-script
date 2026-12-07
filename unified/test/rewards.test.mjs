@@ -2,6 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeRewards, loadRewards, moveToReward } from "../src/features/rewards/index.js";
 const row = () => ({ serverId: 123, x: 45, y: 67, cityReward: { itemId: 260617002, endTimeMilli: Date.now() + 60000 } });
+test("남은 시간과 무관하게 최근 발견순이며 발견 시각 누락은 마지막이다", () => {
+  const base = row();
+  const older = { ...base, x: 1, cityRewardSeenAt: "2026-12-08T00:00:00Z", cityReward: { ...base.cityReward, endTimeMilli: Date.now() + 120000 } };
+  const newer = { ...base, x: 2, foundAt: "2026-12-08T00:01:00Z" };
+  const unknown = { ...base, x: 3 };
+  assert.deepEqual(normalizeRewards({ locations: [unknown, older, newer] }).map(r => r.x), [2, 1, 3]);
+});
 test("홈페이지와 같은 최신 API를 캐시 없이 우선 조회한다", async () => {
   const result = await loadRewards(async (url, options) => {
     assert.equal(new URL(url).origin + new URL(url).pathname, "https://datahub.progamer.info/api/v1/data/city-rewards");

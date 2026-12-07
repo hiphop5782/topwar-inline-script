@@ -10,11 +10,13 @@ export function normalizeRewards(data, now = Date.now()) {
     if (![serverId, x, y].every(v => v !== null && v !== "" && Number.isInteger(Number(v))) ||
         Number(serverId) <= 0 || Number(x) < 0 || Number(y) < 0 || !Number.isFinite(end) || end <= now ||
         !REWARD_TYPES[row?.cityReward?.itemId]) continue;
-    const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end };
+    const discoveredAt = [row.cityRewardSeenAt, row.foundAt]
+      .map(value => Date.parse(value ?? "")).find(Number.isFinite) ?? 0;
+    const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end, discoveredAt };
     unique.set(`${serverId}:${row.cityReward.instanceId ?? `${x}:${y}:${row.cityReward.itemId}:${end}`}`, item);
   }
-  // 상자 유지 시간은 동일하므로 만료 시각이 늦을수록 새로 생성된 상자다.
-  return [...unique.values()].sort((a, b) => b.end - a.end || a.serverId - b.serverId);
+  // 발견 시각이 없는 항목은 아래에 두며, 남은 시간은 정렬에 사용하지 않는다.
+  return [...unique.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
 }
 
 export async function loadRewards(fetcher = fetch) {
