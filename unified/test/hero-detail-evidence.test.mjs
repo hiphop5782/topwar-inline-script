@@ -34,3 +34,13 @@ test('missing or inactive skill panels remain unknown and record their structure
     assert.equal(result.status, 'UNKNOWN');
     assert.equal(result.diagnostics.nodes[0].visible, false);
 });
+
+test('each equipped skill retry restores the base tab and waits for its panel before reading', () => {
+    const start = source.indexOf('const skillStep =');
+    const end = source.indexOf('const skills =', start);
+    const block = source.slice(start, end);
+    assert.ok(block.indexOf("selectHeroDetailToggle('toggle1', options)") >= 0);
+    assert.ok(block.indexOf("saleWaitForNode('HeroDetailSkillNode'") > block.indexOf("selectHeroDetailToggle('toggle1', options)"));
+    assert.ok(block.indexOf('return collectCurrentHeroSkills()') > block.indexOf("saleWaitForNode('HeroDetailSkillNode'"));
+    assert.match(block, /if \(!toggle\.ok\) return \{ok: false/);
+});
