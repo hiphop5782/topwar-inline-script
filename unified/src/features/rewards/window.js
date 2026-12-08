@@ -39,15 +39,14 @@ function boot() {
   const panel = document.createElement("aside"); panel.id = "tw-rewards-window";
   const header = document.createElement("div");
   header.style.cssText = "display:flex;gap:5px;align-items:center;padding:8px;cursor:move;touch-action:none";
-  header.innerHTML = '<strong style="flex:1">도시 보상</strong><button type="button" data-min>최소화</button><button type="button" data-hide>숨김</button>';
+  header.innerHTML = '<strong style="flex:1">도시 보상</strong><button type="button" data-hide title="숨김" aria-label="숨김"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l18 18M10 5c5-1 9 3 12 7-1 2-3 4-5 5M6 6c-2 2-3 4-4 6 3 5 7 8 12 7"/></svg></button><button type="button" data-close title="닫기" aria-label="닫기">✕</button>';
   const page = createRewardsPage({ move }); page.style.padding = "8px";
   const launcher = document.createElement("button"); launcher.id = "tw-rewards-open";
   launcher.textContent = "보상 열기"; launcher.hidden = true;
   panel.append(header, page); document.body.append(panel, launcher);
-  const minimize = header.querySelector("[data-min]");
-  minimize.onclick = () => { page.hidden = !page.hidden; minimize.textContent = page.hidden ? "펼치기" : "최소화"; if (!page.hidden) page.onTabShow(); };
   header.querySelector("[data-hide]").onclick = () => { panel.hidden = true; page.hidden = true; launcher.hidden = false; };
-  launcher.onclick = () => { panel.hidden = false; page.hidden = false; launcher.hidden = true; minimize.textContent = "최소화"; page.onTabShow(); };
+  header.querySelector("[data-close]").onclick = () => { page.destroy(); panel.remove(); launcher.remove(); style.remove(); };
+  launcher.onclick = () => { panel.hidden = false; page.hidden = false; launcher.hidden = true; page.onTabShow(); };
   let drag;
   header.onpointerdown = event => {
     if (event.target.closest("button")) return;

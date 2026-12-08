@@ -19,9 +19,12 @@ export function normalizeRewards(data, now = Date.now()) {
   return [...unique.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
 }
 
-export async function loadRewards(fetcher = fetch) {
+export async function loadRewards(fetcher = fetch, signal) {
   for (const [index, url] of SOURCES.entries()) {
+    signal?.throwIfAborted();
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
       const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", cache: "no-store", signal: controller.signal });
@@ -29,8 +32,9 @@ export async function loadRewards(fetcher = fetch) {
       const data = await response.json();
       return { rows: normalizeRewards(data), fallback: index > 0 };
     } catch (error) {
+      signal?.throwIfAborted();
       if (index === SOURCES.length - 1) throw error;
-    } finally { clearTimeout(timeout); }
+    } finally { clearTimeout(timeout); signal?.removeEventListener("abort", abort); }
   }
 }
 
@@ -71,6 +75,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   }
   let rows = [], loading = false, moving = false, loaded = false;
   let autoTimer = null;
+  const lifetime = new AbortController();
   const seenRewards = new Map();
   const rewardKey = row => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
   function render() {
@@ -103,10 +108,10 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     }
   }
   async function reload() {
-    if (loading) return;
+    if (loading || lifetime.signal.aborted) return;
     loading = true; refresh.disabled = true; status.textContent = "보상 목록 불러오는 중…";
     try {
-      const result = await loadRewards();
+      const result = await loadRewards(fetch, lifetime.signal);
       const now = Date.now();
       for (const [key, value] of seenRewards) if (value.end <= now) seenRewards.delete(key);
       for (const row of result.rows) {
@@ -142,5 +147,10 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     if (!page.isConnected) { clearInterval(timer); return; }
     if (!page.hidden && !moving) render();
   }, 10000);
+  page.destroy = () => {
+    lifetime.abort();
+    clearInterval(autoTimer);
+    clearInterval(timer);
+  };
   return page;
 }

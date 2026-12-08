@@ -7223,7 +7223,7 @@ function inspectCurrentProfileItems() {
 
 }
 (() => {
-  // src/features/rewards/index.js
+  // unified/src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
   var SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
   function normalizeRewards(data, now = Date.now()) {
@@ -7239,9 +7239,12 @@ function inspectCurrentProfileItems() {
     }
     return [...unique.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
   }
-  async function loadRewards(fetcher = fetch) {
+  async function loadRewards(fetcher = fetch, signal) {
     for (const [index, url] of SOURCES.entries()) {
+      signal?.throwIfAborted();
       const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal?.addEventListener("abort", abort, { once: true });
       const timeout = setTimeout(() => controller.abort(), 1e4);
       try {
         const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", cache: "no-store", signal: controller.signal });
@@ -7249,9 +7252,11 @@ function inspectCurrentProfileItems() {
         const data = await response.json();
         return { rows: normalizeRewards(data), fallback: index > 0 };
       } catch (error) {
+        signal?.throwIfAborted();
         if (index === SOURCES.length - 1) throw error;
       } finally {
         clearTimeout(timeout);
+        signal?.removeEventListener("abort", abort);
       }
     }
   }
@@ -7296,6 +7301,7 @@ function inspectCurrentProfileItems() {
     }
     let rows = [], loading = false, moving = false, loaded = false;
     let autoTimer = null;
+    const lifetime = new AbortController();
     const seenRewards = /* @__PURE__ */ new Map();
     const rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
     function render() {
@@ -7343,12 +7349,12 @@ function inspectCurrentProfileItems() {
       }
     }
     async function reload() {
-      if (loading) return;
+      if (loading || lifetime.signal.aborted) return;
       loading = true;
       refresh.disabled = true;
       status.textContent = "보상 목록 불러오는 중…";
       try {
-        const result = await loadRewards();
+        const result = await loadRewards(fetch, lifetime.signal);
         const now = Date.now();
         for (const [key, value] of seenRewards) if (value.end <= now) seenRewards.delete(key);
         for (const row of result.rows) {
@@ -7401,10 +7407,15 @@ function inspectCurrentProfileItems() {
       }
       if (!page.hidden && !moving) render();
     }, 1e4);
+    page.destroy = () => {
+      lifetime.abort();
+      clearInterval(autoTimer);
+      clearInterval(timer);
+    };
     return page;
   }
 
-  // src/features/rewards/window.js
+  // unified/src/features/rewards/window.js
   async function move(row) {
     if (window.TOPWAR?.moveMapToStableUnified) return moveToReward(row);
     const adapter = {
@@ -7450,7 +7461,7 @@ function inspectCurrentProfileItems() {
     panel.id = "tw-rewards-window";
     const header = document.createElement("div");
     header.style.cssText = "display:flex;gap:5px;align-items:center;padding:8px;cursor:move;touch-action:none";
-    header.innerHTML = '<strong style="flex:1">도시 보상</strong><button type="button" data-min>최소화</button><button type="button" data-hide>숨김</button>';
+    header.innerHTML = '<strong style="flex:1">도시 보상</strong><button type="button" data-hide title="숨김" aria-label="숨김"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l18 18M10 5c5-1 9 3 12 7-1 2-3 4-5 5M6 6c-2 2-3 4-4 6 3 5 7 8 12 7"/></svg></button><button type="button" data-close title="닫기" aria-label="닫기">✕</button>';
     const page = createRewardsPage({ move });
     page.style.padding = "8px";
     const launcher = document.createElement("button");
@@ -7459,22 +7470,21 @@ function inspectCurrentProfileItems() {
     launcher.hidden = true;
     panel.append(header, page);
     document.body.append(panel, launcher);
-    const minimize = header.querySelector("[data-min]");
-    minimize.onclick = () => {
-      page.hidden = !page.hidden;
-      minimize.textContent = page.hidden ? "펼치기" : "최소화";
-      if (!page.hidden) page.onTabShow();
-    };
     header.querySelector("[data-hide]").onclick = () => {
       panel.hidden = true;
       page.hidden = true;
       launcher.hidden = false;
     };
+    header.querySelector("[data-close]").onclick = () => {
+      page.destroy();
+      panel.remove();
+      launcher.remove();
+      style.remove();
+    };
     launcher.onclick = () => {
       panel.hidden = false;
       page.hidden = false;
       launcher.hidden = true;
-      minimize.textContent = "최소화";
       page.onTabShow();
     };
     let drag;
