@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.42';
+    const VERSION = '0.9.43';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.42';
+    const VERSION = '0.9.43';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.42';
+    const SALE_SCHEMA_VERSION = '0.9.43';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -9485,14 +9485,14 @@ function inspectCurrentProfileItems() {
         const nodes = [];
         walk(root, node => {
             const path = nodePath(node);
-            const relevant = kind === 'level' ? /level|awaken/i.test(node.name || '') : /skill|lock/i.test(path);
+            const relevant = kind === 'level' ? /level|awaken/i.test(node.name || '') : /skill|lock|toggle|tab/i.test(path);
             if (!relevant || nodes.length >= 120) return;
             nodes.push({name: node.name, path, active: node.active !== false,
                 visible: saleNodeIsVisiblyActive(node), texts: readNodeTextComponents(node),
                 components: (node._components || []).map(componentName).filter(Boolean)});
         });
         return {kind, nodes, buttons: gameButtonRows().filter(row =>
-            row.path?.startsWith(nodePath(root) + '/') && /skill|level|awaken/i.test(row.path))
+            row.path?.startsWith(nodePath(root) + '/') && /skill|level|awaken|toggle|tab/i.test(row.path))
             .map(describeGameButton).slice(0, 30)};
     }
 
@@ -14249,6 +14249,7 @@ function inspectCurrentProfileItems() {
                         };
 
 
+                    let skillReopened = false;
                     const skillStep =
                         await runCollectorStepWithRetries(
                             `${identity.name} 장착 스킬`,
@@ -14257,7 +14258,15 @@ function inspectCurrentProfileItems() {
                                 const current = collectCurrentHeroSkills();
                                 if (current.ok) return current;
                                 const toggle = await selectHeroDetailToggle('toggle1', options);
-                                if (!toggle.ok) return current;
+                                if (!toggle.ok) {
+                                    if (skillReopened || !base.heroIdCandidate) return current;
+                                    skillReopened = true;
+                                    const reopened = await openHeroFromListItem(base, options);
+                                    if (!reopened.ok) return {...current, recovery: reopened};
+                                    const restoredIdentity = readHeroDetailIdentity();
+                                    if (restoredIdentity.name !== identity.name) return {ok:false,
+                                        reason:'스킬 재진입 후 영웅 일치 확인 실패',count:0,items:[]};
+                                }
                                 await saleWaitForNode('HeroDetailSkillNode', {
                                     timeout: options.tabVisibleTimeout ?? 2400,
                                     minVisibleMs: options.screenVisibleStableMs ?? SALE_VISIBLE_STABLE_MS
@@ -23740,7 +23749,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.42',
+        integrationVersion: '0.9.43',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

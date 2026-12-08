@@ -9,9 +9,8 @@
         function panels(){return nodes().filter(n=>/\/PopLayer\/[^/]+\/(?:BG\/)?CONTENT\/[^/]+$/.test(path(n))&&!options.ignoreNames?.includes(n.name));}
         function inside(n,root){for(;n;n=n.parent)if(n===root)return true;return false;}
         function captureReward(panel,frame){
-            if(panel.name!=='rewardOutPanel')return;
             const saved=window.TOPWAR_POPUP_EVIDENCE ||= [];
-            if(saved.some(e=>e.panel==='rewardOutPanel'))return;
+            if(saved.some(e=>e.panel===panel.name)||saved.length>=12)return;
             let budget=20000;
             const clip=(value,max=1800)=>{const text=String(value||'').slice(0,Math.min(max,Math.max(0,budget)));budget-=text.length;return text;};
             const evidence={panel:panel.name,framePath:path(frame),controls:[],components:[],labels:[]};
@@ -45,6 +44,15 @@
             // Scene traversal visits the last sibling first (the topmost dialog).
             const panel=opened[0];let frame=panel;
             while(frame.parent&&!/\/PopLayer\/[^/]+$/.test(path(frame)))frame=frame.parent;
+            if(panel.name==='MainGiftCloseAnime'){
+                options.progress?.('보상 닫힘 애니메이션 종료 확인');
+                for(let tick=0;tick<20&&panels().includes(panel);tick++){
+                    if(window.TOPWAR_SURVEY_CONTROL?.cancelled){result.errors.push('사용자 중지');break;}
+                    await sleep(250);
+                }
+                if(result.errors.length)break;
+                if(!panels().includes(panel)){result.closed.push({panel:panel.name,method:'NATURAL_ANIMATION_END'});continue;}
+            }
             captureReward(panel,frame);
             const candidates=nodes().filter(n=>inside(n,frame)).map(node=>({node,button:node.getComponent(cc.Button)}))
                 .filter(({button})=>button&&button.interactable!==false&&button.clickEvents?.length&&

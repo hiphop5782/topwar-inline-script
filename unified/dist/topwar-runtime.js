@@ -37629,9 +37629,8 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
         function panels(){return nodes().filter(n=>/\/PopLayer\/[^/]+\/(?:BG\/)?CONTENT\/[^/]+$/.test(path(n))&&!options.ignoreNames?.includes(n.name));}
         function inside(n,root){for(;n;n=n.parent)if(n===root)return true;return false;}
         function captureReward(panel,frame){
-            if(panel.name!=='rewardOutPanel')return;
             const saved=window.TOPWAR_POPUP_EVIDENCE ||= [];
-            if(saved.some(e=>e.panel==='rewardOutPanel'))return;
+            if(saved.some(e=>e.panel===panel.name)||saved.length>=12)return;
             let budget=20000;
             const clip=(value,max=1800)=>{const text=String(value||'').slice(0,Math.min(max,Math.max(0,budget)));budget-=text.length;return text;};
             const evidence={panel:panel.name,framePath:path(frame),controls:[],components:[],labels:[]};
@@ -37665,6 +37664,15 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
             // Scene traversal visits the last sibling first (the topmost dialog).
             const panel=opened[0];let frame=panel;
             while(frame.parent&&!/\/PopLayer\/[^/]+$/.test(path(frame)))frame=frame.parent;
+            if(panel.name==='MainGiftCloseAnime'){
+                options.progress?.('보상 닫힘 애니메이션 종료 확인');
+                for(let tick=0;tick<20&&panels().includes(panel);tick++){
+                    if(window.TOPWAR_SURVEY_CONTROL?.cancelled){result.errors.push('사용자 중지');break;}
+                    await sleep(250);
+                }
+                if(result.errors.length)break;
+                if(!panels().includes(panel)){result.closed.push({panel:panel.name,method:'NATURAL_ANIMATION_END'});continue;}
+            }
             captureReward(panel,frame);
             const candidates=nodes().filter(n=>inside(n,frame)).map(node=>({node,button:node.getComponent(cc.Button)}))
                 .filter(({button})=>button&&button.interactable!==false&&button.clickEvents?.length&&
@@ -37842,7 +37850,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.42';
+    const VERSION = '0.9.43';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42347,7 +42355,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.42';
+    const VERSION = '0.9.43';
 
 
     const TAB_ORDER = [
@@ -44256,7 +44264,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.42';
+    const SALE_SCHEMA_VERSION = '0.9.43';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -47306,14 +47314,14 @@ function inspectCurrentProfileItems() {
         const nodes = [];
         walk(root, node => {
             const path = nodePath(node);
-            const relevant = kind === 'level' ? /level|awaken/i.test(node.name || '') : /skill|lock/i.test(path);
+            const relevant = kind === 'level' ? /level|awaken/i.test(node.name || '') : /skill|lock|toggle|tab/i.test(path);
             if (!relevant || nodes.length >= 120) return;
             nodes.push({name: node.name, path, active: node.active !== false,
                 visible: saleNodeIsVisiblyActive(node), texts: readNodeTextComponents(node),
                 components: (node._components || []).map(componentName).filter(Boolean)});
         });
         return {kind, nodes, buttons: gameButtonRows().filter(row =>
-            row.path?.startsWith(nodePath(root) + '/') && /skill|level|awaken/i.test(row.path))
+            row.path?.startsWith(nodePath(root) + '/') && /skill|level|awaken|toggle|tab/i.test(row.path))
             .map(describeGameButton).slice(0, 30)};
     }
 
@@ -52070,6 +52078,7 @@ function inspectCurrentProfileItems() {
                         };
 
 
+                    let skillReopened = false;
                     const skillStep =
                         await runCollectorStepWithRetries(
                             `${identity.name} 장착 스킬`,
@@ -52078,7 +52087,15 @@ function inspectCurrentProfileItems() {
                                 const current = collectCurrentHeroSkills();
                                 if (current.ok) return current;
                                 const toggle = await selectHeroDetailToggle('toggle1', options);
-                                if (!toggle.ok) return current;
+                                if (!toggle.ok) {
+                                    if (skillReopened || !base.heroIdCandidate) return current;
+                                    skillReopened = true;
+                                    const reopened = await openHeroFromListItem(base, options);
+                                    if (!reopened.ok) return {...current, recovery: reopened};
+                                    const restoredIdentity = readHeroDetailIdentity();
+                                    if (restoredIdentity.name !== identity.name) return {ok:false,
+                                        reason:'스킬 재진입 후 영웅 일치 확인 실패',count:0,items:[]};
+                                }
                                 await saleWaitForNode('HeroDetailSkillNode', {
                                     timeout: options.tabVisibleTimeout ?? 2400,
                                     minVisibleMs: options.screenVisibleStableMs ?? SALE_VISIBLE_STABLE_MS
@@ -61561,7 +61578,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.42',
+        integrationVersion: '0.9.43',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,

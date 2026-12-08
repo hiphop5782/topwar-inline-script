@@ -42,10 +42,24 @@ test('visible skills are read before optional tab recovery and absent tabs retai
     let selected = 0;
     const good = {ok:true,items:[{level:7}]}, missing = {ok:false,reason:'HeroDetailSkillNode 없음'};
     const context = vm.createContext({collectCurrentHeroSkills:()=>good,
-        selectHeroDetailToggle:async()=>{selected++;return {ok:false};}, options:{}});
+        selectHeroDetailToggle:async()=>{selected++;return {ok:false};}, options:{},skillReopened:false,base:{}});
     assert.equal(await vm.runInContext('('+callback+')()',context),good);
     assert.equal(selected,0);
     context.collectCurrentHeroSkills=()=>missing;
     assert.equal(await vm.runInContext('('+callback+')()',context),missing);
     assert.equal(selected,1);
+});
+
+test('missing skills reopen the same hero once and verify identity before reading',async()=>{
+ const start=source.lastIndexOf('const skillStep =',source.indexOf('${identity.name} 장착 스킬'));
+ const block=source.slice(start,source.indexOf('const skills =',start));
+ const callback=block.slice(block.indexOf('async () => {'),block.indexOf('                            },')+'                            }'.length).trim();
+ let reopened=0,reads=0;
+ const good={ok:true},missing={ok:false,reason:'missing'};
+ const ctx=vm.createContext({options:{},skillReopened:false,base:{heroIdCandidate:123},identity:{name:'target'},
+  collectCurrentHeroSkills:()=>++reads===1?missing:good,selectHeroDetailToggle:async()=>({ok:false}),
+  openHeroFromListItem:async hero=>{assert.equal(hero.heroIdCandidate,123);reopened++;return{ok:true};},
+  readHeroDetailIdentity:()=>({name:'target'}),saleWaitForNode:async()=>({}),SALE_VISIBLE_STABLE_MS:100});
+ assert.equal(await vm.runInContext('('+callback+')()',ctx),good);assert.equal(reopened,1);
+ reads=0;assert.equal(await vm.runInContext('('+callback+')()',ctx),missing);assert.equal(reopened,1);
 });
