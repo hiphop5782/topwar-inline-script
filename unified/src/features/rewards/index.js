@@ -51,7 +51,7 @@ export async function moveToReward(row, env = window) {
   return result;
 }
 
-export function createRewardsPage() {
+export function createRewardsPage({ move = moveToReward } = {}) {
   const page = document.createElement("section");
   page.className = "tw-all-page";
   page.dataset.page = "rewards";
@@ -95,7 +95,7 @@ export function createRewardsPage() {
       button.addEventListener("click", async () => {
         if (moving) return;
         moving = true; render(); status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 중…`;
-        try { await moveToReward(row); status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 완료`; }
+        try { await move(row); status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 완료`; }
         catch (error) { status.textContent = error.message; }
         finally { moving = false; render(); }
       });
