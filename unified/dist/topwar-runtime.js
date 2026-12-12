@@ -72825,18 +72825,22 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       notify("트럭 수집 시작");
       try {
         if (settings.mode !== "items") await uploadQueue.flush();
-        for (let cycle = 0; cycle < Math.max(1, Number(settings.cycles) || 1); cycle++) {
+        const cycleLimit = settings.mode === "items" ? Infinity : Math.max(1, Number(settings.cycles) || 1);
+        for (let cycle = 0; cycle < cycleLimit; cycle++) {
           if (state.stopRequested) break;
           await scanCurrent(settings);
           state.stats.cycles++;
-          if (cycle + 1 >= Number(settings.cycles) || state.stopRequested) break;
+          if (cycle + 1 >= cycleLimit || state.stopRequested) break;
           notify("상세창 종료·메인 화면 복구 확인 중");
           const main = await readyTruckMain();
+          if (state.stopRequested) break;
           const refresh = main && refreshCandidate(main);
           if (!refresh) throw new Error("우측 상단 새로고침 버튼을 찾지 못했습니다.");
-          notify(`새로고침 ${cycle + 1}/${settings.cycles - 1}`);
+          notify(settings.mode === "items" ? `새로고침 ${cycle + 1} · 중지할 때까지 계속 검색` : `새로고침 ${cycle + 1}/${cycleLimit - 1}`);
           invokeClick(refresh);
-          await sleep(Math.max(500, Number(settings.refreshDelayMs) || 1200));
+          const refreshWaitUntil = Date.now() + Math.max(500, Number(settings.refreshDelayMs) || 1200);
+          while (!state.stopRequested && Date.now() < refreshWaitUntil) await sleep(Math.min(100, refreshWaitUntil - Date.now()));
+          if (state.stopRequested) break;
           await readyTruckMain();
         }
         if (settings.mode !== "items") await uploadQueue.flush(true);
@@ -72956,6 +72960,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (itemsMode) {
       card.querySelector('[data-field="shareChannel"]').value = settings.shareChannel;
       card.querySelector('[data-field="minPower"]').closest("label").remove();
+      card.querySelector('[data-field="cycles"]').closest("label").remove();
       for (const field of card.querySelectorAll("[data-item-id]"))
         field.checked = (settings.selectedItemIds || TRUCK_ITEMS.map((item) => item.id)).includes(Number(field.dataset.itemId));
       for (const action of ["export", "upload", "reset", "diagnose"])
@@ -72963,7 +72968,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     const explanation = document.createElement("p");
     explanation.textContent = "체크한 아이템만 판별합니다. 고급 촉매제·중급 메카 칩 상자는 1개 이상, 선택한 아이템 합계는 2개 이상이면 공유합니다. 같은 아이템 2개도 포함합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
-    if (itemsMode) card.querySelector("strong").after(explanation);
+    if (itemsMode) {
+      explanation.textContent = "중지를 누를 때까지 목록 확인과 새로고침을 계속 반복합니다. " + explanation.textContent;
+      card.querySelector("strong").after(explanation);
+    }
     const result = card.querySelector('[data-role="result"]');
     const startButton = card.querySelector('[data-action="start"]');
     const update = (snapshot) => {
