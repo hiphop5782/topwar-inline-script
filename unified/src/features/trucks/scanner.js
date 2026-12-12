@@ -1,5 +1,5 @@
 import { checkTruckHeroes } from "./hero-filter.js";
-import { TRUCK_ITEM_IDS, validateItemShareSettings, matchTruckItems, dispatchTruckShare } from "./item-share.js";
+import { TRUCK_ITEMS, TRUCK_ITEM_IDS, createShareHistory, validateItemShareSettings, matchTruckItems, dispatchTruckShare } from "./item-share.js";
 
 const API_NAME = "TOPWAR_TRUCK_SCANNER";
 const SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
@@ -767,8 +767,9 @@ function readJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
 }
 
-function readSettings() {
-  return { mode: "power", shareChannel: "길드", minPower: 5_000_000, cycles: 10, refreshDelayMs: 1200, detailDelayMs: 400, ...readJson(SETTINGS_KEY, {}), ...TRUCK_ITEM_IDS };
+function readSettings(mode = "power") {
+  const key = mode === "items" ? "TOPWAR_TRUCK_ITEM_FINDER_SETTINGS_V1" : SETTINGS_KEY;
+  return { shareChannel: "길드", minPower: 5_000_000, cycles: 10, refreshDelayMs: 1200, detailDelayMs: 400, ...readJson(key, {}), ...TRUCK_ITEM_IDS, mode };
 }
 
 function downloadJson(data) {
@@ -792,7 +793,7 @@ function cleanExportValue(value, key = "") {
 }
 
 function installApi(onUpdate = () => {}) {
-  const attemptedShares = new Set();
+  const attemptedShares = createShareHistory(globalThis.localStorage);
   let lastDispatchAt = 0;
   const listeners = new Set([onUpdate]);
   const state = {
@@ -823,7 +824,7 @@ function installApi(onUpdate = () => {}) {
   });
 
   async function scanCurrent(options = {}) {
-    const settings = { ...readSettings(), ...options };
+    const settings = { ...readSettings(options.mode), ...options };
     const main = await readyTruckMain();
     const cards = itemCandidates(main);
     if (!cards.length) throw new Error("현재 화면에서 트럭 카드를 찾지 못했습니다. 진단 정보를 확인해주세요.");
@@ -901,9 +902,9 @@ function installApi(onUpdate = () => {}) {
 
   async function start(options = {}) {
     if (state.running) return;
-    const settings = { ...readSettings(), ...options };
+    const settings = { ...readSettings(options.mode), ...options };
     if (settings.mode === "items") validateItemShareSettings(settings);
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(settings.mode === "items" ? "TOPWAR_TRUCK_ITEM_FINDER_SETTINGS_V1" : SETTINGS_KEY, JSON.stringify(settings));
     if (settings.mode !== "items") uploadSettings = truckUploadSettings();
     state.running = true;
     state.stopRequested = false;
@@ -1010,16 +1011,21 @@ function installApi(onUpdate = () => {}) {
   return api;
 }
 
-export function mountTruckScannerTool(host, externalStatus) {
-  const settings = readSettings();
+export function mountTruckItemFinderTool(host, externalStatus) {
+  return mountTruckScannerTool(host, externalStatus, "items");
+}
+
+export function mountTruckScannerTool(host, externalStatus, mode = "power") {
+  const itemsMode = mode === "items";
+  const settingsKey = itemsMode ? "TOPWAR_TRUCK_ITEM_FINDER_SETTINGS_V1" : SETTINGS_KEY;
+  const settings = readSettings(mode);
   const card = document.createElement("section");
   card.className = "tw-all-embedded-tool tw-truck-tool";
   card.innerHTML = `
-    <strong>화물차 조사 · 아이템 찾기</strong>
-    <p>제외 영웅이 포함된 부대는 건너뜁니다. 같은 유저·병종의 최고 전투력을 남기고, 10명마다 자동 업로드합니다. 종료·중지 시 남은 인원도 전송합니다.</p>
+    <strong>${itemsMode ? "트럭 아이템 찾기·공유" : "화물차 전투력 수집"}</strong>
+    ${itemsMode ? `<fieldset><legend>공유할 아이템</legend>${TRUCK_ITEMS.map(item => `<label style="display:block"><input type="checkbox" data-item-id="${item.id}"> ${item.name}</label>`).join("")}</fieldset>` : "<p>제외 영웅이 포함된 부대는 건너뜁니다. 같은 유저·병종의 최고 전투력을 남기고, 10명마다 자동 업로드합니다. 종료·중지 시 남은 인원도 전송합니다.</p>"}
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:6px">
-      <label>조사 모드<select data-field="mode"><option value="power">전투력 수집</option><option value="items">아이템 검색·자동 공유</option></select></label>
-      <label>공유 채널<select data-field="shareChannel"><option value="길드">길드</option><option value="월드">월드</option></select></label>
+      ${itemsMode ? '<label>공유 채널<select data-field="shareChannel"><option value="길드">길드</option><option value="월드">월드</option></select></label>' : ''}
       <label style="color:#aaa;font-size:10px">최소 전투력<input data-field="minPower" type="number" min="0" step="100000" value="${Number(settings.minPower)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
       <label style="color:#aaa;font-size:10px">새로고침 포함 회차<input data-field="cycles" type="number" min="1" max="200" value="${Number(settings.cycles)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
       <label style="color:#aaa;font-size:10px">새로고침 대기(ms)<input data-field="refreshDelayMs" type="number" min="500" step="100" value="${Number(settings.refreshDelayMs)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
@@ -1035,20 +1041,26 @@ export function mountTruckScannerTool(host, externalStatus) {
     </div>
     <div class="tw-all-embedded-result" data-role="result">대기 중</div>`;
   host.replaceChildren(card);
-  for (const field of ["mode", "shareChannel"])
-    card.querySelector(`[data-field="${field}"]`).value = settings[field];
+  if (itemsMode) {
+    card.querySelector('[data-field="shareChannel"]').value = settings.shareChannel;
+    card.querySelector('[data-field="minPower"]').closest("label").remove();
+    for (const field of card.querySelectorAll("[data-item-id]"))
+      field.checked = (settings.selectedItemIds || TRUCK_ITEMS.map(item => item.id)).includes(Number(field.dataset.itemId));
+    for (const action of ["export", "upload", "reset", "diagnose"])
+      card.querySelector(`[data-action="${action}"]`).hidden = true;
+  }
   const explanation = document.createElement("p");
-  explanation.textContent = "아이템 모드: 고급 촉매제 1개 또는 중급 메카 칩 상자 1개 또는 고급·중급 촉매제와 중급·일반 메카 칩 상자 합계 2개 이상이면 선택 채널에 자동 공유합니다. 같은 아이템 2개도 포함하며 다른 아이템은 합산하지 않습니다. 같은 트럭·채널은 페이지를 새로 열기 전까지 한 번만 시도합니다. 공유 요청 간격은 최소 5초입니다.";
-  card.querySelector("strong").after(explanation);
+  explanation.textContent = "체크한 아이템만 판별합니다. 고급 촉매제·중급 메카 칩 상자는 1개 이상, 선택한 아이템 합계는 2개 이상이면 공유합니다. 같은 아이템 2개도 포함합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
+  if (itemsMode) card.querySelector("strong").after(explanation);
   const result = card.querySelector('[data-role="result"]');
   const startButton = card.querySelector('[data-action="start"]');
   const update = snapshot => {
     const stats = snapshot.stats || {};
     result.textContent = `${snapshot.message || "대기 중"}\n회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 수집 ${stats.eligible || 0} · 제외영웅 ${stats.excluded || 0} · 영웅미확인 ${stats.unidentified || 0} · 전송 ${stats.uploaded || 0} · 대기 ${snapshot.pending || 0}명 · 실패 ${stats.failed || 0}`;
-    result.textContent += `\n아이템 일치 ${stats.itemMatches || 0} · 공유 요청 ${stats.shared || 0} · 중복 제외 ${stats.shareDuplicates || 0}`;
+    if (itemsMode) result.textContent = `${snapshot.message || "대기 중"}\n회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 아이템 일치 ${stats.itemMatches || 0} · 공유 요청 ${stats.shared || 0} · 중복 제외 ${stats.shareDuplicates || 0} · 실패 ${stats.failed || 0}`;
     startButton.textContent = snapshot.running ? "중지" : "조사 시작";
     startButton.style.background = snapshot.running ? "#8b2f2f" : "";
-    for (const field of card.querySelectorAll("[data-field]")) field.disabled = !!snapshot.running;
+    for (const field of card.querySelectorAll("[data-field], [data-item-id]")) field.disabled = !!snapshot.running;
     if (externalStatus) externalStatus.textContent = snapshot.message || "화물차 수집기 준비됨";
   };
   const api = globalThis[API_NAME] || installApi(update);
@@ -1056,6 +1068,9 @@ export function mountTruckScannerTool(host, externalStatus) {
   startButton.addEventListener("click", () => {
     if (api.state().running) { api.stop(); return; }
     const options = Object.fromEntries([...card.querySelectorAll("[data-field]")].map(input => [input.dataset.field, input.tagName === "SELECT" ? input.value : Number(input.value)]));
+    options.mode = mode;
+    if (itemsMode) options.selectedItemIds = [...card.querySelectorAll("[data-item-id]:checked")].map(input => Number(input.dataset.itemId));
+    localStorage.setItem(settingsKey, JSON.stringify(options));
     api.start(options).catch(error => { result.textContent = error.message; console.error("[TopWar Truck Scanner]", error); });
   });
   card.querySelector('[data-action="stop"]').addEventListener("click", () => api.stop());

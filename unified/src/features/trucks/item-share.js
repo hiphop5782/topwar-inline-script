@@ -6,8 +6,27 @@ export const TRUCK_ITEM_IDS = Object.freeze({
   chipBoxId: 69159
 });
 
+export const TRUCK_ITEMS = Object.freeze([
+  { id: 820016, name: "고급 촉매제" }, { id: 820015, name: "중급 촉매제" },
+  { id: 69359, name: "중급 메카 칩 상자" }, { id: 69159, name: "메카 칩 상자" }
+]);
+
+export function createShareHistory(storage) {
+  const prefix = "TOPWAR_TRUCK_SHARED_V1:";
+  return {
+    has: id => storage.getItem(prefix + id) !== null,
+    add(id) {
+      storage.setItem(prefix + id, String(Date.now()));
+      if (storage.getItem(prefix + id) === null) throw new Error("공유 기록 저장 실패: 전송을 중단합니다.");
+    }
+  };
+}
+
 export function validateItemShareSettings(settings) {
   if (!["월드", "길드"].includes(settings.shareChannel)) throw new Error("공유 채널을 선택하세요.");
+  if (settings.selectedItemIds !== undefined && (!Array.isArray(settings.selectedItemIds) ||
+      !settings.selectedItemIds.length || settings.selectedItemIds.some(id => !TRUCK_ITEMS.some(item => item.id === id))))
+    throw new Error("공유할 아이템을 하나 이상 선택하세요.");
   const ids = [settings.highCatalystId, settings.mediumCatalystId, settings.mediumChipBoxId, settings.chipBoxId].map(Number);
   if (ids.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== 4)
     throw new Error("트럭 아이템 설정을 확인하지 못했습니다. 최신 버전으로 다시 열어주세요.");
@@ -20,6 +39,7 @@ export function matchTruckItems(rewards, settings) {
   const counts = new Map();
   for (const row of rewards) {
     const id = Number(row.itemId), count = Number(row.itemCount);
+    if (settings.selectedItemIds && !settings.selectedItemIds.includes(id)) continue;
     if (!Number.isSafeInteger(count) || count < 0) throw new Error("트럭 보상 수량이 올바르지 않습니다.");
     counts.set(id, (counts.get(id) || 0) + count);
   }
@@ -33,11 +53,17 @@ export function matchTruckItems(rewards, settings) {
 
 // A channel click is a dispatch attempt, not a server delivery receipt.
 // Reserve before clicking so an uncertain result is never sent twice.
-export async function dispatchTruckShare({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
+export async function dispatchTruckShare(options) {
+  const locks = globalThis.navigator?.locks;
+  if (locks) return locks.request("TOPWAR_TRUCK_SHARE", () => dispatchLocked(options));
+  return dispatchLocked(options);
+}
+
+async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
   if (!["월드", "길드"].includes(channel)) throw new Error("공유 채널이 올바르지 않습니다.");
   const id = controller?._truckInfo?.truckId?.toString();
   if (!id || !/^\d+$/.test(id)) throw new Error("트럭 고유 ID를 확인하지 못했습니다.");
-  const key = `${channel}:${id}`;
+  const key = id;
   if (attempted.has(key)) return { duplicate: true };
   if (stopped()) return { stopped: true };
   if (typeof controller.onBtnClickShare !== "function" ||
@@ -49,6 +75,7 @@ export async function dispatchTruckShare({ controller, channel, chat, attempted,
   const panel = await chat.waitForNewChatListPanel({ timeout: 5000, interval: 100 });
   if (!panel?.ok) throw new Error("채널 선택창을 확인하지 못했습니다. 화면 확인 후 다시 시작하세요.");
   if (stopped()) throw new Error("공유 전 중지됨: 채널 선택창을 닫아주세요.");
+  if (attempted.has(key)) throw new Error("이미 공유한 트럭입니다. 채널 선택창을 닫아주세요.");
   attempted.add(key);
   onDispatch();
   const result = chat.clickNewChatListPanelButton(channel);

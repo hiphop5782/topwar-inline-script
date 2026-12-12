@@ -1,4 +1,4 @@
-import { mountTruckScannerTool } from "../features/trucks/scanner.js";
+import { mountTruckScannerTool, mountTruckItemFinderTool } from "../features/trucks/scanner.js";
 import { mountServerWarRankingTool } from "../features/server-war/ranking.js";
 import { installQuickRewardDispatch, createQuickRewardDispatchSettings } from "../features/quick-reward/index.js";
 import { createQuickRewardServerList } from "../features/quick-reward/progress.js";
@@ -17,6 +17,7 @@ const MODULES = [
   { id: "titanCanyonRegister", label: "거인의협곡 참가자 등록", panelIds: ["tc-register"] },
   { id: "serverWarRanking", label: "서버전 개인랭킹", nativeMount: mountServerWarRankingTool },
   { id: "truckScanner", label: "화물차 전투력 수집", nativeMount: mountTruckScannerTool },
+  { id: "truckItemFinder", label: "트럭 아이템 찾기·공유", nativeMount: mountTruckItemFinderTool },
   { id: "characterTools", label: "캐릭터 판매·영웅 조사", panelIds: ["topwar-nav-v093"] },
   { id: "crossPvp", label: "Cross PVP TOP100", panelIds: ["cross100-standalone-panel"] },
   { id: "train", label: "CQ26 설원 열차", panelIds: ["CQ26_AUTO_V6_PANEL"] },

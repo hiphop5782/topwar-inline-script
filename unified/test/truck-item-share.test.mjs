@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TRUCK_ITEM_IDS, matchTruckItems, dispatchTruckShare } from "../src/features/trucks/item-share.js";
+import { TRUCK_ITEM_IDS, createShareHistory, matchTruckItems, dispatchTruckShare } from "../src/features/trucks/item-share.js";
 const settings = { shareChannel: "길드", highCatalystId: 1, mediumCatalystId: 2, mediumChipBoxId: 3, chipBoxId: 4 };
 const rows = (...pairs) => pairs.map(([itemId, itemCount]) => ({ itemId, itemCount }));
 test("target items alone and combined, excluding unrelated cargo", () => {
@@ -31,8 +31,31 @@ test("uses selected channel and retains exact long truck ID for deduplication", 
   assert.equal((await dispatchTruckShare(f)).duplicate, true);
   assert.deepEqual(f.calls, ["open", "길드"]);
   f.channel = "월드";
-  assert.equal((await dispatchTruckShare(f)).dispatched, true);
-  assert.equal(f.calls.at(-1), "월드");
+  assert.equal((await dispatchTruckShare(f)).duplicate, true);
+  assert.deepEqual(f.calls, ["open", "길드"]);
+});
+test("unchecked items never trigger sharing or contribute to the combined threshold", () => {
+  const selected = { ...TRUCK_ITEM_IDS, shareChannel: "길드", selectedItemIds: [820015, 69159] };
+  assert.equal(matchTruckItems(rows([820016, 5], [69359, 5]), selected).matched, false);
+  assert.equal(matchTruckItems(rows([820015, 1], [69159, 1]), selected).matched, true);
+  assert.equal(matchTruckItems(rows([820015, 1], [69159, 1]), { ...selected, selectedItemIds: [820015] }).matched, false);
+  assert.equal(matchTruckItems(rows([820015, 2]), { ...selected, selectedItemIds: [820015] }).matched, true);
+  assert.throws(() => matchTruckItems([], { ...selected, selectedItemIds: [] }));
+});
+test("sharing history survives recreation and blocks the other channel", async () => {
+  const data = new Map();
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const first = fixture(); first.attempted = createShareHistory(storage);
+  await dispatchTruckShare(first);
+  const second = fixture(); second.channel = "월드"; second.attempted = createShareHistory(storage);
+  assert.equal((await dispatchTruckShare(second)).duplicate, true);
+  assert.deepEqual(second.calls, []);
+});
+test("storage failure prevents channel dispatch", async () => {
+  const f = fixture();
+  f.attempted = createShareHistory({ getItem: () => null, setItem() { throw new Error("quota"); } });
+  await assert.rejects(dispatchTruckShare(f), /quota/);
+  assert.deepEqual(f.calls, ["open"]);
 });
 test("stop before or during dialog wait prevents sending", async () => {
   const f = fixture(); f.stopped = () => true;

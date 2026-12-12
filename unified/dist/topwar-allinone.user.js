@@ -71860,8 +71860,26 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     mediumChipBoxId: 69359,
     chipBoxId: 69159
   });
+  var TRUCK_ITEMS = Object.freeze([
+    { id: 820016, name: "고급 촉매제" },
+    { id: 820015, name: "중급 촉매제" },
+    { id: 69359, name: "중급 메카 칩 상자" },
+    { id: 69159, name: "메카 칩 상자" }
+  ]);
+  function createShareHistory(storage) {
+    const prefix = "TOPWAR_TRUCK_SHARED_V1:";
+    return {
+      has: (id) => storage.getItem(prefix + id) !== null,
+      add(id) {
+        storage.setItem(prefix + id, String(Date.now()));
+        if (storage.getItem(prefix + id) === null) throw new Error("공유 기록 저장 실패: 전송을 중단합니다.");
+      }
+    };
+  }
   function validateItemShareSettings(settings) {
     if (!["월드", "길드"].includes(settings.shareChannel)) throw new Error("공유 채널을 선택하세요.");
+    if (settings.selectedItemIds !== void 0 && (!Array.isArray(settings.selectedItemIds) || !settings.selectedItemIds.length || settings.selectedItemIds.some((id) => !TRUCK_ITEMS.some((item) => item.id === id))))
+      throw new Error("공유할 아이템을 하나 이상 선택하세요.");
     const ids = [settings.highCatalystId, settings.mediumCatalystId, settings.mediumChipBoxId, settings.chipBoxId].map(Number);
     if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== 4)
       throw new Error("트럭 아이템 설정을 확인하지 못했습니다. 최신 버전으로 다시 열어주세요.");
@@ -71873,6 +71891,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const counts = /* @__PURE__ */ new Map();
     for (const row of rewards) {
       const id = Number(row.itemId), count = Number(row.itemCount);
+      if (settings.selectedItemIds && !settings.selectedItemIds.includes(id)) continue;
       if (!Number.isSafeInteger(count) || count < 0) throw new Error("트럭 보상 수량이 올바르지 않습니다.");
       counts.set(id, (counts.get(id) || 0) + count);
     }
@@ -71888,11 +71907,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       basicChipCount
     };
   }
-  async function dispatchTruckShare({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
+  async function dispatchTruckShare(options) {
+    const locks = globalThis.navigator?.locks;
+    if (locks) return locks.request("TOPWAR_TRUCK_SHARE", () => dispatchLocked(options));
+    return dispatchLocked(options);
+  }
+  async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
     if (!["월드", "길드"].includes(channel)) throw new Error("공유 채널이 올바르지 않습니다.");
     const id = controller?._truckInfo?.truckId?.toString();
     if (!id || !/^\d+$/.test(id)) throw new Error("트럭 고유 ID를 확인하지 못했습니다.");
-    const key = `${channel}:${id}`;
+    const key = id;
     if (attempted.has(key)) return { duplicate: true };
     if (stopped()) return { stopped: true };
     if (typeof controller.onBtnClickShare !== "function" || typeof chat?.waitForNewChatListPanel !== "function" || typeof chat?.clickNewChatListPanelButton !== "function" || typeof chat?.findNewChatListPanel !== "function") throw new Error("트럭 공유 기능을 찾지 못했습니다.");
@@ -71901,6 +71925,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const panel = await chat.waitForNewChatListPanel({ timeout: 5e3, interval: 100 });
     if (!panel?.ok) throw new Error("채널 선택창을 확인하지 못했습니다. 화면 확인 후 다시 시작하세요.");
     if (stopped()) throw new Error("공유 전 중지됨: 채널 선택창을 닫아주세요.");
+    if (attempted.has(key)) throw new Error("이미 공유한 트럭입니다. 채널 선택창을 닫아주세요.");
     attempted.add(key);
     onDispatch();
     const result = chat.clickNewChatListPanelButton(channel);
@@ -72645,8 +72670,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return fallback;
     }
   }
-  function readSettings() {
-    return { mode: "power", shareChannel: "길드", minPower: 5e6, cycles: 10, refreshDelayMs: 1200, detailDelayMs: 400, ...readJson(SETTINGS_KEY, {}), ...TRUCK_ITEM_IDS };
+  function readSettings(mode = "power") {
+    const key = mode === "items" ? "TOPWAR_TRUCK_ITEM_FINDER_SETTINGS_V1" : SETTINGS_KEY;
+    return { shareChannel: "길드", minPower: 5e6, cycles: 10, refreshDelayMs: 1200, detailDelayMs: 400, ...readJson(key, {}), ...TRUCK_ITEM_IDS, mode };
   }
   function downloadJson(data) {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
@@ -72666,7 +72692,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function installApi(onUpdate = () => {
   }) {
-    const attemptedShares = /* @__PURE__ */ new Set();
+    const attemptedShares = createShareHistory(globalThis.localStorage);
     let lastDispatchAt = 0;
     const listeners = /* @__PURE__ */ new Set([onUpdate]);
     const state = {
@@ -72698,7 +72724,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       notify(`서버 접수 ${payload.results.length}명 · GitHub 게시 대기`);
     });
     async function scanCurrent(options = {}) {
-      const settings = { ...readSettings(), ...options };
+      const settings = { ...readSettings(options.mode), ...options };
       const main = await readyTruckMain();
       const cards = itemCandidates(main);
       if (!cards.length) throw new Error("현재 화면에서 트럭 카드를 찾지 못했습니다. 진단 정보를 확인해주세요.");
@@ -72780,9 +72806,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     async function start(options = {}) {
       if (state.running) return;
-      const settings = { ...readSettings(), ...options };
+      const settings = { ...readSettings(options.mode), ...options };
       if (settings.mode === "items") validateItemShareSettings(settings);
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      localStorage.setItem(settings.mode === "items" ? "TOPWAR_TRUCK_ITEM_FINDER_SETTINGS_V1" : SETTINGS_KEY, JSON.stringify(settings));
       if (settings.mode !== "items") uploadSettings = truckUploadSettings();
       state.running = true;
       state.stopRequested = false;
@@ -72890,16 +72916,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     globalThis[API_NAME] = api;
     return api;
   }
-  function mountTruckScannerTool(host, externalStatus) {
-    const settings = readSettings();
+  function mountTruckItemFinderTool(host, externalStatus) {
+    return mountTruckScannerTool(host, externalStatus, "items");
+  }
+  function mountTruckScannerTool(host, externalStatus, mode = "power") {
+    const itemsMode = mode === "items";
+    const settingsKey = itemsMode ? "TOPWAR_TRUCK_ITEM_FINDER_SETTINGS_V1" : SETTINGS_KEY;
+    const settings = readSettings(mode);
     const card = document.createElement("section");
     card.className = "tw-all-embedded-tool tw-truck-tool";
     card.innerHTML = `
-    <strong>화물차 조사 · 아이템 찾기</strong>
-    <p>제외 영웅이 포함된 부대는 건너뜁니다. 같은 유저·병종의 최고 전투력을 남기고, 10명마다 자동 업로드합니다. 종료·중지 시 남은 인원도 전송합니다.</p>
+    <strong>${itemsMode ? "트럭 아이템 찾기·공유" : "화물차 전투력 수집"}</strong>
+    ${itemsMode ? `<fieldset><legend>공유할 아이템</legend>${TRUCK_ITEMS.map((item) => `<label style="display:block"><input type="checkbox" data-item-id="${item.id}"> ${item.name}</label>`).join("")}</fieldset>` : "<p>제외 영웅이 포함된 부대는 건너뜁니다. 같은 유저·병종의 최고 전투력을 남기고, 10명마다 자동 업로드합니다. 종료·중지 시 남은 인원도 전송합니다.</p>"}
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:6px">
-      <label>조사 모드<select data-field="mode"><option value="power">전투력 수집</option><option value="items">아이템 검색·자동 공유</option></select></label>
-      <label>공유 채널<select data-field="shareChannel"><option value="길드">길드</option><option value="월드">월드</option></select></label>
+      ${itemsMode ? '<label>공유 채널<select data-field="shareChannel"><option value="길드">길드</option><option value="월드">월드</option></select></label>' : ""}
       <label style="color:#aaa;font-size:10px">최소 전투력<input data-field="minPower" type="number" min="0" step="100000" value="${Number(settings.minPower)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
       <label style="color:#aaa;font-size:10px">새로고침 포함 회차<input data-field="cycles" type="number" min="1" max="200" value="${Number(settings.cycles)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
       <label style="color:#aaa;font-size:10px">새로고침 대기(ms)<input data-field="refreshDelayMs" type="number" min="500" step="100" value="${Number(settings.refreshDelayMs)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
@@ -72915,22 +72945,28 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     </div>
     <div class="tw-all-embedded-result" data-role="result">대기 중</div>`;
     host.replaceChildren(card);
-    for (const field of ["mode", "shareChannel"])
-      card.querySelector(`[data-field="${field}"]`).value = settings[field];
+    if (itemsMode) {
+      card.querySelector('[data-field="shareChannel"]').value = settings.shareChannel;
+      card.querySelector('[data-field="minPower"]').closest("label").remove();
+      for (const field of card.querySelectorAll("[data-item-id]"))
+        field.checked = (settings.selectedItemIds || TRUCK_ITEMS.map((item) => item.id)).includes(Number(field.dataset.itemId));
+      for (const action of ["export", "upload", "reset", "diagnose"])
+        card.querySelector(`[data-action="${action}"]`).hidden = true;
+    }
     const explanation = document.createElement("p");
-    explanation.textContent = "아이템 모드: 고급 촉매제 1개 또는 중급 메카 칩 상자 1개 또는 고급·중급 촉매제와 중급·일반 메카 칩 상자 합계 2개 이상이면 선택 채널에 자동 공유합니다. 같은 아이템 2개도 포함하며 다른 아이템은 합산하지 않습니다. 같은 트럭·채널은 페이지를 새로 열기 전까지 한 번만 시도합니다. 공유 요청 간격은 최소 5초입니다.";
-    card.querySelector("strong").after(explanation);
+    explanation.textContent = "체크한 아이템만 판별합니다. 고급 촉매제·중급 메카 칩 상자는 1개 이상, 선택한 아이템 합계는 2개 이상이면 공유합니다. 같은 아이템 2개도 포함합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
+    if (itemsMode) card.querySelector("strong").after(explanation);
     const result = card.querySelector('[data-role="result"]');
     const startButton = card.querySelector('[data-action="start"]');
     const update = (snapshot) => {
       const stats = snapshot.stats || {};
       result.textContent = `${snapshot.message || "대기 중"}
 회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 수집 ${stats.eligible || 0} · 제외영웅 ${stats.excluded || 0} · 영웅미확인 ${stats.unidentified || 0} · 전송 ${stats.uploaded || 0} · 대기 ${snapshot.pending || 0}명 · 실패 ${stats.failed || 0}`;
-      result.textContent += `
-아이템 일치 ${stats.itemMatches || 0} · 공유 요청 ${stats.shared || 0} · 중복 제외 ${stats.shareDuplicates || 0}`;
+      if (itemsMode) result.textContent = `${snapshot.message || "대기 중"}
+회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 아이템 일치 ${stats.itemMatches || 0} · 공유 요청 ${stats.shared || 0} · 중복 제외 ${stats.shareDuplicates || 0} · 실패 ${stats.failed || 0}`;
       startButton.textContent = snapshot.running ? "중지" : "조사 시작";
       startButton.style.background = snapshot.running ? "#8b2f2f" : "";
-      for (const field of card.querySelectorAll("[data-field]")) field.disabled = !!snapshot.running;
+      for (const field of card.querySelectorAll("[data-field], [data-item-id]")) field.disabled = !!snapshot.running;
       if (externalStatus) externalStatus.textContent = snapshot.message || "화물차 수집기 준비됨";
     };
     const api = globalThis[API_NAME] || installApi(update);
@@ -72941,6 +72977,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         return;
       }
       const options = Object.fromEntries([...card.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, input.tagName === "SELECT" ? input.value : Number(input.value)]));
+      options.mode = mode;
+      if (itemsMode) options.selectedItemIds = [...card.querySelectorAll("[data-item-id]:checked")].map((input) => Number(input.dataset.itemId));
+      localStorage.setItem(settingsKey, JSON.stringify(options));
       api.start(options).catch((error) => {
         result.textContent = error.message;
         console.error("[TopWar Truck Scanner]", error);
@@ -74303,6 +74342,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     { id: "titanCanyonRegister", label: "거인의협곡 참가자 등록", panelIds: ["tc-register"] },
     { id: "serverWarRanking", label: "서버전 개인랭킹", nativeMount: mountServerWarRankingTool },
     { id: "truckScanner", label: "화물차 전투력 수집", nativeMount: mountTruckScannerTool },
+    { id: "truckItemFinder", label: "트럭 아이템 찾기·공유", nativeMount: mountTruckItemFinderTool },
     { id: "characterTools", label: "캐릭터 판매·영웅 조사", panelIds: ["topwar-nav-v093"] },
     { id: "crossPvp", label: "Cross PVP TOP100", panelIds: ["cross100-standalone-panel"] },
     { id: "train", label: "CQ26 설원 열차", panelIds: ["CQ26_AUTO_V6_PANEL"] },
