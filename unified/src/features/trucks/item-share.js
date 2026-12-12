@@ -8,7 +8,8 @@ export const TRUCK_ITEM_IDS = Object.freeze({
 
 export const TRUCK_ITEMS = Object.freeze([
   { id: 820016, name: "고급 촉매제" }, { id: 820015, name: "중급 촉매제" },
-  { id: 69359, name: "중급 메카 칩 상자" }, { id: 69159, name: "메카 칩 상자" }
+  { id: 69359, name: "중급 메카 칩 상자" }, { id: 69159, name: "메카 칩 상자" },
+  { id: 2300003, name: "SSR 만능 조각" }, { id: 1600029, name: "직업 아이템 선택 상자" }
 ]);
 
 export function createShareHistory(storage) {
@@ -47,8 +48,10 @@ export function matchTruckItems(rewards, settings) {
   const mediumCount = counts.get(medium) || 0;
   const chipCount = counts.get(chip) || 0;
   const basicChipCount = counts.get(basicChip) || 0;
-  return { matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount >= 2,
-    highCount, mediumCount, chipCount, basicChipCount };
+  const ssrFragmentCount = counts.get(2300003) || 0;
+  const careerBoxCount = counts.get(1600029) || 0;
+  return { matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount + ssrFragmentCount + careerBoxCount >= 2,
+    highCount, mediumCount, chipCount, basicChipCount, ssrFragmentCount, careerBoxCount };
 }
 
 // A channel click is a dispatch attempt, not a server delivery receipt.

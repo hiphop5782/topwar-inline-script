@@ -25,6 +25,15 @@ function fixture() {
       clickNewChatListPanelButton(channel) { calls.push(channel); return { ok: true }; } },
     attempted: new Set(), stopped: () => false, wait: async () => {}, onDispatch() {} };
 }
+test("SSR fragments and career boxes participate only when selected, with combined threshold two", () => {
+  const options = { ...TRUCK_ITEM_IDS, shareChannel: "길드", selectedItemIds: [2300003, 1600029, 820015] };
+  for (const rewards of [rows([2300003, 2]), rows([1600029, 2]), rows([2300003, 1], [1600029, 1]), rows([1600029, 1], [820015, 1])])
+    assert.equal(matchTruckItems(rewards, options).matched, true);
+  for (const rewards of [rows([2300003, 1]), rows([1600029, 1]), rows([2300003, 1], [99, 10]), rows([5, 2], [9211001, 2])])
+    assert.equal(matchTruckItems(rewards, options).matched, false);
+  assert.equal(matchTruckItems(rows([2300003, 1], [1600029, 1]), { ...options, selectedItemIds: [2300003] }).matched, false);
+  assert.equal(matchTruckItems(rows([2300003, 5], [1600029, 5]), { ...options, selectedItemIds: [820015] }).matched, false);
+});
 test("uses selected channel and retains exact long truck ID for deduplication", async () => {
   const f = fixture();
   assert.equal((await dispatchTruckShare(f)).dispatched, true);

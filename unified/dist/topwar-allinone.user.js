@@ -71864,7 +71864,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     { id: 820016, name: "고급 촉매제" },
     { id: 820015, name: "중급 촉매제" },
     { id: 69359, name: "중급 메카 칩 상자" },
-    { id: 69159, name: "메카 칩 상자" }
+    { id: 69159, name: "메카 칩 상자" },
+    { id: 2300003, name: "SSR 만능 조각" },
+    { id: 1600029, name: "직업 아이템 선택 상자" }
   ]);
   function createShareHistory(storage) {
     const prefix = "TOPWAR_TRUCK_SHARED_V1:";
@@ -71899,12 +71901,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const mediumCount = counts.get(medium) || 0;
     const chipCount = counts.get(chip) || 0;
     const basicChipCount = counts.get(basicChip) || 0;
+    const ssrFragmentCount = counts.get(2300003) || 0;
+    const careerBoxCount = counts.get(1600029) || 0;
     return {
-      matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount >= 2,
+      matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount + ssrFragmentCount + careerBoxCount >= 2,
       highCount,
       mediumCount,
       chipCount,
-      basicChipCount
+      basicChipCount,
+      ssrFragmentCount,
+      careerBoxCount
     };
   }
   async function dispatchTruckShare(options) {
