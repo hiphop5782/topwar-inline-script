@@ -1,0 +1,60 @@
+// Verified from the user's item detail panels and matching cargo PropItems.
+export const TRUCK_ITEM_IDS = Object.freeze({
+  highCatalystId: 820016,
+  mediumCatalystId: 820015,
+  mediumChipBoxId: 69359,
+  chipBoxId: 69159
+});
+
+export function validateItemShareSettings(settings) {
+  if (!["월드", "길드"].includes(settings.shareChannel)) throw new Error("공유 채널을 선택하세요.");
+  const ids = [settings.highCatalystId, settings.mediumCatalystId, settings.mediumChipBoxId, settings.chipBoxId].map(Number);
+  if (ids.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== 4)
+    throw new Error("트럭 아이템 설정을 확인하지 못했습니다. 최신 버전으로 다시 열어주세요.");
+  return ids;
+}
+
+export function matchTruckItems(rewards, settings) {
+  const [high, medium, chip, basicChip] = validateItemShareSettings(settings);
+  if (!Array.isArray(rewards)) throw new Error("트럭 보상 목록을 읽지 못했습니다.");
+  const counts = new Map();
+  for (const row of rewards) {
+    const id = Number(row.itemId), count = Number(row.itemCount);
+    if (!Number.isSafeInteger(count) || count < 0) throw new Error("트럭 보상 수량이 올바르지 않습니다.");
+    counts.set(id, (counts.get(id) || 0) + count);
+  }
+  const highCount = counts.get(high) || 0;
+  const mediumCount = counts.get(medium) || 0;
+  const chipCount = counts.get(chip) || 0;
+  const basicChipCount = counts.get(basicChip) || 0;
+  return { matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount >= 2,
+    highCount, mediumCount, chipCount, basicChipCount };
+}
+
+// A channel click is a dispatch attempt, not a server delivery receipt.
+// Reserve before clicking so an uncertain result is never sent twice.
+export async function dispatchTruckShare({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
+  if (!["월드", "길드"].includes(channel)) throw new Error("공유 채널이 올바르지 않습니다.");
+  const id = controller?._truckInfo?.truckId?.toString();
+  if (!id || !/^\d+$/.test(id)) throw new Error("트럭 고유 ID를 확인하지 못했습니다.");
+  const key = `${channel}:${id}`;
+  if (attempted.has(key)) return { duplicate: true };
+  if (stopped()) return { stopped: true };
+  if (typeof controller.onBtnClickShare !== "function" ||
+      typeof chat?.waitForNewChatListPanel !== "function" ||
+      typeof chat?.clickNewChatListPanelButton !== "function" ||
+      typeof chat?.findNewChatListPanel !== "function") throw new Error("트럭 공유 기능을 찾지 못했습니다.");
+  if (chat.findNewChatListPanel()) throw new Error("기존 채널 선택창을 먼저 닫아주세요.");
+  controller.onBtnClickShare();
+  const panel = await chat.waitForNewChatListPanel({ timeout: 5000, interval: 100 });
+  if (!panel?.ok) throw new Error("채널 선택창을 확인하지 못했습니다. 화면 확인 후 다시 시작하세요.");
+  if (stopped()) throw new Error("공유 전 중지됨: 채널 선택창을 닫아주세요.");
+  attempted.add(key);
+  onDispatch();
+  const result = chat.clickNewChatListPanelButton(channel);
+  if (!result?.ok) throw new Error("채널 선택 실패: 화면 확인이 필요합니다. 중복 방지를 위해 재전송하지 않습니다.");
+  await wait(500);
+  for (let attempt = 0; attempt < 10 && chat.findNewChatListPanel(); attempt++) await wait(200);
+  if (chat.findNewChatListPanel()) throw new Error("공유 후 채널 선택창이 남아 있습니다. 화면 확인이 필요합니다.");
+  return { dispatched: true, key };
+}

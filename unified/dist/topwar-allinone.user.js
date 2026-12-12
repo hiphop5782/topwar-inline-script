@@ -35937,7 +35937,6 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
   }
 })();
 
-
 /* Lazy legacy module installers: preserved source */
 
 
@@ -71854,6 +71853,64 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { allowed: true };
   }
 
+  // src/features/trucks/item-share.js
+  var TRUCK_ITEM_IDS = Object.freeze({
+    highCatalystId: 820016,
+    mediumCatalystId: 820015,
+    mediumChipBoxId: 69359,
+    chipBoxId: 69159
+  });
+  function validateItemShareSettings(settings) {
+    if (!["월드", "길드"].includes(settings.shareChannel)) throw new Error("공유 채널을 선택하세요.");
+    const ids = [settings.highCatalystId, settings.mediumCatalystId, settings.mediumChipBoxId, settings.chipBoxId].map(Number);
+    if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== 4)
+      throw new Error("트럭 아이템 설정을 확인하지 못했습니다. 최신 버전으로 다시 열어주세요.");
+    return ids;
+  }
+  function matchTruckItems(rewards, settings) {
+    const [high, medium, chip, basicChip] = validateItemShareSettings(settings);
+    if (!Array.isArray(rewards)) throw new Error("트럭 보상 목록을 읽지 못했습니다.");
+    const counts = /* @__PURE__ */ new Map();
+    for (const row of rewards) {
+      const id = Number(row.itemId), count = Number(row.itemCount);
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error("트럭 보상 수량이 올바르지 않습니다.");
+      counts.set(id, (counts.get(id) || 0) + count);
+    }
+    const highCount = counts.get(high) || 0;
+    const mediumCount = counts.get(medium) || 0;
+    const chipCount = counts.get(chip) || 0;
+    const basicChipCount = counts.get(basicChip) || 0;
+    return {
+      matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount >= 2,
+      highCount,
+      mediumCount,
+      chipCount,
+      basicChipCount
+    };
+  }
+  async function dispatchTruckShare({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
+    if (!["월드", "길드"].includes(channel)) throw new Error("공유 채널이 올바르지 않습니다.");
+    const id = controller?._truckInfo?.truckId?.toString();
+    if (!id || !/^\d+$/.test(id)) throw new Error("트럭 고유 ID를 확인하지 못했습니다.");
+    const key = `${channel}:${id}`;
+    if (attempted.has(key)) return { duplicate: true };
+    if (stopped()) return { stopped: true };
+    if (typeof controller.onBtnClickShare !== "function" || typeof chat?.waitForNewChatListPanel !== "function" || typeof chat?.clickNewChatListPanelButton !== "function" || typeof chat?.findNewChatListPanel !== "function") throw new Error("트럭 공유 기능을 찾지 못했습니다.");
+    if (chat.findNewChatListPanel()) throw new Error("기존 채널 선택창을 먼저 닫아주세요.");
+    controller.onBtnClickShare();
+    const panel = await chat.waitForNewChatListPanel({ timeout: 5e3, interval: 100 });
+    if (!panel?.ok) throw new Error("채널 선택창을 확인하지 못했습니다. 화면 확인 후 다시 시작하세요.");
+    if (stopped()) throw new Error("공유 전 중지됨: 채널 선택창을 닫아주세요.");
+    attempted.add(key);
+    onDispatch();
+    const result = chat.clickNewChatListPanelButton(channel);
+    if (!result?.ok) throw new Error("채널 선택 실패: 화면 확인이 필요합니다. 중복 방지를 위해 재전송하지 않습니다.");
+    await wait(500);
+    for (let attempt = 0; attempt < 10 && chat.findNewChatListPanel(); attempt++) await wait(200);
+    if (chat.findNewChatListPanel()) throw new Error("공유 후 채널 선택창이 남아 있습니다. 화면 확인이 필요합니다.");
+    return { dispatched: true, key };
+  }
+
   // src/features/trucks/scanner.js
   var API_NAME = "TOPWAR_TRUCK_SCANNER";
   var SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
@@ -72589,7 +72646,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
   }
   function readSettings() {
-    return { minPower: 5e6, cycles: 10, refreshDelayMs: 1200, detailDelayMs: 400, ...readJson(SETTINGS_KEY, {}) };
+    return { mode: "power", shareChannel: "길드", minPower: 5e6, cycles: 10, refreshDelayMs: 1200, detailDelayMs: 400, ...readJson(SETTINGS_KEY, {}), ...TRUCK_ITEM_IDS };
   }
   function downloadJson(data) {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
@@ -72609,6 +72666,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function installApi(onUpdate = () => {
   }) {
+    const attemptedShares = /* @__PURE__ */ new Set();
+    let lastDispatchAt = 0;
     const listeners = /* @__PURE__ */ new Set([onUpdate]);
     const state = {
       running: false,
@@ -72657,6 +72716,30 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (!detail) throw new Error(`${currentCard.serverText}: 상세 패널 열기 시간 초과`);
           state.stats.opened++;
           await waitForDetailStable(detail, settings.detailDelayMs);
+          if (settings.mode === "items") {
+            const controller = components(detail.node).find((c) => c._truckInfo && typeof c.onBtnClickShare === "function");
+            const match = matchTruckItems(controller?._truckInfo?.lootRewardResult, settings);
+            if (match.matched) {
+              state.stats.itemMatches = (state.stats.itemMatches || 0) + 1;
+              notify(`아이템 조건 일치 · ${settings.shareChannel} 공유 준비`);
+              while (!state.stopRequested && Date.now() - lastDispatchAt < 5e3) await sleep(100);
+              const shared = await dispatchTruckShare({
+                controller,
+                channel: settings.shareChannel,
+                chat: globalThis.TOPWAR,
+                attempted: attemptedShares,
+                stopped: () => state.stopRequested,
+                wait: sleep,
+                onDispatch: () => {
+                  lastDispatchAt = Date.now();
+                }
+              });
+              if (shared.dispatched) state.stats.shared = (state.stats.shared || 0) + 1;
+              if (shared.duplicate) state.stats.shareDuplicates = (state.stats.shareDuplicates || 0) + 1;
+            }
+            await closeDetail(detail);
+            continue;
+          }
           const record = detailRecord(detail, currentCard);
           pageRecords.push(record);
           const heroCheck = checkTruckHeroes(record.heroes);
@@ -72682,6 +72765,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         } catch (error) {
           state.stats.failed++;
           state.lastError = error?.message || String(error);
+          if (settings.mode === "items") throw error;
           const detail = findPanel(DETAIL_PANEL);
           if (detail) await closeDetail(detail);
           if (/상세 패널 열기 시간 초과/.test(state.lastError)) {
@@ -72691,21 +72775,22 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         await uploadQueue.flush();
       }
-      notify(`${cards.length}대 확인 · 누적 기준 통과 ${state.records.size}대`);
+      notify(settings.mode === "items" ? `${cards.length}대 확인 · 공유 요청 ${state.stats.shared || 0}건` : `${cards.length}대 확인 · 누적 기준 통과 ${state.records.size}대`);
       return pageRecords;
     }
     async function start(options = {}) {
       if (state.running) return;
       const settings = { ...readSettings(), ...options };
+      if (settings.mode === "items") validateItemShareSettings(settings);
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-      uploadSettings = truckUploadSettings();
+      if (settings.mode !== "items") uploadSettings = truckUploadSettings();
       state.running = true;
       state.stopRequested = false;
       state.lastError = null;
       state.stats = { cycles: 0, cards: 0, opened: 0, eligible: 0, incomplete: 0, excluded: 0, unidentified: 0, uploaded: 0, duplicates: 0, failed: 0 };
       notify("트럭 수집 시작");
       try {
-        await uploadQueue.flush();
+        if (settings.mode !== "items") await uploadQueue.flush();
         for (let cycle = 0; cycle < Math.max(1, Number(settings.cycles) || 1); cycle++) {
           if (state.stopRequested) break;
           await scanCurrent(settings);
@@ -72720,15 +72805,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           await sleep(Math.max(500, Number(settings.refreshDelayMs) || 1200));
           await readyTruckMain();
         }
-        await uploadQueue.flush(true);
-        notify(state.stopRequested ? "사용자 중지 · 남은 기록 업로드 완료" : "트럭 수집·업로드 완료");
+        if (settings.mode !== "items") await uploadQueue.flush(true);
+        notify(settings.mode === "items" ? state.stopRequested ? "아이템 검색 중지" : "아이템 검색 완료 · 공유 요청 결과는 채팅에서 확인" : state.stopRequested ? "사용자 중지 · 남은 기록 업로드 완료" : "트럭 수집·업로드 완료");
       } catch (error) {
         state.lastError = error?.message || String(error);
         state.lastFailure = sceneDiagnostics();
         notify(`실패: ${state.lastError}`);
         throw error;
       } finally {
-        if (!state.lastError && uploadQueue.size()) {
+        if (settings.mode !== "items" && !state.lastError && uploadQueue.size()) {
           try {
             await uploadQueue.flush(true);
           } catch (error) {
@@ -72810,9 +72895,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const card = document.createElement("section");
     card.className = "tw-all-embedded-tool tw-truck-tool";
     card.innerHTML = `
-    <strong>화물차 전투력 수집</strong>
+    <strong>화물차 조사 · 아이템 찾기</strong>
     <p>제외 영웅이 포함된 부대는 건너뜁니다. 같은 유저·병종의 최고 전투력을 남기고, 10명마다 자동 업로드합니다. 종료·중지 시 남은 인원도 전송합니다.</p>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:6px">
+      <label>조사 모드<select data-field="mode"><option value="power">전투력 수집</option><option value="items">아이템 검색·자동 공유</option></select></label>
+      <label>공유 채널<select data-field="shareChannel"><option value="길드">길드</option><option value="월드">월드</option></select></label>
       <label style="color:#aaa;font-size:10px">최소 전투력<input data-field="minPower" type="number" min="0" step="100000" value="${Number(settings.minPower)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
       <label style="color:#aaa;font-size:10px">새로고침 포함 회차<input data-field="cycles" type="number" min="1" max="200" value="${Number(settings.cycles)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
       <label style="color:#aaa;font-size:10px">새로고침 대기(ms)<input data-field="refreshDelayMs" type="number" min="500" step="100" value="${Number(settings.refreshDelayMs)}" style="width:100%;height:28px;margin-top:2px;background:#222;color:#eee;border:1px solid #555;border-radius:5px;padding:0 5px"></label>
@@ -72820,7 +72907,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     </div>
     <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:5px">
       <button data-action="start">수집 시작</button>
-      <button data-action="stop" style="background:#8b2f2f">중지</button>
+      <button data-action="stop" style="background:#8b2f2f" hidden>중지</button>
       <button data-action="export" style="background:#2563eb">JSON 저장</button>
       <button data-action="upload" style="background:#2563eb">서버 업로드</button>
       <button data-action="diagnose" style="background:#315c49">진단 복사</button>
@@ -72828,20 +72915,36 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     </div>
     <div class="tw-all-embedded-result" data-role="result">대기 중</div>`;
     host.replaceChildren(card);
+    for (const field of ["mode", "shareChannel"])
+      card.querySelector(`[data-field="${field}"]`).value = settings[field];
+    const explanation = document.createElement("p");
+    explanation.textContent = "아이템 모드: 고급 촉매제 1개 또는 중급 메카 칩 상자 1개 또는 고급·중급 촉매제와 중급·일반 메카 칩 상자 합계 2개 이상이면 선택 채널에 자동 공유합니다. 같은 아이템 2개도 포함하며 다른 아이템은 합산하지 않습니다. 같은 트럭·채널은 페이지를 새로 열기 전까지 한 번만 시도합니다. 공유 요청 간격은 최소 5초입니다.";
+    card.querySelector("strong").after(explanation);
     const result = card.querySelector('[data-role="result"]');
     const startButton = card.querySelector('[data-action="start"]');
     const update = (snapshot) => {
       const stats = snapshot.stats || {};
       result.textContent = `${snapshot.message || "대기 중"}
 회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 수집 ${stats.eligible || 0} · 제외영웅 ${stats.excluded || 0} · 영웅미확인 ${stats.unidentified || 0} · 전송 ${stats.uploaded || 0} · 대기 ${snapshot.pending || 0}명 · 실패 ${stats.failed || 0}`;
-      startButton.disabled = !!snapshot.running;
+      result.textContent += `
+아이템 일치 ${stats.itemMatches || 0} · 공유 요청 ${stats.shared || 0} · 중복 제외 ${stats.shareDuplicates || 0}`;
+      startButton.textContent = snapshot.running ? "중지" : "조사 시작";
+      startButton.style.background = snapshot.running ? "#8b2f2f" : "";
+      for (const field of card.querySelectorAll("[data-field]")) field.disabled = !!snapshot.running;
       if (externalStatus) externalStatus.textContent = snapshot.message || "화물차 수집기 준비됨";
     };
     const api = globalThis[API_NAME] || installApi(update);
     api.subscribe?.(update);
     startButton.addEventListener("click", () => {
-      const options = Object.fromEntries([...card.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, Number(input.value)]));
-      api.start(options).catch((error) => console.error("[TopWar Truck Scanner]", error));
+      if (api.state().running) {
+        api.stop();
+        return;
+      }
+      const options = Object.fromEntries([...card.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, input.tagName === "SELECT" ? input.value : Number(input.value)]));
+      api.start(options).catch((error) => {
+        result.textContent = error.message;
+        console.error("[TopWar Truck Scanner]", error);
+      });
     });
     card.querySelector('[data-action="stop"]').addEventListener("click", () => api.stop());
     card.querySelector('[data-action="export"]').addEventListener("click", () => api.exportJson());
@@ -74014,9 +74117,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
     return [...unique.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
   }
-  async function loadRewards(fetcher = fetch) {
+  async function loadRewards(fetcher = fetch, signal) {
     for (const [index, url] of SOURCES.entries()) {
+      signal?.throwIfAborted();
       const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal?.addEventListener("abort", abort, { once: true });
       const timeout = setTimeout(() => controller.abort(), 1e4);
       try {
         const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", cache: "no-store", signal: controller.signal });
@@ -74024,9 +74130,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         const data = await response.json();
         return { rows: normalizeRewards(data), fallback: index > 0 };
       } catch (error) {
+        signal?.throwIfAborted();
         if (index === SOURCES.length - 1) throw error;
       } finally {
         clearTimeout(timeout);
+        signal?.removeEventListener("abort", abort);
       }
     }
   }
@@ -74048,7 +74156,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     if (!result?.ok) throw new Error("해당 서버·좌표 이동을 확인하지 못했습니다. 다시 시도하세요.");
     return result;
   }
-  function createRewardsPage() {
+  function createRewardsPage({ move = moveToReward } = {}) {
     const page = document.createElement("section");
     page.className = "tw-all-page";
     page.dataset.page = "rewards";
@@ -74071,6 +74179,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
     let rows = [], loading = false, moving = false, loaded = false;
     let autoTimer = null;
+    const lifetime = new AbortController();
     const seenRewards = /* @__PURE__ */ new Map();
     const rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
     function render() {
@@ -74104,7 +74213,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           render();
           status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 중…`;
           try {
-            await moveToReward(row);
+            await move(row);
             status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 완료`;
           } catch (error) {
             status.textContent = error.message;
@@ -74118,12 +74227,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
     }
     async function reload() {
-      if (loading) return;
+      if (loading || lifetime.signal.aborted) return;
       loading = true;
       refresh.disabled = true;
       status.textContent = "보상 목록 불러오는 중…";
       try {
-        const result = await loadRewards();
+        const result = await loadRewards(fetch, lifetime.signal);
         const now = Date.now();
         for (const [key, value] of seenRewards) if (value.end <= now) seenRewards.delete(key);
         for (const row of result.rows) {
@@ -74176,6 +74285,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
       if (!page.hidden && !moving) render();
     }, 1e4);
+    page.destroy = () => {
+      lifetime.abort();
+      clearInterval(autoTimer);
+      clearInterval(timer);
+    };
     return page;
   }
 
