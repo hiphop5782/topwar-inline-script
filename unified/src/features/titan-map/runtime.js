@@ -1,5 +1,8 @@
 const POPUP = 'WorldTiTanBlessingTreasurePop';
 const visible = n => !!n && n.activeInHierarchy === true && n.isValid !== false;
+export const isTitanMapIcon = c => c?._data?.showUIType === 'ActivityTitanBlessing' &&
+  c._data.icon === 'image/world_common/actUI/icon_TitanBlessingBtn' &&
+  visible(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === 'function';
 
 export function inspectTitanScene(env) {
   const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = new Set();
@@ -11,7 +14,8 @@ export function inspectTitanScene(env) {
     if (n.name === 'PopLayer') popups.push(...(n.children || []).filter(visible));
     for (const c of n._components || []) {
       const type = env.cc?.js?.getClassName?.(c);
-      if (c && /^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type))
+      if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) ||
+        (type === 'NWorldUIActBtn' && isTitanMapIcon(c))))
         components.push({ type, c });
     }
     stack.push(...(n.children || []));
@@ -21,8 +25,9 @@ export function inspectTitanScene(env) {
 
 export function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
   let enabled = false, timer = null, pending = null, count = 0, message = '꺼짐';
+  let nextSearchAt = 0;
   const visited = new Set();
-  const now = () => Date.now();
+  const now = () => env.Date?.now?.() ?? Date.now();
   const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
     env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
     env.TOPWAR_TRUCK_SCANNER?.state?.().running);
@@ -53,7 +58,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         const received = record?.[pending.uuid] || units.some(c =>
           String(c._tileEntity?.extData?.uuid) === pending.uuid &&
           (c._activityCfg?.extra?.rec_other_record?.[pending.uuid] || visible(c.receivedNode)));
-        if (received) { count++; pending = null; message = '수령 완료 · 다음 지도 대기'; return; }
+        if (received) { count++; pending = null; nextSearchAt = now() + 2000; message = '수령 완료 · 다음 지도 대기'; return; }
         if (now() > pending.deadline) off('수령 확인 시간 초과 · 중복 요청 방지를 위해 중지');
         return;
       }
@@ -62,18 +67,20 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         if (popups.length > 1) { message = '다른 창을 닫으면 계속합니다'; return; }
         const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
         if (!ext?.uuid || !extra) return off('지도 정보 확인 실패');
-        if (pending && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
+        if (pending?.source === 'icon' && Number(panel._activityCfg.id) !== pending.activityId)
+          return off('찾은 지도와 수령창 이벤트가 달라 중지');
+        if (pending && pending.source !== 'icon' && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
           return off('이동한 지도와 수령창 위치가 달라 중지');
         const uuid = String(ext.uuid);
         if (extra.rec_other_record?.[uuid] || visible(panel.btnRewarded) || visible(panel.selfTip) || visited.has(uuid)) {
           message = '이미 처리했거나 내 지도 · 새 지도 대기';
-          if (pending) { panel.close(); pending = null; }
+          if (pending) { panel.close(); pending = null; nextSearchAt = now() + 15000; }
           return;
         }
         if (!(Number(extra.left) > 0)) return off('이벤트 수령 가능 횟수가 없어 중지');
         if (!(Number(ext.receive_max) > Number(ext.receive_cnt))) {
           remember(uuid); message = '소진된 지도 · 다음 지도 대기';
-          if (pending) { panel.close(); pending = null; }
+          if (pending) { panel.close(); pending = null; nextSearchAt = now() + 15000; }
           return;
         }
         // The displayed countdown uses server time, avoiding client clock skew.
@@ -90,7 +97,14 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
       if (popups.length) { message = '열린 창을 닫으면 계속합니다'; return; }
       if (pending) {
         if (now() > pending.deadline) return off('지도 수령창을 열지 못해 중지');
-        if (pending.stage === 'move' && now() >= pending.clickAt) {
+        if (pending.source === 'icon' && now() >= pending.clickAt && pending.clicks < 3) {
+          // The game's find-box response performs the move. Only select after a Titan map is loaded.
+          if (!units.some(c => visible(c.mainNode))) { message = '지도 찾기 응답·지도 표시 대기'; return; }
+          if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return off('지도 클릭 도구 준비 전');
+          pending.clicks++; pending.clickAt = now() + 2500;
+          pending.stage = 'popup'; message = '지도 선택 · 수령창 대기';
+          env.TOPWAR.clickCanvasCenter();
+        } else if (pending.source !== 'icon' && pending.stage === 'move' && now() >= pending.clickAt) {
           if (!units.some(c => visible(c.mainNode) &&
             Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
           // Existing map-navigation helper centers the target; validate popup coordinates before claiming.
@@ -98,6 +112,16 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
           pending.stage = 'popup'; message = '지도 선택 · 수령창 대기';
           env.TOPWAR.clickCanvasCenter();
         }
+        return;
+      }
+      if (now() < nextSearchAt) { message = '다음 지도 검색 대기'; return; }
+      const icon = components.find(v => v.type === 'NWorldUIActBtn' && isTitanMapIcon(v.c))?.c;
+      if (icon) {
+        pending = { source: 'icon', stage: 'move', activityId: Number(icon._activityId),
+          clicks: 0, clickAt: now() + 2500, deadline: now() + 15000 };
+        message = '타이탄 지도 아이콘 클릭 · 지도 찾는 중';
+        // Preserve the normal activity refresh and HERO_EQUIP_WISH_FIND_BOX request.
+        icon.onBtnClick();
         return;
       }
       const tip = components.find(v => v.type === 'TitanBlessingMainUITipsNode' &&
@@ -116,7 +140,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   return {
     on() { if (enabled) return; enabled = true; message = '보물 지도 아이콘 대기'; timer = env.setInterval(tick, 500); },
     off, tick,
-    state: () => ({ enabled, message, count, stage: pending?.stage || 'idle' })
+    state: () => ({ version: 2, enabled, message, count, stage: pending?.stage || 'idle' })
   };
 }
 

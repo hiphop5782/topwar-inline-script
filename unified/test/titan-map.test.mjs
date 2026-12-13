@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTitanMapAutomation } from '../src/features/titan-map/runtime.js';
+import { createTitanMapAutomation, inspectTitanScene } from '../src/features/titan-map/runtime.js';
 
 function setup() {
   let claims = 0, jumps = 0, clicks = 0;
@@ -49,4 +49,51 @@ test('closing a popup alone is not proof of receipt and re-enabling does not res
   const f = setup(); f.showPanel(); f.api.on(); f.api.tick(); f.scene.components = []; f.api.tick();
   assert.equal(f.api.state().count, 0);
   f.api.off(); f.api.on(); f.showPanel(); f.api.tick(); assert.equal(f.claims(), 1);
+});
+
+function addIcon(f) {
+  let searches = 0, time = 100000;
+  f.env.Date = { now: () => time };
+  const icon = { _activityId: 81200453, icon: { node: { activeInHierarchy: true } },
+    _data: { showUIType: 'ActivityTitanBlessing', icon: 'image/world_common/actUI/icon_TitanBlessingBtn' },
+    onBtnClick() { searches++; } };
+  f.scene.components = [{ type: 'NWorldUIActBtn', c: icon }];
+  return { icon, searches: () => searches, advance: ms => time += ms };
+}
+
+test('persistent icon works with no temporary tip, waits for map, claims and verifies receipt', () => {
+  const f = setup(), i = addIcon(f);
+  f.api.on(); f.api.tick(); assert.equal(i.searches(), 1);
+  i.advance(3000); f.api.tick(); assert.equal(f.clicks(), 0);
+  f.scene.components.push({ type: 'NTitanBlessing', c: { mainNode: { activeInHierarchy: true } } });
+  f.api.tick(); assert.equal(f.clicks(), 1);
+  f.panel._activityCfg.id = 81200453; f.showPanel(); f.api.tick(); assert.equal(f.claims(), 1);
+  f.panel._activityCfg.extra.rec_other_record.a = true; f.api.tick(); assert.equal(f.api.state().count, 1);
+});
+
+test('other activity icons and hidden Titan icons never trigger a search', () => {
+  for (const change of [c => c._data.showUIType = 'OtherActivity',
+    c => c._data.icon = 'another-icon', c => c.icon.node.activeInHierarchy = false]) {
+    const f = setup(), i = addIcon(f); change(i.icon);
+    f.api.on(); f.api.tick(); assert.equal(i.searches(), 0);
+  }
+});
+
+test('icon search stops on OFF and rejects a different activity popup', () => {
+  const f = setup(), i = addIcon(f); f.api.on(); f.api.tick(); f.api.off();
+  i.advance(5000); f.api.tick(); assert.equal(f.clicks(), 0);
+  f.api.on(); f.api.tick(); f.panel._activityCfg.id = 123; f.showPanel(); f.api.tick();
+  assert.equal(f.claims(), 0); assert.equal(f.api.state().enabled, false);
+});
+
+test('scene inspection includes the verified common activity icon component', () => {
+  const f = setup(), i = addIcon(f);
+  const node = { activeInHierarchy: true, name: 'actBtnItem', _components: [i.icon], children: [] };
+  const result = inspectTitanScene({ cc: { director: { getScene: () => node }, js: { getClassName: () => 'NWorldUIActBtn' } } });
+  assert.equal(result.components[0].c, i.icon);
+});
+
+test('no find-box response times out without repeated search requests', () => {
+  const f = setup(), i = addIcon(f); f.api.on(); f.api.tick(); i.advance(16000); f.api.tick();
+  assert.equal(i.searches(), 1); assert.equal(f.clicks(), 0); assert.equal(f.api.state().enabled, false);
 });
