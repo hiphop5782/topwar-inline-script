@@ -1,3 +1,4 @@
+import { collectAndShareReward, rewardAutomationBusy } from "./collect.js";
 export const REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
 export const rewardKey = row => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
 const SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
@@ -66,6 +67,8 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     <button type="button">새로고침</button>
     <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
     <button type="button" data-restore hidden>제거한 보상 복원</button></div>
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option></select></div>
+    <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 켠 뒤 새로 발견된 보상을 수령하고 선택 채널에 공유</div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
     <div data-list tabindex="0" aria-label="최근 발견 순 보상 목록" style="height:min(280px,45vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid #354154;border-radius:8px;background:#151e2b;padding:0 6px"></div>`;
@@ -74,6 +77,34 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   const list = page.querySelector("[data-list]");
   const autoRefresh = page.querySelector("[data-auto-refresh]");
   const restore = page.querySelector("[data-restore]");
+  const collectButton = page.querySelector("[data-collect]"), channel = page.querySelector("[data-channel]");
+  try { channel.value = localStorage.getItem("TOPWAR_REWARD_SHARE_CHANNEL") || "길드"; } catch {}
+  if (!["월드", "길드"].includes(channel.value)) channel.value = "길드";
+  channel.addEventListener("change", () => { try { localStorage.setItem("TOPWAR_REWARD_SHARE_CHANNEL", channel.value); } catch {} });
+  let collecting = false, baseline = false, arming = false, generation = 0;
+  const queue = [], observed = new Set();
+  const stopCollect = () => {
+    collecting = false; arming = false; generation++; queue.length = 0;
+    collectButton.textContent = "자동수집 OFF"; collectButton.setAttribute("aria-pressed", "false");
+    collectButton.style.background = ""; channel.disabled = false;
+  };
+  async function processQueue() {
+    if (!collecting || moving || rewardAutomationBusy()) return;
+    const row = queue.shift(); if (!row) return;
+    if (row.end <= Date.now() || hidden[rewardKey(row)] > Date.now() ||
+        (server.value && row.serverId !== Number(server.value)) || (type.value && String(row.cityReward.itemId) !== type.value)) return;
+    const run = generation;
+    moving = true; render();
+    try {
+      const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
+      if (localStorage.getItem(id)) return;
+      // Reserve before the first action: an uncertain result must never be retried automatically.
+      localStorage.setItem(id, String(row.end));
+      await collectAndShareReward(row, channel.value, { move, stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+        status: message => { status.textContent = message; } });
+    } catch (error) { stopCollect(); status.textContent = error.message; }
+    finally { moving = false; render(); }
+  }
   const hiddenKey = "TOPWAR_HIDDEN_REWARDS_V1";
   let hidden = {};
   try { const saved = JSON.parse(localStorage.getItem(hiddenKey) || "{}"); if (saved && typeof saved === "object" && !Array.isArray(saved)) hidden = saved; } catch {}
@@ -144,11 +175,27 @@ export function createRewardsPage({ move = moveToReward } = {}) {
         if (!seenRewards.has(key)) seenRewards.set(key, { end: row.end, highlightUntil: loaded ? now + 60000 : 0 });
       }
       rows = result.rows; loaded = true;
+      if (collecting) {
+        if (!baseline) { for (const row of rows) observed.add(rewardKey(row)); baseline = true; }
+        else for (const row of rows) {
+          const key = rewardKey(row);
+          if (!observed.has(key)) { observed.add(key); queue.push(row); }
+        }
+      }
       status.textContent = `${rows.length}개 · ${new Date().toLocaleTimeString()} 갱신 · ${result.fallback ? "저장본 (최신 조회 실패·반영 지연 가능)" : "최신 보상 목록"}`;
     } catch { status.textContent = "목록을 불러오지 못했습니다. 새로고침으로 다시 시도하세요."; }
     finally { loading = false; refresh.disabled = false; render(); }
   }
   refresh.addEventListener("click", reload);
+  collectButton.addEventListener("click", async () => {
+    if (collecting || arming) { stopCollect(); status.textContent = "자동수집 중지"; return; }
+    if (moving || loading) { status.textContent = "현재 이동·목록 조회가 끝난 뒤 켜주세요."; return; }
+    arming = true; collecting = true; baseline = false; generation++; observed.clear(); queue.length = 0;
+    channel.disabled = true; collectButton.textContent = "자동수집 ON · 중지";
+    collectButton.setAttribute("aria-pressed", "true"); collectButton.style.background = "#15803d";
+    await reload(); arming = false;
+    if (!baseline && collecting) { stopCollect(); status.textContent = "기준 목록 조회 실패 · 자동수집을 켜지 못했습니다."; }
+  });
   restore.addEventListener("click", () => {
     hidden = {}; saveHidden(); render();
     status.textContent = "제거한 보상을 복원했습니다.";
@@ -176,7 +223,14 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     if (!page.isConnected) { clearInterval(timer); return; }
     if (!page.hidden && !moving) render();
   }, 10000);
+  const collectTimer = setInterval(() => {
+    if (!page.isConnected) { stopCollect(); clearInterval(collectTimer); return; }
+    if (!collecting || arming || moving) return;
+    if (queue.length) void processQueue();
+    else void reload();
+  }, 10000);
   page.destroy = () => {
+    stopCollect(); clearInterval(collectTimer);
     lifetime.abort();
     clearInterval(autoTimer);
     clearInterval(timer);

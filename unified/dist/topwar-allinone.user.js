@@ -74317,6 +74317,74 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
+  // src/features/rewards/collect.js
+  var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function components2() {
+    const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      if (n.activeInHierarchy !== false) out.push(...n._components || []);
+      stack.push(...n.children || []);
+    }
+    return out;
+  }
+  function rewardShareMatches(data, row) {
+    return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
+  }
+  var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
+  async function collectAndShareReward(row, channel, { move, stopped, status }) {
+    const safe = () => {
+      if (stopped()) throw new Error("자동수집 중지");
+      if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
+    };
+    async function until(read3, message) {
+      for (let i = 0; i < 60; i++) {
+        safe();
+        const value = read3();
+        if (value) return value;
+        await pause2(200);
+      }
+      throw new Error(message);
+    }
+    const api = globalThis.TOPWAR;
+    if (!["월드", "길드"].includes(channel) || !api?.clickCanvasCenter || !api?.clickNewChatListPanelButton || !api?.findNewChatListPanel)
+      throw new Error("보상 공유 기능이 준비되지 않았습니다.");
+    if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
+    const rewardPanel = () => components2().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
+    if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
+    safe();
+    status("보상 위치로 이동 중");
+    await move(row);
+    safe();
+    const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
+    api.clickCanvasCenter();
+    const button = await until(() => components2().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
+    safe();
+    if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+    status("보상 수령 요청 중");
+    button.awardClick();
+    const received = await until(() => {
+      if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
+      return rewardPanel();
+    }, "수령 성공을 확인하지 못했습니다.");
+    await pause2(600);
+    safe();
+    received.onMaskCloseClick();
+    await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
+    const share = await until(() => components2().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
+    safe();
+    status(`${channel} 공유 준비 중`);
+    share.awardClick();
+    const chat = await until(() => components2().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
+    safe();
+    if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
+    if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
+    await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
+    status(`수령 완료 · ${channel} 공유 요청 완료`);
+  }
+
   // src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
   var rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
@@ -74383,6 +74451,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     <button type="button">새로고침</button>
     <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
     <button type="button" data-restore hidden>제거한 보상 복원</button></div>
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option></select></div>
+    <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 켠 뒤 새로 발견된 보상을 수령하고 선택 채널에 공유</div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
     <div data-list tabindex="0" aria-label="최근 발견 순 보상 목록" style="height:min(280px,45vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid #354154;border-radius:8px;background:#151e2b;padding:0 6px"></div>`;
@@ -74391,6 +74461,57 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const list = page.querySelector("[data-list]");
     const autoRefresh = page.querySelector("[data-auto-refresh]");
     const restore = page.querySelector("[data-restore]");
+    const collectButton = page.querySelector("[data-collect]"), channel = page.querySelector("[data-channel]");
+    try {
+      channel.value = localStorage.getItem("TOPWAR_REWARD_SHARE_CHANNEL") || "길드";
+    } catch {
+    }
+    if (!["월드", "길드"].includes(channel.value)) channel.value = "길드";
+    channel.addEventListener("change", () => {
+      try {
+        localStorage.setItem("TOPWAR_REWARD_SHARE_CHANNEL", channel.value);
+      } catch {
+      }
+    });
+    let collecting = false, baseline = false, arming = false, generation = 0;
+    const queue = [], observed = /* @__PURE__ */ new Set();
+    const stopCollect = () => {
+      collecting = false;
+      arming = false;
+      generation++;
+      queue.length = 0;
+      collectButton.textContent = "자동수집 OFF";
+      collectButton.setAttribute("aria-pressed", "false");
+      collectButton.style.background = "";
+      channel.disabled = false;
+    };
+    async function processQueue() {
+      if (!collecting || moving || rewardAutomationBusy()) return;
+      const row = queue.shift();
+      if (!row) return;
+      if (row.end <= Date.now() || hidden[rewardKey(row)] > Date.now() || server.value && row.serverId !== Number(server.value) || type.value && String(row.cityReward.itemId) !== type.value) return;
+      const run = generation;
+      moving = true;
+      render();
+      try {
+        const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
+        if (localStorage.getItem(id)) return;
+        localStorage.setItem(id, String(row.end));
+        await collectAndShareReward(row, channel.value, {
+          move,
+          stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+          status: (message) => {
+            status.textContent = message;
+          }
+        });
+      } catch (error) {
+        stopCollect();
+        status.textContent = error.message;
+      } finally {
+        moving = false;
+        render();
+      }
+    }
     const hiddenKey = "TOPWAR_HIDDEN_REWARDS_V1";
     let hidden = {};
     try {
@@ -74489,6 +74610,18 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         }
         rows = result.rows;
         loaded = true;
+        if (collecting) {
+          if (!baseline) {
+            for (const row of rows) observed.add(rewardKey(row));
+            baseline = true;
+          } else for (const row of rows) {
+            const key = rewardKey(row);
+            if (!observed.has(key)) {
+              observed.add(key);
+              queue.push(row);
+            }
+          }
+        }
         status.textContent = `${rows.length}개 · ${(/* @__PURE__ */ new Date()).toLocaleTimeString()} 갱신 · ${result.fallback ? "저장본 (최신 조회 실패·반영 지연 가능)" : "최신 보상 목록"}`;
       } catch {
         status.textContent = "목록을 불러오지 못했습니다. 새로고침으로 다시 시도하세요.";
@@ -74499,6 +74632,33 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
     }
     refresh.addEventListener("click", reload);
+    collectButton.addEventListener("click", async () => {
+      if (collecting || arming) {
+        stopCollect();
+        status.textContent = "자동수집 중지";
+        return;
+      }
+      if (moving || loading) {
+        status.textContent = "현재 이동·목록 조회가 끝난 뒤 켜주세요.";
+        return;
+      }
+      arming = true;
+      collecting = true;
+      baseline = false;
+      generation++;
+      observed.clear();
+      queue.length = 0;
+      channel.disabled = true;
+      collectButton.textContent = "자동수집 ON · 중지";
+      collectButton.setAttribute("aria-pressed", "true");
+      collectButton.style.background = "#15803d";
+      await reload();
+      arming = false;
+      if (!baseline && collecting) {
+        stopCollect();
+        status.textContent = "기준 목록 조회 실패 · 자동수집을 켜지 못했습니다.";
+      }
+    });
     restore.addEventListener("click", () => {
       hidden = {};
       saveHidden();
@@ -74539,7 +74699,19 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
       if (!page.hidden && !moving) render();
     }, 1e4);
+    const collectTimer = setInterval(() => {
+      if (!page.isConnected) {
+        stopCollect();
+        clearInterval(collectTimer);
+        return;
+      }
+      if (!collecting || arming || moving) return;
+      if (queue.length) void processQueue();
+      else void reload();
+    }, 1e4);
     page.destroy = () => {
+      stopCollect();
+      clearInterval(collectTimer);
       lifetime.abort();
       clearInterval(autoTimer);
       clearInterval(timer);

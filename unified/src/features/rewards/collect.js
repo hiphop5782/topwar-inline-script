@@ -1,0 +1,55 @@
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+function components() {
+  const stack = [globalThis.cc?.director?.getScene?.()], seen = new Set(), out = [];
+  while (stack.length && seen.size < 60000) {
+    const n = stack.pop(); if (!n || seen.has(n)) continue;
+    seen.add(n); if (n.activeInHierarchy !== false) out.push(...(n._components || []));
+    stack.push(...(n.children || []));
+  }
+  return out;
+}
+export function rewardShareMatches(data, row) {
+  return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y &&
+    Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1000;
+}
+export const rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
+  globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
+  globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
+
+export async function collectAndShareReward(row, channel, { move, stopped, status }) {
+  const safe = () => {
+    if (stopped()) throw new Error("자동수집 중지");
+    if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
+  };
+  async function until(read, message) {
+    for (let i = 0; i < 60; i++) { safe(); const value = read(); if (value) return value; await pause(200); }
+    throw new Error(message);
+  }
+  const api = globalThis.TOPWAR;
+  if (!["월드", "길드"].includes(channel) || !api?.clickCanvasCenter || !api?.clickNewChatListPanelButton || !api?.findNewChatListPanel)
+    throw new Error("보상 공유 기능이 준비되지 않았습니다.");
+  if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
+  const rewardPanel = () => components().find(c => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
+  if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
+  safe(); status("보상 위치로 이동 중"); await move(row); safe();
+  const match = c => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) &&
+    Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y &&
+    Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
+  api.clickCanvasCenter();
+  const button = await until(() => components().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
+  safe(); if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+  status("보상 수령 요청 중"); button.awardClick();
+  const received = await until(() => {
+    if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
+    return rewardPanel();
+  }, "수령 성공을 확인하지 못했습니다.");
+  await pause(600); safe(); received.onMaskCloseClick();
+  await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
+  const share = await until(() => components().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
+  safe(); status(`${channel} 공유 준비 중`); share.awardClick();
+  const chat = await until(() => components().find(c => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
+  safe(); if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
+  if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
+  await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
+  status(`수령 완료 · ${channel} 공유 요청 완료`);
+}
