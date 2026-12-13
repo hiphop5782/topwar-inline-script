@@ -61,7 +61,7 @@ export function renderItemFinderStatus(card, result, snapshot) {
   card.dataset.running = String(!!snapshot.running);
   const message = document.createElement("div");
   message.className = "tf-message";
-  message.textContent = snapshot.message || "트럭 목록을 열고 검색을 시작하세요.";
+  message.textContent = snapshot.message || "시작하면 트럭 화면으로 자동 이동합니다.";
   const metrics = document.createElement("div");
   metrics.className = "tf-metrics";
   for (const [key, label] of [["cycles", "반복"], ["opened", "확인한 트럭"], ["itemMatches", "조건 일치"], ["shared", "공유 요청"], ["shareDuplicates", "중복 제외"], ["failed", "실패"]]) {

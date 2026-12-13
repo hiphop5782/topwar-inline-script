@@ -71853,6 +71853,85 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { allowed: true };
   }
 
+  // src/features/trucks/navigation.js
+  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var className = (cc2, c) => cc2.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name || "";
+  function nodes(cc2) {
+    const stack = [cc2.director.getScene()], out = [], seen = /* @__PURE__ */ new Set();
+    while (stack.length && out.length < 6e4) {
+      const node = stack.pop();
+      if (!node || seen.has(node)) continue;
+      seen.add(node);
+      out.push(node);
+      stack.push(...node.children || []);
+    }
+    return out;
+  }
+  function find(cc2, name) {
+    return nodes(cc2).filter((n) => n.activeInHierarchy !== false).flatMap((n) => n._components || []).filter((c) => className(cc2, c) === name);
+  }
+  function selectTruckEntry(cells) {
+    const matches = cells.filter((c) => Number(c?._nowData?.purpose) === 28 && typeof c.jumpClick === "function");
+    if (matches.length !== 1) throw new Error("일일 임무에서 화물차 쟁탈전 항목을 하나로 확인하지 못했습니다.");
+    return matches[0];
+  }
+  async function enterTruckList({ cc: cc2 = globalThis.cc, stopped = () => false, status = () => {
+  }, wait = sleep } = {}) {
+    if (!cc2?.director?.getScene?.()) throw new Error("게임 로딩 후 시작하세요.");
+    const checkStop = () => {
+      if (stopped()) throw new Error("트럭 화면 진입 중지");
+    };
+    async function until(read3, message) {
+      for (let i = 0; i < 80; i++) {
+        checkStop();
+        const value = read3();
+        if (value) return value;
+        await wait(150);
+      }
+      throw new Error(message);
+    }
+    checkStop();
+    let main = find(cc2, "TruckMainPanel")[0];
+    if (!main) {
+      let cells = find(cc2, "openBuildingViewCell");
+      if (!cells.some((c) => Number(c._nowData?.purpose) === 28)) {
+        const daily = find(cc2, "DailyQuestNodeComponent").filter((c) => typeof c.showDailyQuest === "function");
+        if (daily.length !== 1) throw new Error("일일 임무 입구를 찾지 못했습니다. 기지 또는 월드 화면에서 다시 시작하세요.");
+        status("일일 임무 여는 중");
+        daily[0].showDailyQuest();
+        cells = await until(() => {
+          const list = find(cc2, "openBuildingViewCell");
+          return list.some((c) => Number(c._nowData?.purpose) === 28) && list;
+        }, "일일 임무의 화물차 쟁탈전 항목을 불러오지 못했습니다.");
+      }
+      checkStop();
+      status("화물차 쟁탈전으로 이동 중");
+      selectTruckEntry(cells).jumpClick();
+      main = await until(() => find(cc2, "TruckMainPanel")[0], "화물차 화면 진입 시간 초과");
+    }
+    if (find(cc2, "TruckMainInterceptNode").length) return main;
+    status("강탈 기록 탭 선택 중");
+    const toggles = (main.toggleList || []).filter((t) => t?.node?.activeInHierarchy !== false);
+    const matches = toggles.filter((toggle2) => {
+      const stack = [toggle2.node], labels = [];
+      while (stack.length) {
+        const n = stack.pop();
+        for (const c of n?._components || []) if (typeof c.string === "string") labels.push(c.string.trim());
+        stack.push(...n?.children || []);
+      }
+      return labels.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
+    });
+    if (matches.length !== 1) throw new Error("강탈 기록 탭을 하나로 확인하지 못했습니다. 해당 탭을 연 뒤 다시 시작하세요.");
+    const toggle = matches[0];
+    checkStop();
+    if (toggle.interactable === false) throw new Error("강탈 기록 탭을 선택할 수 없습니다.");
+    if (typeof toggle.check === "function") toggle.check();
+    else toggle.isChecked = true;
+    if (!find(cc2, "TruckMainInterceptNode").length) main.onToggleChange();
+    await until(() => find(cc2, "TruckMainInterceptNode")[0], "강탈 목록 로딩 시간 초과");
+    return main;
+  }
+
   // src/features/trucks/item-finder-ui.js
   function styleItemFinder(card, explanation) {
     card.classList.add("tw-item-finder");
@@ -71916,7 +71995,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     card.dataset.running = String(!!snapshot.running);
     const message = document.createElement("div");
     message.className = "tf-message";
-    message.textContent = snapshot.message || "트럭 목록을 열고 검색을 시작하세요.";
+    message.textContent = snapshot.message || "시작하면 트럭 화면으로 자동 이동합니다.";
     const metrics = document.createElement("div");
     metrics.className = "tf-metrics";
     for (const [key, label] of [["cycles", "반복"], ["opened", "확인한 트럭"], ["itemMatches", "조건 일치"], ["shared", "공유 요청"], ["shareDuplicates", "중복 제외"], ["failed", "실패"]]) {
@@ -72027,7 +72106,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   var SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
   var MAIN_PANEL = "TruckMainPanel";
   var DETAIL_PANEL = "TruckInterceptPanelV1";
-  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   function componentName(component) {
     return String(component?.__classname__ || component?.constructor?.name || component?.name || "");
   }
@@ -72058,17 +72137,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return popLayer ? (popLayer.children || []).filter(active).slice().reverse() : [scene];
   }
   function walkVisible(root, limit = 3e4) {
-    const nodes = [];
+    const nodes2 = [];
     const stack = root ? [root] : [];
     const visited = /* @__PURE__ */ new Set();
-    while (stack.length && nodes.length < limit) {
+    while (stack.length && nodes2.length < limit) {
       const node = stack.pop();
       if (!node || visited.has(node) || !active(node)) continue;
       visited.add(node);
-      nodes.push(node);
+      nodes2.push(node);
       for (const child of node.children || []) stack.push(child);
     }
-    return nodes;
+    return nodes2;
   }
   function nodePath(node, stop = null) {
     const parts = [];
@@ -72132,15 +72211,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function findTruckPanel(scene, wantedName) {
     if (!scene) return null;
     const wanted = wantedName.toLowerCase();
-    const nodes = truckUiRoots(scene).flatMap((root) => walkVisible(root));
-    for (const node of nodes) {
+    const nodes2 = truckUiRoots(scene).flatMap((root) => walkVisible(root));
+    for (const node of nodes2) {
       const component = components(node).find((item) => {
         const name = componentName(item).toLowerCase();
         return name === wanted || name.endsWith(wanted);
       });
       if (component) return { node, component, matchedBy: "component" };
     }
-    for (const node of nodes) {
+    for (const node of nodes2) {
       if (String(node.name || "").toLowerCase().includes(wanted)) {
         return {
           node,
@@ -72150,7 +72229,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     }
     if (wantedName === DETAIL_PANEL) {
-      for (const report of nodes.filter((node) => node.name === "simpleReportNode")) {
+      for (const report of nodes2.filter((node) => node.name === "simpleReportNode")) {
         const names = new Set(walk(report, 1200).filter(active).map((node) => node.name));
         if (!names.has("heroParent") || !names.has("armyParent")) continue;
         let current = report.parent;
@@ -72564,7 +72643,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     while (Date.now() - started < timeoutMs) {
       const panel = findPanel(name);
       if (present && panel || !present && !panel) return panel;
-      await sleep(80);
+      await sleep2(80);
     }
     return null;
   }
@@ -72636,7 +72715,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return record;
   }
   async function waitForDetailStable(detail, minimumDelayMs = 400, timeoutMs = 1800) {
-    await sleep(Math.max(400, Number(minimumDelayMs) || 0));
+    await sleep2(Math.max(400, Number(minimumDelayMs) || 0));
     const started = Date.now();
     let previous = null;
     let stable = 0;
@@ -72646,10 +72725,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       else stable = 0;
       if (stable >= 2) return;
       previous = fingerprint;
-      await sleep(100);
+      await sleep2(100);
     }
   }
-  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait = sleep, timeoutMs = 4e3, now = Date.now }) {
+  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait = sleep2, timeoutMs = 4e3, now = Date.now }) {
     if (!getDetail()) return;
     let attempted = false;
     for (const close of candidates) {
@@ -72731,8 +72810,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const scene = globalThis.cc?.director?.getScene?.();
     const roots = truckUiRoots(scene);
     const rows = [];
-    const nodes = roots.flatMap((root) => walkVisible(root));
-    for (const node of nodes) {
+    const nodes2 = roots.flatMap((root) => walkVisible(root));
+    for (const node of nodes2) {
       const path = nodePath(node);
       if (!/truck|PopLayer|UIFrame/i.test(path)) continue;
       const types = components(node).map(componentName);
@@ -72747,7 +72826,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       rows.push({ path, components: types, button: button ? { interactable: button.interactable, handlers } : null });
       if (rows.length >= 180) break;
     }
-    return { capturedAt: (/* @__PURE__ */ new Date()).toISOString(), roots: roots.map((root) => nodePath(root)), examined: nodes.length, nodes: rows };
+    return { capturedAt: (/* @__PURE__ */ new Date()).toISOString(), roots: roots.map((root) => nodePath(root)), examined: nodes2.length, nodes: rows };
   }
   function readJson(key, fallback) {
     try {
@@ -72834,7 +72913,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             if (match.matched) {
               state.stats.itemMatches = (state.stats.itemMatches || 0) + 1;
               notify(`아이템 조건 일치 · ${settings.shareChannel} 공유 준비`);
-              while (!state.stopRequested && Date.now() - lastDispatchAt < 5e3) await sleep(100);
+              while (!state.stopRequested && Date.now() - lastDispatchAt < 5e3) await sleep2(100);
               const shared = await dispatchTruckShare({
                 controller,
                 channel: settings.shareChannel,
@@ -72842,7 +72921,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
                 attempted: attemptedShares,
                 stopped: () => state.stopRequested,
                 isEligible: () => matchTruckItems(controller?._truckInfo?.lootRewardResult, settings).matched,
-                wait: sleep,
+                wait: sleep2,
                 onDispatch: () => {
                   lastDispatchAt = Date.now();
                 }
@@ -72874,7 +72953,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           notify(`트럭 상세창 닫기 확인 ${index + 1}/${cards.length}`);
           await closeDetail(detail);
-          await sleep(100);
+          await sleep2(100);
         } catch (error) {
           state.stats.failed++;
           state.lastError = error?.message || String(error);
@@ -72903,6 +72982,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       state.stats = { cycles: 0, cards: 0, opened: 0, eligible: 0, incomplete: 0, excluded: 0, unidentified: 0, uploaded: 0, duplicates: 0, failed: 0 };
       notify("트럭 수집 시작");
       try {
+        const existingDetail = findPanel(DETAIL_PANEL);
+        if (existingDetail) await closeDetail(existingDetail);
+        await enterTruckList({ stopped: () => state.stopRequested, status: notify });
         if (settings.mode !== "items") await uploadQueue.flush();
         const cycleLimit = settings.mode === "items" ? Infinity : Math.max(1, Number(settings.cycles) || 1);
         for (let cycle = 0; cycle < cycleLimit; cycle++) {
@@ -72918,7 +73000,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           notify(settings.mode === "items" ? `새로고침 ${cycle + 1} · 중지할 때까지 계속 검색` : `새로고침 ${cycle + 1}/${cycleLimit - 1}`);
           invokeClick(refresh);
           const refreshWaitUntil = Date.now() + Math.max(500, Number(settings.refreshDelayMs) || 1200);
-          while (!state.stopRequested && Date.now() < refreshWaitUntil) await sleep(Math.min(100, refreshWaitUntil - Date.now()));
+          while (!state.stopRequested && Date.now() < refreshWaitUntil) await sleep2(Math.min(100, refreshWaitUntil - Date.now()));
           if (state.stopRequested) break;
           await readyTruckMain();
         }
@@ -73225,19 +73307,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   async function collectServerWarRanking({ cc: cc2 = window.cc, status = () => {
   } } = {}) {
     if (!cc2?.director?.getScene?.()) throw new Error("게임 로딩 후 실행하세요.");
-    const className = (c) => cc2.js?.getClassName?.(c) || c.constructor?.name || "";
+    const className2 = (c) => cc2.js?.getClassName?.(c) || c.constructor?.name || "";
     const walk2 = (root = cc2.director.getScene()) => {
-      const nodes = [], stack = [root], seen = /* @__PURE__ */ new Set();
-      while (stack.length && nodes.length < 2e4) {
+      const nodes2 = [], stack = [root], seen = /* @__PURE__ */ new Set();
+      while (stack.length && nodes2.length < 2e4) {
         const node = stack.pop();
         if (!node || seen.has(node)) continue;
         seen.add(node);
-        nodes.push(node);
+        nodes2.push(node);
         stack.push(...node.children || []);
       }
-      return nodes;
+      return nodes2;
     };
-    const find = (type) => walk2().filter((n) => n.activeInHierarchy).flatMap((n) => n._components || []).find((c) => className(c) === type);
+    const find2 = (type) => walk2().filter((n) => n.activeInHierarchy).flatMap((n) => n._components || []).find((c) => className2(c) === type);
     const wait = async (fn, message) => {
       const until = Date.now() + 12e3;
       while (Date.now() < until) {
@@ -73248,11 +73330,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       throw new Error(message);
     };
     const select = (toggle, selected, label) => selectGameToggle(cc2, toggle, selected, label);
-    const manager = find("UIManagerImpl");
-    let activity = find("ActivityComponent");
+    const manager = find2("UIManagerImpl");
+    let activity = find2("ActivityComponent");
     const existed = !!activity;
     const originalId = activity?._curShowActivityId;
-    const originalCross = find("CrossServerActivity");
+    const originalCross = find2("CrossServerActivity");
     const originalPage = originalCross?._CurrentPage;
     let opened = false, frame, dataInfo, output, failure;
     try {
@@ -73265,7 +73347,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         status("활동창을 여는 중…");
         opened = true;
         cc2.Component.EventHandler.emitEvents(button.clickEvents, button);
-        activity = await wait(() => find("ActivityComponent"), "활동창 열기 시간 초과");
+        activity = await wait(() => find2("ActivityComponent"), "활동창 열기 시간 초과");
       }
       frame = manager?.DataPool?.prefabActivityNew;
       for (let node = frame || activity.node; node && !dataInfo; node = node.parent) {
@@ -73278,12 +73360,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const link = await wait(() => activity._toggleHandlerByActivityId?.[ACTIVITY_ID], "서버전 탭이 없습니다.");
         await select(link.toggleComponent, () => Number(activity._curShowActivityId) === ACTIVITY_ID, "서버전 활동 탭");
       }
-      const cross = await wait(() => find("CrossServerActivity"), "서버전 로딩 시간 초과");
+      const cross = await wait(() => find2("CrossServerActivity"), "서버전 로딩 시간 초과");
       const toggle = cc2.find("titleNode/New ToggleContainer/toggle3", cross.node)?.getComponent(cc2.Toggle);
       if (!toggle?.checkEvents?.some((e) => e.handler === "onToggleClick" && String(e.customEventData) === "3"))
         throw new Error("개인랭킹 탭 연결이 변경되었습니다.");
       await select(toggle, () => Number(cross._CurrentPage) === 3, "개인랭킹 탭");
-      const rank = await wait(() => find("CrossServerKillRank"), "개인랭킹 로딩 시간 초과");
+      const rank = await wait(() => find2("CrossServerKillRank"), "개인랭킹 로딩 시간 초과");
       await wait(() => Array.isArray(rank._rankList) && rank._rankList.length, "랭킹 데이터가 비어 있습니다.");
       let signature = "", stableSince = Date.now();
       await wait(() => {
@@ -73314,7 +73396,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           } else if (frame) throw new Error("활동창 자동 닫기에 실패했습니다.");
         } else if (activity && originalId != null) {
           if (Number(originalId) === ACTIVITY_ID && originalPage != null) {
-            const cross = find("CrossServerActivity");
+            const cross = find2("CrossServerActivity");
             await select(
               cc2.find(`titleNode/New ToggleContainer/toggle${originalPage}`, cross?.node)?.getComponent(cc2.Toggle),
               () => cross?._CurrentPage === originalPage,
@@ -73416,11 +73498,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   }
 
   // src/features/quick-reward/client.js
-  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var newWorkerId = () => globalThis.crypto?.randomUUID?.() || `qr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   function createDispatchClient(settings, {
     fetchImpl = globalThis.fetch,
-    delay = sleep2,
+    delay = sleep3,
     uuid = newWorkerId,
     timeout = 8e3,
     namespace = "quick-reward",
@@ -74981,7 +75063,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       ui: {}
     };
     window[APP_KEY] = state;
-    const sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const sleep4 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     function randomClickDelay() {
       const min = CONFIG.clickDelayMin;
       const max = CONFIG.clickDelayMax;
@@ -75289,9 +75371,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
       return null;
     }
-    function unionRects(nodes) {
+    function unionRects(nodes2) {
       let result = null;
-      for (const node of nodes || []) {
+      for (const node of nodes2 || []) {
         if (!node || !node.activeInHierarchy) continue;
         try {
           const r = node.getBoundingBoxToWorld();
@@ -75437,7 +75519,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (!current || current.text !== originalText) {
           return "changed";
         }
-        await sleep3(50);
+        await sleep4(50);
       }
       return "timeout";
     }
@@ -75487,13 +75569,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     async function scheduler() {
       while (!state.destroyed) {
         if (!state.enabled) {
-          await sleep3(100);
+          await sleep4(100);
           continue;
         }
         const scan = scanCurrentScreen();
         if (!scan.open) {
           updatePanelStatus(false);
-          await sleep3(250);
+          await sleep4(250);
           continue;
         }
         const freeSlots = CONFIG.maxConcurrent - state.activeCount;
@@ -75502,12 +75584,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           for (const target of candidates) {
             await processTarget(target);
             if (state.enabled && !state.destroyed) {
-              await sleep3(randomClickDelay());
+              await sleep4(randomClickDelay());
             }
           }
         }
         updatePanelStatus(true);
-        await sleep3(CONFIG.scanInterval);
+        await sleep4(CONFIG.scanInterval);
       }
     }
     function debugCurrentScreen() {
@@ -75881,7 +75963,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           }
         } catch (_) {
         }
-        await sleep3(CONFIG.waitForGameInterval);
+        await sleep4(CONFIG.waitForGameInterval);
       }
       return false;
     }
@@ -76214,14 +76296,14 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     page.append(picker, status, host);
     return page;
   }
-  function settingsGroup(title, nodes, actions = false) {
+  function settingsGroup(title, nodes2, actions = false) {
     const group = document.createElement("div");
     group.className = "tw-all-settings-group";
     const heading = document.createElement("strong");
     heading.textContent = title;
     const content = document.createElement("div");
     if (actions) content.className = "tw-all-settings-actions";
-    for (const node of nodes.filter(Boolean)) content.append(node);
+    for (const node of nodes2.filter(Boolean)) content.append(node);
     group.append(heading, content);
     return group;
   }

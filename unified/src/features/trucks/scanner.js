@@ -1,4 +1,5 @@
 import { checkTruckHeroes } from "./hero-filter.js";
+import { enterTruckList } from "./navigation.js";
 import { styleItemFinder, renderItemFinderStatus } from "./item-finder-ui.js";
 import { TRUCK_ITEMS, TRUCK_ITEM_IDS, createShareHistory, validateItemShareSettings, matchTruckItems, dispatchTruckShare } from "./item-share.js";
 
@@ -914,6 +915,10 @@ function installApi(onUpdate = () => {}) {
     state.stats = { cycles: 0, cards: 0, opened: 0, eligible: 0, incomplete: 0, excluded: 0, unidentified: 0, uploaded: 0, duplicates: 0, failed: 0 };
     notify("트럭 수집 시작");
     try {
+      // Reuse the game's daily-task entry and truck controller for both tools.
+      const existingDetail = findPanel(DETAIL_PANEL);
+      if (existingDetail) await closeDetail(existingDetail);
+      await enterTruckList({ stopped: () => state.stopRequested, status: notify });
       if (settings.mode !== "items") await uploadQueue.flush();
       const cycleLimit = settings.mode === "items" ? Infinity : Math.max(1, Number(settings.cycles) || 1);
       for (let cycle = 0; cycle < cycleLimit; cycle++) {
