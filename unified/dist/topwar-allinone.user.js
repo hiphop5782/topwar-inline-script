@@ -71748,6 +71748,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   // src/features/titan-map/runtime.js
   var POPUP = "WorldTiTanBlessingTreasurePop";
   var visible = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
   function inspectTitanScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
     const components3 = [], popups = [];
@@ -71758,7 +71759,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible));
       for (const c of n._components || []) {
         const type = env.cc?.js?.getClassName?.(c);
-        if (c && /^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type))
+        if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) || type === "NWorldUIActBtn" && isTitanMapIcon(c)))
           components3.push({ type, c });
       }
       stack.push(...n.children || []);
@@ -71767,8 +71768,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
     let enabled = false, timer = null, pending = null, count = 0, message = "꺼짐";
+    let nextSearchAt = 0;
     const visited = /* @__PURE__ */ new Set();
-    const now = () => Date.now();
+    const now = () => env.Date?.now?.() ?? Date.now();
     const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running);
     function off(reason = "꺼짐") {
       enabled = false;
@@ -71800,6 +71802,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (received) {
             count++;
             pending = null;
+            nextSearchAt = now() + 2e3;
             message = "수령 완료 · 다음 지도 대기";
             return;
           }
@@ -71813,7 +71816,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
           if (!ext?.uuid || !extra) return off("지도 정보 확인 실패");
-          if (pending && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
+          if (pending?.source === "icon" && Number(panel._activityCfg.id) !== pending.activityId)
+            return off("찾은 지도와 수령창 이벤트가 달라 중지");
+          if (pending && pending.source !== "icon" && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
             return off("이동한 지도와 수령창 위치가 달라 중지");
           const uuid = String(ext.uuid);
           if (extra.rec_other_record?.[uuid] || visible(panel.btnRewarded) || visible(panel.selfTip) || visited.has(uuid)) {
@@ -71821,6 +71826,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             if (pending) {
               panel.close();
               pending = null;
+              nextSearchAt = now() + 15e3;
             }
             return;
           }
@@ -71831,6 +71837,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             if (pending) {
               panel.close();
               pending = null;
+              nextSearchAt = now() + 15e3;
             }
             return;
           }
@@ -71850,13 +71857,42 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         if (pending) {
           if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
-          if (pending.stage === "move" && now() >= pending.clickAt) {
+          if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 3) {
+            if (!units.some((c) => visible(c.mainNode))) {
+              message = "지도 찾기 응답·지도 표시 대기";
+              return;
+            }
+            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
+            pending.clicks++;
+            pending.clickAt = now() + 2500;
+            pending.stage = "popup";
+            message = "지도 선택 · 수령창 대기";
+            env.TOPWAR.clickCanvasCenter();
+          } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
             if (!units.some((c) => visible(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
             if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
             pending.stage = "popup";
             message = "지도 선택 · 수령창 대기";
             env.TOPWAR.clickCanvasCenter();
           }
+          return;
+        }
+        if (now() < nextSearchAt) {
+          message = "다음 지도 검색 대기";
+          return;
+        }
+        const icon = components3.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
+        if (icon) {
+          pending = {
+            source: "icon",
+            stage: "move",
+            activityId: Number(icon._activityId),
+            clicks: 0,
+            clickAt: now() + 2500,
+            deadline: now() + 15e3
+          };
+          message = "타이탄 지도 아이콘 클릭 · 지도 찾는 중";
+          icon.onBtnClick();
           return;
         }
         const tip = components3.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
@@ -71888,7 +71924,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       },
       off,
       tick,
-      state: () => ({ enabled, message, count, stage: pending?.stage || "idle" })
+      state: () => ({ version: 2, enabled, message, count, stage: pending?.stage || "idle" })
     };
   }
   function installTitanMapAutomation(env = globalThis) {
