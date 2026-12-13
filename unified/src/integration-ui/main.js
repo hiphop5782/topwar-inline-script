@@ -6,6 +6,7 @@ import { installFullScanDispatch, createFullScanSettings, createFullScanServerLi
 import { createThiefProgressBar } from "../features/thief/progress.js";
 import { createRewardsPage } from "../features/rewards/index.js";
 import { installPanelPosition } from "./panel-position.js";
+import { createAutoTranslateSettings } from "../features/auto-translate/settings.js";
 
 installQuickRewardDispatch();
 installFullScanDispatch();
@@ -346,6 +347,7 @@ function integrate(panel) {
   const fullScan = document.getElementById("tw26-full-scan");
   const rewardTracker = originalChildren.find(node => node.id === "tw26-reward-tracker-actions");
   settings.append(settingsGroup("보조 작업", [fullScan, rewardTracker], true));
+  settings.append(settingsGroup("자동 번역", [createAutoTranslateSettings()]));
 
   const advanced = originalChildren.find(node => node.id === "tw26-advanced");
   if (advanced) {
