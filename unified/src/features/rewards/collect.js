@@ -16,7 +16,39 @@ export const rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActi
   globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
   globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
 
-export async function collectAndShareReward(row, channel, { move, stopped, status, beforeClaim = () => {} }) {
+export async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read = components, wait = pause }) {
+  const owned = () => read().filter(c => !before.has(c) && (
+    c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData ||
+    ((globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent")));
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (stopped() || busy()) return false;
+    const current = owned();
+    if (!current.length) return true;
+    // Close only newly created windows, never a popup present before collection.
+    for (const c of current.slice().reverse()) {
+      if (stopped() || busy()) return false;
+      if (c.node?.activeInHierarchy === false) continue;
+      const method = c._chatShareLinkData ? "close" : c._params?.addNode?.scriptName === "UserItemCityRewardTips" ? "onMaskCloseClick" : "onMaskNodeClick";
+      try { if (typeof c[method] === "function") c[method](); } catch {}
+    }
+    await wait(250);
+  }
+  return !owned().length;
+}
+
+export async function collectAndShareReward(row, channel, options) {
+  const before = new Set(components());
+  try { return await collectReward(row, channel, options); }
+  catch (error) {
+    if (options.stopped() || rewardAutomationBusy()) throw error;
+    options.status("수집 실패 · 열린 창 정리 중");
+    const cleaned = await cleanupRewardWindows(before, options);
+    error.canContinue = cleaned;
+    throw error;
+  }
+}
+
+async function collectReward(row, channel, { move, stopped, status, beforeClaim = () => {} }) {
   const safe = () => {
     if (stopped()) throw new Error("자동수집 중지");
     if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");

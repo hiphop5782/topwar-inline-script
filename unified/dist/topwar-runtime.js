@@ -74514,7 +74514,38 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
   }
   var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
-  async function collectAndShareReward(row, channel, { move, stopped, status, beforeClaim = () => {
+  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read: read3 = components2, wait = pause2 }) {
+    const owned = () => read3().filter((c) => !before.has(c) && (c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData || (globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent"));
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (stopped() || busy()) return false;
+      const current = owned();
+      if (!current.length) return true;
+      for (const c of current.slice().reverse()) {
+        if (stopped() || busy()) return false;
+        if (c.node?.activeInHierarchy === false) continue;
+        const method = c._chatShareLinkData ? "close" : c._params?.addNode?.scriptName === "UserItemCityRewardTips" ? "onMaskCloseClick" : "onMaskNodeClick";
+        try {
+          if (typeof c[method] === "function") c[method]();
+        } catch {
+        }
+      }
+      await wait(250);
+    }
+    return !owned().length;
+  }
+  async function collectAndShareReward(row, channel, options) {
+    const before = new Set(components2());
+    try {
+      return await collectReward(row, channel, options);
+    } catch (error) {
+      if (options.stopped() || rewardAutomationBusy()) throw error;
+      options.status("수집 실패 · 열린 창 정리 중");
+      const cleaned = await cleanupRewardWindows(before, options);
+      error.canContinue = cleaned;
+      throw error;
+    }
+  }
+  async function collectReward(row, channel, { move, stopped, status, beforeClaim = () => {
   } }) {
     const safe = () => {
       if (stopped()) throw new Error("자동수집 중지");
@@ -74735,8 +74766,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           }
         });
       } catch (error) {
-        stopCollect();
-        status.textContent = error.message;
+        if (!collecting || generation !== run || lifetime.signal.aborted) return;
+        if (error.canContinue) status.textContent = `${error.message} · 창 정리 완료, 다음 보상 진행`;
+        else {
+          stopCollect();
+          status.textContent = `${error.message} · 자동수집 중지`;
+        }
       } finally {
         moving = false;
         render();

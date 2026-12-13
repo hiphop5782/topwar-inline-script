@@ -127,7 +127,11 @@ export function createRewardsPage({ move = moveToReward } = {}) {
       await collectAndShareReward(row, channel.value, { move, stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
         beforeClaim: () => localStorage.setItem(id, String(row.end)),
         status: message => { status.textContent = message; } });
-    } catch (error) { stopCollect(); status.textContent = error.message; }
+    } catch (error) {
+      if (!collecting || generation !== run || lifetime.signal.aborted) return;
+      if (error.canContinue) status.textContent = `${error.message} · 창 정리 완료, 다음 보상 진행`;
+      else { stopCollect(); status.textContent = `${error.message} · 자동수집 중지`; }
+    }
     finally { moving = false; render(); }
   }
   const hiddenKey = "TOPWAR_HIDDEN_REWARDS_V1";
