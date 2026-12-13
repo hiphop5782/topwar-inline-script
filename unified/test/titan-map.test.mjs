@@ -97,3 +97,37 @@ test('no find-box response times out without repeated search requests', () => {
   const f = setup(), i = addIcon(f); f.api.on(); f.api.tick(); i.advance(16000); f.api.tick();
   assert.equal(i.searches(), 1); assert.equal(f.clicks(), 0); assert.equal(f.api.state().enabled, false);
 });
+
+test('next icon search proceeds before the previous receipt is confirmed', () => {
+  const f = setup(), i = addIcon(f); f.api.on();
+  f.panel._activityCfg.id = 81200453; f.showPanel(); f.api.tick();
+  assert.equal(f.claims(), 1); assert.equal(f.api.state().waiting, 1);
+  f.scene.components = [{ type: 'NWorldUIActBtn', c: i.icon }];
+  f.api.tick(); assert.equal(i.searches(), 2); assert.equal(f.api.state().count, 0);
+  f.panel._activityCfg.extra.rec_other_record.a = true;
+  f.api.tick(); assert.equal(f.api.state().count, 1);
+});
+
+test('ON enters the world from another scene before searching', async () => {
+  const f = setup(), i = addIcon(f); let moves = 0;
+  f.scene.sceneName = 'Home';
+  f.env.TOPWAR_NAV = { async goto(target) { assert.equal(target, 'WORLD'); moves++; f.scene.sceneName = 'NWorldMap'; return { ok: true }; } };
+  f.api.on(); assert.equal(i.searches(), 0);
+  await new Promise(resolve => setImmediate(resolve));
+  f.api.tick(); assert.equal(moves, 1); assert.equal(i.searches(), 1);
+});
+
+test('OFF cancels queued world navigation and late completion cannot start clicking', async () => {
+  const f = setup(), i = addIcon(f); let moves = 0;
+  f.scene.sceneName = 'Home';
+  f.env.TOPWAR_NAV = { async goto() { moves++; return { ok: true }; } };
+  f.api.on(); f.api.off(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(moves, 0); assert.equal(i.searches(), 0);
+});
+
+test('unconfirmed receipt is reported without stopping the fast loop', () => {
+  const f = setup(), i = addIcon(f); f.panel._activityCfg.id = 81200453;
+  f.showPanel(); f.api.on(); f.scene.components = []; i.advance(16000); f.api.tick();
+  assert.equal(f.api.state().enabled, true); assert.equal(f.api.state().unconfirmed, 1);
+  assert.equal(f.api.state().count, 0);
+});

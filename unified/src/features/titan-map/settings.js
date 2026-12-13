@@ -4,7 +4,7 @@ export function createTitanMapSettings() {
   const api = installTitanMapAutomation();
   const root = document.createElement('section');
   root.innerHTML = `<button type="button" data-toggle>자동 지도먹기 OFF</button>
-    <p>타이탄 선물의 보물 지도 아이콘 → 지도 선택 → 수령. 새로고침하면 OFF로 시작합니다.</p>
+    <p>ON 시 월드맵으로 이동해 지도 찾기 → 선택 → 수령을 빠르게 반복합니다. 수령 결과는 별도로 확인하며, 새로고침하면 OFF로 시작합니다.</p>
     <div data-status aria-live="polite"></div>`;
   const button = root.querySelector('[data-toggle]'), status = root.querySelector('[data-status]');
   const refresh = () => {
@@ -13,7 +13,7 @@ export function createTitanMapSettings() {
     button.setAttribute('aria-pressed', String(s.enabled));
     button.style.background = s.enabled ? '#a53030' : '#285b49';
     button.style.color = '#fff';
-    status.textContent = `${s.message} · 확인된 수령 ${s.count}개`;
+    status.textContent = `${s.message} · 수령 확인 ${s.count}개 · 확인 중 ${s.waiting || 0}개 · 미확인 ${s.unconfirmed || 0}개`;
   };
   button.addEventListener('click', () => { api.state().enabled ? api.off() : api.on(); refresh(); });
   refresh();
