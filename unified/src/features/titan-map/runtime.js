@@ -28,6 +28,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   let enabled = false, timer = null, pending = null, count = 0, message = '꺼짐';
   let nextSearchAt = 0;
   let navigation = null, generation = 0, unconfirmed = 0;
+  let worldPrepared = false;
   const receipts = new Map();
   const visited = new Set();
   const now = () => env.Date?.now?.() ?? Date.now();
@@ -69,7 +70,9 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         const closer = closers.find(c => c !== panel);
         if (closer) { message = '열린 화면 닫고 월드맵 준비 중'; closer.close(); return; }
       }
-      if (sceneName !== undefined && sceneName !== 'NWorldMap') {
+      const navState = env.TOPWAR_NAV?.detect?.()?.state;
+      const hasSceneContext = sceneName !== undefined || !!env.TOPWAR_NAV;
+      if (hasSceneContext && (!worldPrepared || (navState ? navState !== 'WORLD' : sceneName !== 'NWorldMap'))) {
         if (typeof env.TOPWAR_NAV?.goto !== 'function') return off('월드맵 이동 도구 준비 전');
         const run = generation;
         message = '월드맵으로 이동 중'; pending = null;
@@ -77,7 +80,10 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
           if (!enabled || generation !== run) return;
           return env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 });
         }).then(result => {
-          if (enabled && generation === run && !result?.ok) off('월드맵 이동 실패');
+          if (!enabled || generation !== run) return;
+          const arrived = env.TOPWAR_NAV?.detect?.()?.state;
+          if (!result?.ok || (arrived && arrived !== 'WORLD')) off('월드맵 이동 실패 · 실제 월드 화면 확인 필요');
+          else { worldPrepared = true; message = '월드맵 진입 완료 · 지도 탐색 시작'; }
         }).catch(error => { if (enabled && generation === run) off(`월드맵 이동 실패: ${error.message}`); })
           .finally(() => { if (navigation === job) navigation = null; });
         navigation = job;
@@ -162,9 +168,9 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
     } catch (error) { off(`오류로 중지: ${error.message}`); }
   }
   return {
-    on() { if (enabled) return; enabled = true; generation++; message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
+    on() { if (enabled) return; enabled = true; generation++; worldPrepared = false; message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
     off, tick,
-    state: () => ({ version: 3, enabled, message, count, waiting: receipts.size, unconfirmed,
+    state: () => ({ version: 4, enabled, message, count, waiting: receipts.size, unconfirmed,
       stage: navigation ? 'world' : pending?.stage || 'idle' })
   };
 }

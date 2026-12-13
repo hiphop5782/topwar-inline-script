@@ -131,3 +131,21 @@ test('unconfirmed receipt is reported without stopping the fast loop', () => {
   assert.equal(f.api.state().enabled, true); assert.equal(f.api.state().unconfirmed, 1);
   assert.equal(f.api.state().count, 0);
 });
+
+test('ON always requests WORLD even when scene name is NWorldMap', async () => {
+  const f = setup(), i = addIcon(f); let moves = 0, state = 'WORLD_MINIMAP';
+  f.scene.sceneName = 'NWorldMap';
+  f.env.TOPWAR_NAV = { detect: () => ({ state }), async goto(target) {
+    assert.equal(target, 'WORLD'); moves++; state = 'WORLD'; return { ok: true };
+  } };
+  f.api.on(); assert.equal(i.searches(), 0);
+  await new Promise(resolve => setImmediate(resolve)); f.api.tick();
+  assert.equal(moves, 1); assert.equal(i.searches(), 1);
+});
+
+test('navigation success without a real WORLD state does not start searching', async () => {
+  const f = setup(), i = addIcon(f); f.scene.sceneName = 'NWorldMap';
+  f.env.TOPWAR_NAV = { detect: () => ({ state: 'BASE' }), async goto() { return { ok: true }; } };
+  f.api.on(); await new Promise(resolve => setImmediate(resolve)); f.api.tick();
+  assert.equal(f.api.state().enabled, false); assert.equal(i.searches(), 0);
+});
