@@ -71999,6 +71999,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       active: () => api.state().enabled,
       stop: (event) => {
         if (event.target?.closest?.("[data-titan-map-toggle]")) return;
+        if (event.target?.closest?.("#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle")) return;
         api.off("사용자 조작으로 OFF");
       }
     });
