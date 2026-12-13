@@ -5,6 +5,7 @@ import { createQuickRewardServerList } from "../features/quick-reward/progress.j
 import { installFullScanDispatch, createFullScanSettings, createFullScanServerList } from "../features/full-scan/index.js";
 import { createThiefProgressBar } from "../features/thief/progress.js";
 import { createRewardsPage } from "../features/rewards/index.js";
+import { installPanelPosition } from "./panel-position.js";
 
 installQuickRewardDispatch();
 installFullScanDispatch();
@@ -299,6 +300,7 @@ function integrate(panel) {
   panel.dataset.allInOneUi = "true";
   if (headerTitle) headerTitle.textContent = "TW All-in-One";
   addStyles();
+  installPanelPosition(panel);
 
   const originalChildren = [...body.children];
   const tabs = document.createElement("nav");
