@@ -74350,7 +74350,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       throw new Error(message);
     }
     const api = globalThis.TOPWAR;
-    if (!["월드", "길드"].includes(channel) || !api?.clickCanvasCenter || !api?.clickNewChatListPanelButton || !api?.findNewChatListPanel)
+    if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel || channel !== "공유 안 함" && !api?.clickNewChatListPanelButton)
       throw new Error("보상 공유 기능이 준비되지 않았습니다.");
     if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
     const rewardPanel = () => components2().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
@@ -74375,6 +74375,10 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     safe();
     received.onMaskCloseClick();
     await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
+    if (channel === "공유 안 함") {
+      status("보상 수령 완료 · 공유 안 함");
+      return;
+    }
     const share = await until(() => components2().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
     safe();
     status(`${channel} 공유 준비 중`);
@@ -74477,7 +74481,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     <button type="button">새로고침</button>
     <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
     <button type="button" data-restore hidden>제거한 보상 복원</button></div>
-    <div class="tw-reward-controls"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option></select></div>
+    <div class="tw-reward-controls"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option><option>공유 안 함</option></select></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 기존 목록부터 확인하고 새 보상도 계속 수령·공유</div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
@@ -74492,7 +74496,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       channel.value = localStorage.getItem("TOPWAR_REWARD_SHARE_CHANNEL") || "길드";
     } catch {
     }
-    if (!["월드", "길드"].includes(channel.value)) channel.value = "길드";
+    if (!["월드", "길드", "공유 안 함"].includes(channel.value)) channel.value = "길드";
     channel.addEventListener("change", () => {
       try {
         localStorage.setItem("TOPWAR_REWARD_SHARE_CHANNEL", channel.value);

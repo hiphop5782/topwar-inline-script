@@ -78,7 +78,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     <button type="button">새로고침</button>
     <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
     <button type="button" data-restore hidden>제거한 보상 복원</button></div>
-    <div class="tw-reward-controls"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option></select></div>
+    <div class="tw-reward-controls"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option><option>공유 안 함</option></select></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 기존 목록부터 확인하고 새 보상도 계속 수령·공유</div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
@@ -90,7 +90,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   const restore = page.querySelector("[data-restore]");
   const collectButton = page.querySelector("[data-collect]"), channel = page.querySelector("[data-channel]");
   try { channel.value = localStorage.getItem("TOPWAR_REWARD_SHARE_CHANNEL") || "길드"; } catch {}
-  if (!["월드", "길드"].includes(channel.value)) channel.value = "길드";
+  if (!["월드", "길드", "공유 안 함"].includes(channel.value)) channel.value = "길드";
   channel.addEventListener("change", () => { try { localStorage.setItem("TOPWAR_REWARD_SHARE_CHANNEL", channel.value); } catch {} });
   let collecting = false, baseline = false, arming = false, generation = 0;
   const queue = [], observed = new Set();

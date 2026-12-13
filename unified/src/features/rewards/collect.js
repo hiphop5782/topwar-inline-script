@@ -26,7 +26,8 @@ export async function collectAndShareReward(row, channel, { move, stopped, statu
     throw new Error(message);
   }
   const api = globalThis.TOPWAR;
-  if (!["월드", "길드"].includes(channel) || !api?.clickCanvasCenter || !api?.clickNewChatListPanelButton || !api?.findNewChatListPanel)
+  if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel ||
+      (channel !== "공유 안 함" && !api?.clickNewChatListPanelButton))
     throw new Error("보상 공유 기능이 준비되지 않았습니다.");
   if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
   const rewardPanel = () => components().find(c => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
@@ -46,6 +47,7 @@ export async function collectAndShareReward(row, channel, { move, stopped, statu
   }, "수령 성공을 확인하지 못했습니다.");
   await pause(600); safe(); received.onMaskCloseClick();
   await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
+  if (channel === "공유 안 함") { status("보상 수령 완료 · 공유 안 함"); return; }
   const share = await until(() => components().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
   safe(); status(`${channel} 공유 준비 중`); share.awardClick();
   const chat = await until(() => components().find(c => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
