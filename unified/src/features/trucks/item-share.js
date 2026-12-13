@@ -42,6 +42,9 @@ export function matchTruckItems(rewards, settings) {
     const id = Number(row.itemId), count = Number(row.itemCount);
     if (settings.selectedItemIds && !settings.selectedItemIds.includes(id)) continue;
     if (!Number.isSafeInteger(count) || count < 0) throw new Error("트럭 보상 수량이 올바르지 않습니다.");
+    // updateView marks an item as looted (empty) exactly when itemCount is zero.
+    // This list already contains remaining quantities; never subtract recordList again.
+    if (count === 0) continue;
     counts.set(id, (counts.get(id) || 0) + count);
   }
   const highCount = counts.get(high) || 0;
@@ -50,7 +53,7 @@ export function matchTruckItems(rewards, settings) {
   const basicChipCount = counts.get(basicChip) || 0;
   const ssrFragmentCount = counts.get(2300003) || 0;
   const careerBoxCount = counts.get(1600029) || 0;
-  return { matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount + ssrFragmentCount + careerBoxCount >= 2,
+  return { matched: highCount >= 1 || mediumCount + chipCount + basicChipCount + ssrFragmentCount + careerBoxCount >= 2,
     highCount, mediumCount, chipCount, basicChipCount, ssrFragmentCount, careerBoxCount };
 }
 
@@ -62,13 +65,14 @@ export async function dispatchTruckShare(options) {
   return dispatchLocked(options);
 }
 
-async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
+async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait, onDispatch, isEligible = () => true }) {
   if (!["월드", "길드"].includes(channel)) throw new Error("공유 채널이 올바르지 않습니다.");
   const id = controller?._truckInfo?.truckId?.toString();
   if (!id || !/^\d+$/.test(id)) throw new Error("트럭 고유 ID를 확인하지 못했습니다.");
   const key = id;
   if (attempted.has(key)) return { duplicate: true };
   if (stopped()) return { stopped: true };
+  if (!isEligible()) return { noLongerEligible: true };
   if (typeof controller.onBtnClickShare !== "function" ||
       typeof chat?.waitForNewChatListPanel !== "function" ||
       typeof chat?.clickNewChatListPanelButton !== "function" ||
@@ -78,6 +82,7 @@ async function dispatchLocked({ controller, channel, chat, attempted, stopped, w
   const panel = await chat.waitForNewChatListPanel({ timeout: 5000, interval: 100 });
   if (!panel?.ok) throw new Error("채널 선택창을 확인하지 못했습니다. 화면 확인 후 다시 시작하세요.");
   if (stopped()) throw new Error("공유 전 중지됨: 채널 선택창을 닫아주세요.");
+  if (!isEligible()) throw new Error("공유 전 남은 보상이 변경되어 전송을 중단했습니다. 채널 선택창을 닫아주세요.");
   if (attempted.has(key)) throw new Error("이미 공유한 트럭입니다. 채널 선택창을 닫아주세요.");
   attempted.add(key);
   onDispatch();

@@ -851,6 +851,7 @@ function installApi(onUpdate = () => {}) {
             while (!state.stopRequested && Date.now() - lastDispatchAt < 5000) await sleep(100);
             const shared = await dispatchTruckShare({ controller, channel: settings.shareChannel,
               chat: globalThis.TOPWAR, attempted: attemptedShares, stopped: () => state.stopRequested,
+              isEligible: () => matchTruckItems(controller?._truckInfo?.lootRewardResult, settings).matched,
               wait: sleep, onDispatch: () => { lastDispatchAt = Date.now(); } });
             if (shared.dispatched) state.stats.shared = (state.stats.shared || 0) + 1;
             if (shared.duplicate) state.stats.shareDuplicates = (state.stats.shareDuplicates || 0) + 1;
@@ -1055,7 +1056,7 @@ export function mountTruckScannerTool(host, externalStatus, mode = "power") {
       card.querySelector(`[data-action="${action}"]`).hidden = true;
   }
   const explanation = document.createElement("p");
-  explanation.textContent = "체크한 아이템만 판별합니다. 고급 촉매제·중급 메카 칩 상자는 1개 이상, 선택한 아이템 합계는 2개 이상이면 공유합니다. 같은 아이템 2개도 포함합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
+  explanation.textContent = "체크한 아이템의 남은 수량만 판별합니다. 고급 촉매제는 1개 이상, 나머지 선택한 아이템은 합계 2개 이상이면 공유합니다. 같은 아이템 2개도 포함하며 이미 뺏긴 수량은 제외합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
   if (itemsMode) {
     explanation.textContent = "중지를 누를 때까지 목록 확인과 새로고침을 계속 반복합니다. " + explanation.textContent;
     card.querySelector("strong").after(explanation);

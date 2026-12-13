@@ -4,18 +4,18 @@ import { TRUCK_ITEM_IDS, createShareHistory, matchTruckItems, dispatchTruckShare
 const settings = { shareChannel: "길드", highCatalystId: 1, mediumCatalystId: 2, mediumChipBoxId: 3, chipBoxId: 4 };
 const rows = (...pairs) => pairs.map(([itemId, itemCount]) => ({ itemId, itemCount }));
 test("target items alone and combined, excluding unrelated cargo", () => {
-  for (const rewards of [rows([1, 1]), rows([3, 1]), rows([2, 2]), rows([2, 1], [2, 1]), rows([4, 2]), rows([2, 1], [4, 1])])
+  for (const rewards of [rows([1, 1]), rows([3, 2]), rows([2, 2]), rows([2, 1], [2, 1]), rows([4, 2]), rows([2, 1], [4, 1])])
     assert.equal(matchTruckItems(rewards, settings).matched, true);
-  for (const rewards of [[], rows([2, 1]), rows([2, 1], [99, 100]), rows([4, 1]), rows([4, 1], [99, 100])])
+  for (const rewards of [[], rows([3, 1]), rows([2, 1]), rows([2, 1], [99, 100]), rows([4, 1]), rows([4, 1], [99, 100])])
     assert.equal(matchTruckItems(rewards, settings).matched, false);
   assert.throws(() => matchTruckItems([], { ...settings, highCatalystId: "" }));
   assert.throws(() => matchTruckItems(undefined, settings));
 });
 test("verified IDs distinguish chip boxes from their reward table IDs", () => {
   const verified = { ...TRUCK_ITEM_IDS, shareChannel: "월드" };
-  for (const rewards of [rows([820016, 1]), rows([69359, 1]), rows([820015, 1], [69159, 1]), rows([69159, 2])])
+  for (const rewards of [rows([820016, 1]), rows([69359, 2]), rows([820015, 1], [69159, 1]), rows([69159, 2])])
     assert.equal(matchTruckItems(rewards, verified).matched, true);
-  for (const rewards of [rows([400009, 1]), rows([400001, 2]), rows([820015, 1]), rows([69159, 1])])
+  for (const rewards of [rows([69359, 1]), rows([400009, 1]), rows([400001, 2]), rows([820015, 1]), rows([69159, 1])])
     assert.equal(matchTruckItems(rewards, verified).matched, false);
 });
 function fixture() {
@@ -25,6 +25,23 @@ function fixture() {
       clickNewChatListPanelButton(channel) { calls.push(channel); return { ok: true }; } },
     attempted: new Set(), stopped: () => false, wait: async () => {}, onDispatch() {} };
 }
+test("looted zero quantities never satisfy either threshold", () => {
+  const options = { ...TRUCK_ITEM_IDS, shareChannel: "길드" };
+  assert.equal(matchTruckItems(rows([820016, 0], [69359, 0], [69159, 1]), options).matched, false);
+  assert.equal(matchTruckItems(rows([820015, 0], [820015, 1]), options).matched, false);
+  assert.equal(matchTruckItems(rows([69359, 1], [69159, 1]), options).matched, true);
+  assert.equal(matchTruckItems(rows([820016, 1], [69159, 0]), options).matched, true);
+});
+test("eligibility is rechecked before opening and before sending", async () => {
+  const f = fixture(); f.isEligible = () => false;
+  assert.equal((await dispatchTruckShare(f)).noLongerEligible, true);
+  assert.deepEqual(f.calls, []);
+  let eligible = true; f.isEligible = () => eligible;
+  f.chat.waitForNewChatListPanel = async () => { eligible = false; return { ok: true }; };
+  await assert.rejects(dispatchTruckShare(f), /보상이 변경/);
+  assert.deepEqual(f.calls, ["open"]);
+  assert.equal(f.attempted.size, 0);
+});
 test("SSR fragments and career boxes participate only when selected, with combined threshold two", () => {
   const options = { ...TRUCK_ITEM_IDS, shareChannel: "길드", selectedItemIds: [2300003, 1600029, 820015] };
   for (const rewards of [rows([2300003, 2]), rows([1600029, 2]), rows([2300003, 1], [1600029, 1]), rows([1600029, 1], [820015, 1])])

@@ -71895,6 +71895,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const id = Number(row.itemId), count = Number(row.itemCount);
       if (settings.selectedItemIds && !settings.selectedItemIds.includes(id)) continue;
       if (!Number.isSafeInteger(count) || count < 0) throw new Error("트럭 보상 수량이 올바르지 않습니다.");
+      if (count === 0) continue;
       counts.set(id, (counts.get(id) || 0) + count);
     }
     const highCount = counts.get(high) || 0;
@@ -71904,7 +71905,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const ssrFragmentCount = counts.get(2300003) || 0;
     const careerBoxCount = counts.get(1600029) || 0;
     return {
-      matched: highCount >= 1 || chipCount >= 1 || highCount + mediumCount + chipCount + basicChipCount + ssrFragmentCount + careerBoxCount >= 2,
+      matched: highCount >= 1 || mediumCount + chipCount + basicChipCount + ssrFragmentCount + careerBoxCount >= 2,
       highCount,
       mediumCount,
       chipCount,
@@ -71918,19 +71919,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (locks) return locks.request("TOPWAR_TRUCK_SHARE", () => dispatchLocked(options));
     return dispatchLocked(options);
   }
-  async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait, onDispatch }) {
+  async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait, onDispatch, isEligible = () => true }) {
     if (!["월드", "길드"].includes(channel)) throw new Error("공유 채널이 올바르지 않습니다.");
     const id = controller?._truckInfo?.truckId?.toString();
     if (!id || !/^\d+$/.test(id)) throw new Error("트럭 고유 ID를 확인하지 못했습니다.");
     const key = id;
     if (attempted.has(key)) return { duplicate: true };
     if (stopped()) return { stopped: true };
+    if (!isEligible()) return { noLongerEligible: true };
     if (typeof controller.onBtnClickShare !== "function" || typeof chat?.waitForNewChatListPanel !== "function" || typeof chat?.clickNewChatListPanelButton !== "function" || typeof chat?.findNewChatListPanel !== "function") throw new Error("트럭 공유 기능을 찾지 못했습니다.");
     if (chat.findNewChatListPanel()) throw new Error("기존 채널 선택창을 먼저 닫아주세요.");
     controller.onBtnClickShare();
     const panel = await chat.waitForNewChatListPanel({ timeout: 5e3, interval: 100 });
     if (!panel?.ok) throw new Error("채널 선택창을 확인하지 못했습니다. 화면 확인 후 다시 시작하세요.");
     if (stopped()) throw new Error("공유 전 중지됨: 채널 선택창을 닫아주세요.");
+    if (!isEligible()) throw new Error("공유 전 남은 보상이 변경되어 전송을 중단했습니다. 채널 선택창을 닫아주세요.");
     if (attempted.has(key)) throw new Error("이미 공유한 트럭입니다. 채널 선택창을 닫아주세요.");
     attempted.add(key);
     onDispatch();
@@ -72761,6 +72764,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
                 chat: globalThis.TOPWAR,
                 attempted: attemptedShares,
                 stopped: () => state.stopRequested,
+                isEligible: () => matchTruckItems(controller?._truckInfo?.lootRewardResult, settings).matched,
                 wait: sleep,
                 onDispatch: () => {
                   lastDispatchAt = Date.now();
@@ -72965,7 +72969,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         card.querySelector(`[data-action="${action}"]`).hidden = true;
     }
     const explanation = document.createElement("p");
-    explanation.textContent = "체크한 아이템만 판별합니다. 고급 촉매제·중급 메카 칩 상자는 1개 이상, 선택한 아이템 합계는 2개 이상이면 공유합니다. 같은 아이템 2개도 포함합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
+    explanation.textContent = "체크한 아이템의 남은 수량만 판별합니다. 고급 촉매제는 1개 이상, 나머지 선택한 아이템은 합계 2개 이상이면 공유합니다. 같은 아이템 2개도 포함하며 이미 뺏긴 수량은 제외합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
     if (itemsMode) {
       explanation.textContent = "중지를 누를 때까지 목록 확인과 새로고침을 계속 반복합니다. " + explanation.textContent;
       card.querySelector("strong").after(explanation);
