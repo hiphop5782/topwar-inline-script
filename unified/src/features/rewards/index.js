@@ -89,18 +89,23 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     collectButton.style.background = ""; channel.disabled = false;
   };
   async function processQueue() {
-    if (!collecting || moving || rewardAutomationBusy()) return;
-    const row = queue.shift(); if (!row) return;
-    if (row.end <= Date.now() || hidden[rewardKey(row)] > Date.now() ||
-        (server.value && row.serverId !== Number(server.value)) || (type.value && String(row.cityReward.itemId) !== type.value)) return;
+    if (!collecting || moving) return;
+    if (rewardAutomationBusy()) { status.textContent = `다른 조사 종료 대기 · 보상 ${queue.length}개 대기`; return; }
+    let row;
+    while (queue.length) {
+      const candidate = queue.shift();
+      if (candidate.end <= Date.now() || hidden[rewardKey(candidate)] > Date.now() ||
+          (server.value && candidate.serverId !== Number(server.value)) || (type.value && String(candidate.cityReward.itemId) !== type.value) ||
+          localStorage.getItem(`TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(candidate)}`)) continue;
+      row = candidate; break;
+    }
+    if (!row) { status.textContent = "처리할 미수령 보상 없음 · 새 보상 대기 중"; return; }
     const run = generation;
     moving = true; render();
     try {
       const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
-      if (localStorage.getItem(id)) return;
-      // Reserve before the first action: an uncertain result must never be retried automatically.
-      localStorage.setItem(id, String(row.end));
       await collectAndShareReward(row, channel.value, { move, stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+        beforeClaim: () => localStorage.setItem(id, String(row.end)),
         status: message => { status.textContent = message; } });
     } catch (error) { stopCollect(); status.textContent = error.message; }
     finally { moving = false; render(); }
@@ -195,6 +200,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     collectButton.setAttribute("aria-pressed", "true"); collectButton.style.background = "#15803d";
     await reload(); arming = false;
     if (!baseline && collecting) { stopCollect(); status.textContent = "기준 목록 조회 실패 · 자동수집을 켜지 못했습니다."; }
+    if (collecting) void processQueue();
   });
   restore.addEventListener("click", () => {
     hidden = {}; saveHidden(); render();

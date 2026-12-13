@@ -74336,7 +74336,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
   }
   var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
-  async function collectAndShareReward(row, channel, { move, stopped, status }) {
+  async function collectAndShareReward(row, channel, { move, stopped, status, beforeClaim = () => {
+  } }) {
     const safe = () => {
       if (stopped()) throw new Error("자동수집 중지");
       if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
@@ -74365,6 +74366,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const button = await until(() => components2().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
     safe();
     if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+    beforeClaim();
     status("보상 수령 요청 중");
     button.awardClick();
     const received = await until(() => {
@@ -74488,20 +74490,31 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       channel.disabled = false;
     };
     async function processQueue() {
-      if (!collecting || moving || rewardAutomationBusy()) return;
-      const row = queue.shift();
-      if (!row) return;
-      if (row.end <= Date.now() || hidden[rewardKey(row)] > Date.now() || server.value && row.serverId !== Number(server.value) || type.value && String(row.cityReward.itemId) !== type.value) return;
+      if (!collecting || moving) return;
+      if (rewardAutomationBusy()) {
+        status.textContent = `다른 조사 종료 대기 · 보상 ${queue.length}개 대기`;
+        return;
+      }
+      let row;
+      while (queue.length) {
+        const candidate = queue.shift();
+        if (candidate.end <= Date.now() || hidden[rewardKey(candidate)] > Date.now() || server.value && candidate.serverId !== Number(server.value) || type.value && String(candidate.cityReward.itemId) !== type.value || localStorage.getItem(`TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(candidate)}`)) continue;
+        row = candidate;
+        break;
+      }
+      if (!row) {
+        status.textContent = "처리할 미수령 보상 없음 · 새 보상 대기 중";
+        return;
+      }
       const run = generation;
       moving = true;
       render();
       try {
         const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
-        if (localStorage.getItem(id)) return;
-        localStorage.setItem(id, String(row.end));
         await collectAndShareReward(row, channel.value, {
           move,
           stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+          beforeClaim: () => localStorage.setItem(id, String(row.end)),
           status: (message) => {
             status.textContent = message;
           }
@@ -74658,6 +74671,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         stopCollect();
         status.textContent = "기준 목록 조회 실패 · 자동수집을 켜지 못했습니다.";
       }
+      if (collecting) void processQueue();
     });
     restore.addEventListener("click", () => {
       hidden = {};

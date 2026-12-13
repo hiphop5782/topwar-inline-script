@@ -16,7 +16,7 @@ export const rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActi
   globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
   globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
 
-export async function collectAndShareReward(row, channel, { move, stopped, status }) {
+export async function collectAndShareReward(row, channel, { move, stopped, status, beforeClaim = () => {} }) {
   const safe = () => {
     if (stopped()) throw new Error("자동수집 중지");
     if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
@@ -38,6 +38,7 @@ export async function collectAndShareReward(row, channel, { move, stopped, statu
   api.clickCanvasCenter();
   const button = await until(() => components().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
   safe(); if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+  beforeClaim();
   status("보상 수령 요청 중"); button.awardClick();
   const received = await until(() => {
     if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
