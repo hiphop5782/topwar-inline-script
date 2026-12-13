@@ -74454,7 +74454,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
     <button type="button" data-restore hidden>제거한 보상 복원</button></div>
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option></select></div>
-    <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 켠 뒤 새로 발견된 보상을 수령하고 선택 채널에 공유</div>
+    <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 기존 목록부터 확인하고 새 보상도 계속 수령·공유</div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
     <div data-list tabindex="0" aria-label="최근 발견 순 보상 목록" style="height:min(280px,45vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid #354154;border-radius:8px;background:#151e2b;padding:0 6px"></div>`;
@@ -74613,10 +74613,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         rows = result.rows;
         loaded = true;
         if (collecting) {
-          if (!baseline) {
-            for (const row of rows) observed.add(rewardKey(row));
-            baseline = true;
-          } else for (const row of rows) {
+          baseline = true;
+          for (const row of rows) {
             const key = rewardKey(row);
             if (!observed.has(key)) {
               observed.add(key);
