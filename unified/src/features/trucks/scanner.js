@@ -1,4 +1,5 @@
 import { checkTruckHeroes } from "./hero-filter.js";
+import { styleItemFinder, renderItemFinderStatus } from "./item-finder-ui.js";
 import { TRUCK_ITEMS, TRUCK_ITEM_IDS, createShareHistory, validateItemShareSettings, matchTruckItems, dispatchTruckShare } from "./item-share.js";
 
 const API_NAME = "TOPWAR_TRUCK_SCANNER";
@@ -1060,14 +1061,15 @@ export function mountTruckScannerTool(host, externalStatus, mode = "power") {
   if (itemsMode) {
     explanation.textContent = "중지를 누를 때까지 목록 확인과 새로고침을 계속 반복합니다. " + explanation.textContent;
     card.querySelector("strong").after(explanation);
+    styleItemFinder(card, explanation);
   }
   const result = card.querySelector('[data-role="result"]');
   const startButton = card.querySelector('[data-action="start"]');
   const update = snapshot => {
     const stats = snapshot.stats || {};
     result.textContent = `${snapshot.message || "대기 중"}\n회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 수집 ${stats.eligible || 0} · 제외영웅 ${stats.excluded || 0} · 영웅미확인 ${stats.unidentified || 0} · 전송 ${stats.uploaded || 0} · 대기 ${snapshot.pending || 0}명 · 실패 ${stats.failed || 0}`;
-    if (itemsMode) result.textContent = `${snapshot.message || "대기 중"}\n회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 아이템 일치 ${stats.itemMatches || 0} · 공유 요청 ${stats.shared || 0} · 중복 제외 ${stats.shareDuplicates || 0} · 실패 ${stats.failed || 0}`;
-    startButton.textContent = snapshot.running ? "중지" : "조사 시작";
+    if (itemsMode) renderItemFinderStatus(card, result, snapshot);
+    startButton.textContent = snapshot.running ? "중지" : itemsMode ? "검색·공유 시작" : "조사 시작";
     startButton.style.background = snapshot.running ? "#8b2f2f" : "";
     for (const field of card.querySelectorAll("[data-field], [data-item-id]")) field.disabled = !!snapshot.running;
     if (externalStatus) externalStatus.textContent = snapshot.message || "화물차 수집기 준비됨";
