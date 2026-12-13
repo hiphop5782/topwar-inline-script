@@ -7,6 +7,7 @@ import { createThiefProgressBar } from "../features/thief/progress.js";
 import { createRewardsPage } from "../features/rewards/index.js";
 import { installPanelPosition } from "./panel-position.js";
 import { createAutoTranslateSettings } from "../features/auto-translate/settings.js";
+import { installMemoryBadge } from "./memory-badge.js";
 
 installQuickRewardDispatch();
 installFullScanDispatch();
@@ -302,6 +303,7 @@ function integrate(panel) {
   if (headerTitle) headerTitle.textContent = "TW All-in-One";
   addStyles();
   installPanelPosition(panel);
+  installMemoryBadge(panel);
 
   const originalChildren = [...body.children];
   const tabs = document.createElement("nav");
