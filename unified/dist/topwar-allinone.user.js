@@ -71745,6 +71745,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 /* Unified UI integration layer */
 
 (() => {
+  // src/features/rewards/user-interruption.js
+  function installUserInterruption(target, { active: active2, stop }) {
+    const interrupt = (event) => {
+      if (!event.isTrusted || !active2()) return;
+      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
+      stop(event);
+    };
+    const events = ["pointerdown", "wheel", "keydown"];
+    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
+    return () => {
+      for (const name of events) target.removeEventListener(name, interrupt, true);
+    };
+  }
+
   // src/features/titan-map/runtime.js
   var POPUP = "WorldTiTanBlessingTreasurePop";
   var visible = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
@@ -71978,15 +71992,25 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     };
   }
   function installTitanMapAutomation(env = globalThis) {
-    return env.TOPWAR_TITAN_MAP_AUTO ||= createTitanMapAutomation(env);
+    if (env.TOPWAR_TITAN_MAP_AUTO) return env.TOPWAR_TITAN_MAP_AUTO;
+    const api = createTitanMapAutomation(env);
+    const target = env.document;
+    if (target?.addEventListener) installUserInterruption(target, {
+      active: () => api.state().enabled,
+      stop: (event) => {
+        if (event.target?.closest?.("[data-titan-map-toggle]")) return;
+        api.off("사용자 조작으로 OFF");
+      }
+    });
+    return env.TOPWAR_TITAN_MAP_AUTO = api;
   }
 
   // src/features/titan-map/settings.js
   function createTitanMapSettings() {
     const api = installTitanMapAutomation();
     const root = document.createElement("section");
-    root.innerHTML = `<button type="button" data-toggle>자동 지도먹기 OFF</button>
-    <p>ON 시 월드맵으로 이동해 지도 찾기 → 선택 → 수령을 빠르게 반복합니다. 수령 결과는 별도로 확인하며, 새로고침하면 OFF로 시작합니다.</p>
+    root.innerHTML = `<button type="button" data-toggle data-titan-map-toggle>자동 지도먹기 OFF</button>
+    <p>ON 시 월드맵으로 이동해 지도 찾기 → 선택 → 수령을 빠르게 반복합니다. 직접 클릭·스크롤·키보드 조작 시 OFF됩니다. 새로고침하면 OFF로 시작합니다.</p>
     <div data-status aria-live="polite"></div>`;
     const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
     const refresh = () => {
@@ -74684,20 +74708,6 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
     await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
     status(`수령 완료 · ${channel} 공유 요청 완료`);
-  }
-
-  // src/features/rewards/user-interruption.js
-  function installUserInterruption(target, { active: active2, stop }) {
-    const interrupt = (event) => {
-      if (!event.isTrusted || !active2()) return;
-      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
-      stop(event);
-    };
-    const events = ["pointerdown", "wheel", "keydown"];
-    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
-    return () => {
-      for (const name of events) target.removeEventListener(name, interrupt, true);
-    };
   }
 
   // src/features/rewards/index.js
