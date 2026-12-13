@@ -74430,100 +74430,115 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   }
 
   // src/integration-ui/panel-position.js
-  function installPanelPosition(panel) {
-    const header = panel.querySelector("#tw26-header");
-    if (!header || panel.dataset.draggable) return;
-    panel.dataset.draggable = "true";
-    const toggle = panel.querySelector("#tw26-slide-toggle");
-    const style = document.createElement("style");
-    style.textContent = `
-    #${panel.id}[data-draggable] { transform:none!important; }
-    #${panel.id}[data-mini=true] { width:30px!important;height:58px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;overflow:visible!important;background:transparent!important;box-shadow:none!important; }
-    #${panel.id}[data-mini=true] > :not(#tw26-slide-toggle) { display:none!important; }
-    #${panel.id}[data-mini=true] #tw26-slide-toggle { left:0!important;top:0!important;border-radius:7px!important;border:1px solid #526073!important; }
-  `;
-    document.head.append(style);
-    const syncMini = () => {
-      panel.dataset.mini = String(toggle?.getAttribute("aria-expanded") === "false");
+  function edgePlacement(side, ratio, height, panelHeight) {
+    const handleTop = Math.max(8, Math.min(Math.max(8, height - 80), ratio * height));
+    return {
+      side: side === "left" ? "left" : "right",
+      handleTop,
+      panelTop: Math.max(6, Math.min(handleTop - 24, height - panelHeight - 6))
     };
-    syncMini();
-    if (toggle) new MutationObserver(syncMini).observe(toggle, { attributes: true, attributeFilter: ["aria-expanded"] });
-    const key = "TOPWAR_ALLINONE_PANEL_POSITION_V1";
-    let drag = null, suppressClick = false;
-    header.style.cursor = "grab";
-    header.style.touchAction = "none";
-    header.style.userSelect = "none";
-    header.title = "드래그하여 이동 · 클릭하여 접기/펼치기";
-    if (toggle) {
-      toggle.style.touchAction = "none";
-      toggle.style.userSelect = "none";
-      toggle.style.cursor = "grab";
-    }
-    function place(left, top) {
-      const rect = panel.getBoundingClientRect();
-      const maxX = Math.max(0, innerWidth - rect.width);
-      const minX = panel.dataset.mini === "true" ? 0 : Math.min(30, maxX);
-      const x = Math.max(minX, Math.min(left, maxX));
-      const y = Math.max(0, Math.min(top, Math.max(0, innerHeight - rect.height)));
-      panel.style.setProperty("left", `${x}px`, "important");
-      panel.style.setProperty("top", `${y}px`, "important");
-      panel.style.setProperty("right", "auto", "important");
-      panel.style.setProperty("bottom", "auto", "important");
-    }
-    function save() {
-      const rect = panel.getBoundingClientRect();
-      try {
-        localStorage.setItem(key, JSON.stringify({ left: rect.left, top: rect.top }));
-      } catch {
-      }
-    }
+  }
+  function installPanelPosition(panel) {
+    const toggle = panel.querySelector("#tw26-slide-toggle");
+    if (!toggle || panel.dataset.edgePanel) return;
+    panel.dataset.edgePanel = "true";
+    const key = "TOPWAR_EDGE_PANEL_POSITION_V1";
+    let side = "right", ratio = 0.3, drag = null, suppressClick = false;
     try {
       const saved = JSON.parse(localStorage.getItem(key));
-      if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) place(saved.left, saved.top);
+      if (saved?.side === "left") side = "left";
+      if (Number.isFinite(saved?.ratio)) ratio = Math.max(0, Math.min(1, saved.ratio));
     } catch {
     }
-    panel.addEventListener("pointerdown", (event) => {
-      const handle = event.target.closest("#tw26-header, #tw26-slide-toggle");
-      if (!handle || event.button !== 0 || handle === header && event.target.closest("button,input,select,a")) return;
-      const rect = panel.getBoundingClientRect();
-      drag = { id: event.pointerId, handle, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
+    const handle = document.createElement("button");
+    handle.id = "tw-all-edge-handle";
+    handle.type = "button";
+    handle.setAttribute("aria-controls", panel.id);
+    handle.title = "클릭하여 열기·닫기 · 드래그하여 높이 및 좌우 위치 변경";
+    const style = document.createElement("style");
+    style.textContent = `
+    #${panel.id}[data-edge-panel] { position:fixed!important;bottom:auto!important;border-radius:16px!important;background:rgba(20,28,40,.97)!important;border:1px solid #43526a!important;box-shadow:0 12px 40px #0008!important;transition:transform .24s ease,visibility .24s!important; }
+    #${panel.id}[data-edge-side=right] { right:22px!important;left:auto!important; }
+    #${panel.id}[data-edge-side=left] { left:22px!important;right:auto!important; }
+    #${panel.id}[data-edge-open=true] { transform:translateX(0)!important;visibility:visible; }
+    #${panel.id}[data-edge-open=false] { visibility:hidden;pointer-events:none; }
+    #${panel.id}[data-edge-open=false][data-edge-side=right] { transform:translateX(calc(100% + 24px))!important; }
+    #${panel.id}[data-edge-open=false][data-edge-side=left] { transform:translateX(calc(-100% - 24px))!important; }
+    #${panel.id} #tw26-slide-toggle { display:none!important; }
+    #tw-all-edge-handle { position:fixed;z-index:2147483647;width:20px;height:72px;padding:0;border:0;background:transparent;cursor:grab;touch-action:none;user-select:none; }
+    #tw-all-edge-handle::before { content:'';display:block;position:absolute;top:0;bottom:0;width:5px;border-radius:8px;background:#91a9c8b3;box-shadow:0 0 5px #0004;transition:background .15s,width .15s; }
+    #tw-all-edge-handle[data-side=right] { right:0;left:auto; }
+    #tw-all-edge-handle[data-side=left] { left:0;right:auto; }
+    #tw-all-edge-handle[data-side=right]::before { right:3px; }
+    #tw-all-edge-handle[data-side=left]::before { left:3px; }
+    #tw-all-edge-handle:hover::before,#tw-all-edge-handle[aria-expanded=true]::before { width:7px;background:#7edbc8; }
+    #tw-all-edge-handle:focus-visible { outline:2px solid #7edbc8;outline-offset:-2px;border-radius:8px; }
+    @media(prefers-reduced-motion:reduce) { #${panel.id}[data-edge-panel] { transition:none!important; } }
+  `;
+    document.head.append(style);
+    document.body.append(handle);
+    function place() {
+      const p = edgePlacement(side, ratio, innerHeight, panel.getBoundingClientRect().height);
+      panel.dataset.edgeSide = p.side;
+      handle.dataset.side = p.side;
+      handle.style.top = `${p.handleTop}px`;
+      panel.style.setProperty("top", `${p.panelTop}px`, "important");
+    }
+    function syncOpen() {
+      const open = toggle.getAttribute("aria-expanded") === "true";
+      panel.dataset.edgeOpen = String(open);
+      handle.setAttribute("aria-expanded", String(open));
+      handle.setAttribute("aria-label", open ? "자동화 패널 닫기" : "자동화 패널 열기");
+      for (const child of panel.children) if (child !== toggle) child.inert = !open;
+      place();
+    }
+    new MutationObserver(syncOpen).observe(toggle, { attributes: true, attributeFilter: ["aria-expanded"] });
+    handle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      toggle.click();
+      syncOpen();
+    });
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, top: parseFloat(handle.style.top), moved: false };
       suppressClick = false;
       handle.setPointerCapture(event.pointerId);
+      event.stopPropagation();
     });
-    panel.addEventListener("pointermove", (event) => {
+    handle.addEventListener("pointermove", (event) => {
       if (!drag || drag.id !== event.pointerId) return;
-      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
       drag.moved = true;
-      drag.handle.style.cursor = "grabbing";
-      place(drag.left + dx, drag.top + dy);
+      ratio = Math.max(0, Math.min(1, (drag.top + event.clientY - drag.y) / innerHeight));
+      side = event.clientX < innerWidth / 2 ? "left" : "right";
+      handle.style.cursor = "grabbing";
+      place();
       event.preventDefault();
+      event.stopPropagation();
     });
     const finish = (event) => {
       if (!drag || drag.id !== event.pointerId) return;
       suppressClick = drag.moved;
-      if (drag.moved) save();
-      const handle = drag.handle;
+      if (drag.moved) {
+        try {
+          localStorage.setItem(key, JSON.stringify({ side, ratio }));
+        } catch {
+        }
+      }
       drag = null;
       handle.style.cursor = "grab";
       if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     };
-    panel.addEventListener("pointerup", finish);
-    panel.addEventListener("pointercancel", finish);
-    panel.addEventListener("lostpointercapture", finish);
-    panel.addEventListener("click", (event) => {
-      if (!suppressClick) return;
-      suppressClick = false;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }, true);
-    const fit = () => {
-      if (!panel.isConnected || drag) return;
-      const rect = panel.getBoundingClientRect();
-      if (rect.width && rect.height) place(rect.left, rect.top);
-    };
-    window.addEventListener("resize", fit);
-    new ResizeObserver(fit).observe(panel);
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+    handle.addEventListener("lostpointercapture", finish);
+    window.addEventListener("resize", place);
+    new ResizeObserver(place).observe(panel);
+    syncOpen();
   }
 
   // src/features/auto-translate/runtime.js
