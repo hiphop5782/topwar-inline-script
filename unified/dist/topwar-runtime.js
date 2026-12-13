@@ -74384,7 +74384,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     <button type="button">새로고침</button>
     <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button></div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
-    <div data-list style="max-height:55vh;overflow:auto"></div>`;
+    <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
+    <div data-list tabindex="0" aria-label="최근 발견 순 보상 목록" style="height:min(280px,45vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid #354154;border-radius:8px;background:#151e2b;padding:0 6px"></div>`;
     const server = page.querySelector("input"), type = page.querySelector("select");
     const refresh = page.querySelector("button"), status = page.querySelector("[data-status]");
     const list = page.querySelector("[data-list]");
@@ -74402,14 +74403,14 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
     function render() {
       list.replaceChildren();
-      const visible = rows.filter((row) => row.end > Date.now() && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value));
+      const visible = rows.filter((row) => row.end > Date.now() && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
       if (!visible.length) {
         list.textContent = loaded ? "표시할 보상이 없습니다." : "보상 목록을 불러오세요.";
         return;
       }
       for (const row of visible) {
         const line = document.createElement("div");
-        line.style.cssText = "display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #444";
+        line.style.cssText = "box-sizing:border-box;height:56px;display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #303e51";
         const isNew = (seenRewards.get(rewardKey(row))?.highlightUntil ?? 0) > Date.now();
         if (isNew) line.style.cssText += ";background:#493b16;border-left:3px solid #facc15;padding-left:6px;border-radius:4px";
         const label = document.createElement("span");
