@@ -3,8 +3,8 @@ import { installTitanMapAutomation } from './runtime.js';
 export function createTitanMapSettings() {
   const api = installTitanMapAutomation();
   const root = document.createElement('section');
-  root.innerHTML = `<button type="button" data-toggle>자동 지도먹기 OFF</button>
-    <p>ON 시 월드맵으로 이동해 지도 찾기 → 선택 → 수령을 빠르게 반복합니다. 수령 결과는 별도로 확인하며, 새로고침하면 OFF로 시작합니다.</p>
+  root.innerHTML = `<button type="button" data-toggle data-titan-map-toggle>자동 지도먹기 OFF</button>
+    <p>ON 시 월드맵으로 이동해 지도 찾기 → 선택 → 수령을 빠르게 반복합니다. 직접 클릭·스크롤·키보드 조작 시 OFF됩니다. 새로고침하면 OFF로 시작합니다.</p>
     <div data-status aria-live="polite"></div>`;
   const button = root.querySelector('[data-toggle]'), status = root.querySelector('[data-status]');
   const refresh = () => {

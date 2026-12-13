@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTitanMapAutomation, inspectTitanScene } from '../src/features/titan-map/runtime.js';
+import { createTitanMapAutomation, inspectTitanScene, installTitanMapAutomation } from '../src/features/titan-map/runtime.js';
 
 function setup() {
   let claims = 0, jumps = 0, clicks = 0;
@@ -148,4 +148,27 @@ test('navigation success without a real WORLD state does not start searching', a
   f.env.TOPWAR_NAV = { detect: () => ({ state: 'BASE' }), async goto() { return { ok: true }; } };
   f.api.on(); await new Promise(resolve => setImmediate(resolve)); f.api.tick();
   assert.equal(f.api.state().enabled, false); assert.equal(i.searches(), 0);
+});
+
+test('installed automation stops on trusted input, ignores synthetic input and preserves toggle click', () => {
+  const listeners = new Map();
+  const env = { setInterval: () => 1, clearInterval() {},
+    document: { addEventListener: (name, fn) => listeners.set(name, fn) },
+    cc: { director: { getScene: () => ({ name: 'NWorldMap', children: [] }) } },
+    TOPWAR_NAV: { goto: async () => ({ ok: true }) } };
+  const api = installTitanMapAutomation(env);
+  assert.equal(installTitanMapAutomation(env), api); assert.equal(listeners.size, 3);
+  for (const type of ['pointerdown', 'wheel', 'keydown']) {
+    api.on();
+    listeners.get(type)({ type, key: 'Escape', isTrusted: false });
+    assert.equal(api.state().enabled, true);
+    listeners.get(type)({ type, key: 'Escape', isTrusted: true });
+    assert.equal(api.state().enabled, false);
+    assert.equal(api.state().message, '사용자 조작으로 OFF');
+  }
+  api.on();
+  listeners.get('pointerdown')({ type: 'pointerdown', isTrusted: true,
+    target: { closest: selector => selector === '[data-titan-map-toggle]' } });
+  assert.equal(api.state().enabled, true);
+  api.off(); assert.equal(api.state().enabled, false);
 });

@@ -1,3 +1,5 @@
+import { installUserInterruption } from '../rewards/user-interruption.js';
+
 const POPUP = 'WorldTiTanBlessingTreasurePop';
 const visible = n => !!n && n.activeInHierarchy === true && n.isValid !== false;
 export const isTitanMapIcon = c => c?._data?.showUIType === 'ActivityTitanBlessing' &&
@@ -176,5 +178,16 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
 }
 
 export function installTitanMapAutomation(env = globalThis) {
-  return env.TOPWAR_TITAN_MAP_AUTO ||= createTitanMapAutomation(env);
+  if (env.TOPWAR_TITAN_MAP_AUTO) return env.TOPWAR_TITAN_MAP_AUTO;
+  const api = createTitanMapAutomation(env);
+  const target = env.document;
+  if (target?.addEventListener) installUserInterruption(target, {
+    active: () => api.state().enabled,
+    stop: event => {
+      // Let the toggle's click handler turn OFF itself, avoiding OFF -> ON on the same click.
+      if (event.target?.closest?.('[data-titan-map-toggle]')) return;
+      api.off('사용자 조작으로 OFF');
+    }
+  });
+  return env.TOPWAR_TITAN_MAP_AUTO = api;
 }
