@@ -74447,13 +74447,23 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const page = document.createElement("section");
     page.className = "tw-all-page";
     page.dataset.page = "rewards";
-    page.innerHTML = `<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
-    <input aria-label="보상 서버 번호" placeholder="전체 서버" type="number" min="1" style="width:90px">
+    page.innerHTML = `<style>
+    .tw-reward-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
+    .tw-reward-controls input,.tw-reward-controls select,.tw-reward-controls button{box-sizing:border-box;min-width:0;width:100%!important;height:32px!important;margin:0!important;padding:0 8px!important;border:1px solid #43516a;border-radius:6px;background:#243247;color:#e0eafa;font-size:11px;line-height:normal;white-space:nowrap}
+    .tw-reward-controls button{cursor:pointer;background:#2c4667}
+    .tw-reward-controls button:disabled{opacity:.55;cursor:default}
+    .tw-reward-controls [hidden]{display:none!important}
+    .tw-reward-controls [data-restore]{grid-column:1/-1}
+    .tw-reward-row button{flex:none;height:28px!important;margin:0!important;border-radius:5px;font-size:11px;cursor:pointer}
+    .tw-reward-row [data-move]{width:44px!important;padding:0!important;border:1px solid #476d9a;background:#294f7d;color:#edf5ff}
+    .tw-reward-row [data-remove]{width:28px!important;padding:0!important;border:1px solid #5d4550;background:#392833;color:#efadb7;font-size:17px}
+  </style><div class="tw-reward-controls">
+    <input aria-label="보상 서버 번호" placeholder="전체 서버" type="number" min="1">
     <select aria-label="보상 종류"><option value="">전체 보상</option></select>
     <button type="button">새로고침</button>
     <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
     <button type="button" data-restore hidden>제거한 보상 복원</button></div>
-    <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option></select></div>
+    <div class="tw-reward-controls"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option></select></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 기존 목록부터 확인하고 새 보상도 계속 수령·공유</div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
@@ -74561,6 +74571,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
       for (const row of visible) {
         const line = document.createElement("div");
+        line.className = "tw-reward-row";
         line.style.cssText = "box-sizing:border-box;height:56px;display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #303e51";
         const isNew = (seenRewards.get(rewardKey(row))?.highlightUntil ?? 0) > Date.now();
         if (isNew) line.style.cssText += ";background:#493b16;border-left:3px solid #facc15;padding-left:6px;border-radius:4px";
@@ -74577,6 +74588,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         const button = document.createElement("button");
         button.textContent = "이동";
         button.disabled = moving;
+        button.type = "button";
+        button.dataset.move = "true";
         button.addEventListener("click", async () => {
           if (moving) return;
           moving = true;
@@ -74597,7 +74610,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         remove.textContent = "×";
         remove.title = "내 목록에서 제거";
         remove.setAttribute("aria-label", `S${row.serverId} (${row.x}, ${row.y}) 보상 제거`);
-        remove.style.cssText = "flex:none;width:26px;height:28px;padding:0;border:1px solid #5d4550;border-radius:5px;background:#392833;color:#efadb7;font-size:17px;cursor:pointer";
+        remove.dataset.remove = "true";
         remove.addEventListener("click", () => {
           hidden[rewardKey(row)] = row.end;
           saveHidden();
