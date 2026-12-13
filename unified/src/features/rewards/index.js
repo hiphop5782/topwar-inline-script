@@ -1,4 +1,5 @@
 import { collectAndShareReward, rewardAutomationBusy } from "./collect.js";
+import { installUserInterruption } from "./user-interruption.js";
 export const REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
 export const rewardKey = row => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
 const SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
@@ -98,6 +99,15 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     collectButton.textContent = "자동수집 OFF"; collectButton.setAttribute("aria-pressed", "false");
     collectButton.style.background = ""; channel.disabled = false;
   };
+  let interruptedCollectClick = false;
+  const removeUserInterruption = installUserInterruption(window, {
+    active: () => collecting || arming,
+    stop: event => {
+      interruptedCollectClick = event.type === "pointerdown" && event.composedPath().includes(collectButton);
+      stopCollect();
+      status.textContent = "직접 조작 감지 · 자동수집 중지";
+    }
+  });
   async function processQueue() {
     if (!collecting || moving) return;
     if (rewardAutomationBusy()) { status.textContent = `다른 조사 종료 대기 · 보상 ${queue.length}개 대기`; return; }
@@ -205,6 +215,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   }
   refresh.addEventListener("click", reload);
   collectButton.addEventListener("click", async () => {
+    if (interruptedCollectClick) { interruptedCollectClick = false; return; }
     if (collecting || arming) { stopCollect(); status.textContent = "자동수집 중지"; return; }
     if (moving || loading) { status.textContent = "현재 이동·목록 조회가 끝난 뒤 켜주세요."; return; }
     arming = true; collecting = true; baseline = false; generation++; observed.clear(); queue.length = 0;
@@ -242,12 +253,13 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     if (!page.hidden && !moving) render();
   }, 10000);
   const collectTimer = setInterval(() => {
-    if (!page.isConnected) { stopCollect(); clearInterval(collectTimer); return; }
+    if (!page.isConnected) { stopCollect(); removeUserInterruption(); clearInterval(collectTimer); return; }
     if (!collecting || arming || moving) return;
     if (queue.length) void processQueue();
     else void reload();
   }, 10000);
   page.destroy = () => {
+    removeUserInterruption();
     stopCollect(); clearInterval(collectTimer);
     lifetime.abort();
     clearInterval(autoTimer);

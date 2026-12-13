@@ -74387,6 +74387,20 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     status(`수령 완료 · ${channel} 공유 요청 완료`);
   }
 
+  // src/features/rewards/user-interruption.js
+  function installUserInterruption(target, { active: active2, stop }) {
+    const interrupt = (event) => {
+      if (!event.isTrusted || !active2()) return;
+      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
+      stop(event);
+    };
+    const events = ["pointerdown", "wheel", "keydown"];
+    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
+    return () => {
+      for (const name of events) target.removeEventListener(name, interrupt, true);
+    };
+  }
+
   // src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
   var rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
@@ -74497,6 +74511,15 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       collectButton.style.background = "";
       channel.disabled = false;
     };
+    let interruptedCollectClick = false;
+    const removeUserInterruption = installUserInterruption(window, {
+      active: () => collecting || arming,
+      stop: (event) => {
+        interruptedCollectClick = event.type === "pointerdown" && event.composedPath().includes(collectButton);
+        stopCollect();
+        status.textContent = "직접 조작 감지 · 자동수집 중지";
+      }
+    });
     async function processQueue() {
       if (!collecting || moving) return;
       if (rewardAutomationBusy()) {
@@ -74657,6 +74680,10 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
     refresh.addEventListener("click", reload);
     collectButton.addEventListener("click", async () => {
+      if (interruptedCollectClick) {
+        interruptedCollectClick = false;
+        return;
+      }
       if (collecting || arming) {
         stopCollect();
         status.textContent = "자동수집 중지";
@@ -74727,6 +74754,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const collectTimer = setInterval(() => {
       if (!page.isConnected) {
         stopCollect();
+        removeUserInterruption();
         clearInterval(collectTimer);
         return;
       }
@@ -74735,6 +74763,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       else void reload();
     }, 1e4);
     page.destroy = () => {
+      removeUserInterruption();
       stopCollect();
       clearInterval(collectTimer);
       lifetime.abort();
