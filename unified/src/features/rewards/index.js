@@ -1,4 +1,5 @@
 export const REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
+export const rewardKey = row => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
 const SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
 
 export function normalizeRewards(data, now = Date.now()) {
@@ -63,7 +64,8 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     <input aria-label="보상 서버 번호" placeholder="전체 서버" type="number" min="1" style="width:90px">
     <select aria-label="보상 종류"><option value="">전체 보상</option></select>
     <button type="button">새로고침</button>
-    <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button></div>
+    <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
+    <button type="button" data-restore hidden>제거한 보상 복원</button></div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
     <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
     <div data-list tabindex="0" aria-label="최근 발견 순 보상 목록" style="height:min(280px,45vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid #354154;border-radius:8px;background:#151e2b;padding:0 6px"></div>`;
@@ -71,6 +73,16 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   const refresh = page.querySelector("button"), status = page.querySelector("[data-status]");
   const list = page.querySelector("[data-list]");
   const autoRefresh = page.querySelector("[data-auto-refresh]");
+  const restore = page.querySelector("[data-restore]");
+  const hiddenKey = "TOPWAR_HIDDEN_REWARDS_V1";
+  let hidden = {};
+  try { const saved = JSON.parse(localStorage.getItem(hiddenKey) || "{}"); if (saved && typeof saved === "object" && !Array.isArray(saved)) hidden = saved; } catch {}
+  function saveHidden() {
+    const now = Date.now();
+    hidden = Object.fromEntries(Object.entries(hidden).filter(([, end]) => Number.isFinite(end) && end > now));
+    try { localStorage.setItem(hiddenKey, JSON.stringify(hidden)); } catch {}
+  }
+  saveHidden();
   for (const [id, label] of Object.entries(REWARD_TYPES)) {
     const option = document.createElement("option"); option.value = id; option.textContent = label; type.append(option);
   }
@@ -78,10 +90,10 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   let autoTimer = null;
   const lifetime = new AbortController();
   const seenRewards = new Map();
-  const rewardKey = row => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
   function render() {
+    restore.hidden = !Object.values(hidden).some(end => end > Date.now());
     list.replaceChildren();
-    const visible = rows.filter(row => row.end > Date.now() && (!server.value || row.serverId === Number(server.value)) &&
+    const visible = rows.filter(row => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) &&
       (!type.value || String(row.cityReward.itemId) === type.value))
       .sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
     if (!visible.length) { list.textContent = loaded ? "표시할 보상이 없습니다." : "보상 목록을 불러오세요."; return; }
@@ -106,7 +118,18 @@ export function createRewardsPage({ move = moveToReward } = {}) {
         catch (error) { status.textContent = error.message; }
         finally { moving = false; render(); }
       });
-      line.append(label, button); list.append(line);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.title = "내 목록에서 제거";
+      remove.setAttribute("aria-label", `S${row.serverId} (${row.x}, ${row.y}) 보상 제거`);
+      remove.style.cssText = "flex:none;width:26px;height:28px;padding:0;border:1px solid #5d4550;border-radius:5px;background:#392833;color:#efadb7;font-size:17px;cursor:pointer";
+      remove.addEventListener("click", () => {
+        hidden[rewardKey(row)] = row.end;
+        saveHidden(); render();
+        status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 내 목록에서 제거됨`;
+      });
+      line.append(label, button, remove); list.append(line);
     }
   }
   async function reload() {
@@ -126,6 +149,10 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     finally { loading = false; refresh.disabled = false; render(); }
   }
   refresh.addEventListener("click", reload);
+  restore.addEventListener("click", () => {
+    hidden = {}; saveHidden(); render();
+    status.textContent = "제거한 보상을 복원했습니다.";
+  });
   autoRefresh.addEventListener("click", () => {
     if (autoTimer !== null) {
       clearInterval(autoTimer);
