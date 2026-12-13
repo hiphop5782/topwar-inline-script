@@ -74548,16 +74548,19 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     "use strict";
     const APP_KEY = "__TOPWAR_AUTO_TRANSLATE__";
     const STORAGE_KEY = "topwar_auto_translate_v1";
+    const POSITION_KEY = "topwar_auto_translate_position_v1";
     if (window[APP_KEY]) {
       if (!window[APP_KEY].destroyed) return window[APP_KEY];
     }
     const CONFIG = {
       scanInterval: 120,
       translateTimeout: 5e3,
-      maxConcurrent: 4,
+      maxConcurrent: 1,
       minVisibleRatio: 0.1,
       failedCooldown: 3e3,
       waitForGameInterval: 500,
+      clickDelayMin: 280,
+      clickDelayMax: 520,
       // 핵심 정책:
       // "번역 제외 언어"라고 충분히 확신할 때만 제외.
       // 애매하거나 unknown이면 번역한다.
@@ -74964,6 +74967,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
     window[APP_KEY] = state;
     const sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function randomClickDelay() {
+      const min = CONFIG.clickDelayMin;
+      const max = CONFIG.clickDelayMax;
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
     function findAll(node, name, result = []) {
       if (!node) return result;
       if (node.name === name) result.push(node);
@@ -75037,7 +75045,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
     function hasTranslatableText(info) {
       if (!info) return false;
-      const text = String(info.languageText || info.text || "").trim();
+      const text = String(
+        info.type === "RICH" ? info.languageText || "" : info.text || ""
+      ).trim();
       if (!text) return false;
       return /\p{L}/u.test(text);
     }
@@ -75372,7 +75382,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         const translated = isTranslated(item);
         const translating = isTranslating(item);
         const languageDecision = shouldExcludeFromTranslation(
-          info.languageText || info.text,
+          info.type === "RICH" ? info.languageText || "" : info.text || "",
           settings.language
         );
         const comp = getTranslateComponent(item);
@@ -75437,7 +75447,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           return;
         }
         const decision = shouldExcludeFromTranslation(
-          latest.languageText || latest.text,
+          latest.type === "RICH" ? latest.languageText || "" : latest.text || "",
           settings.language
         );
         if (decision.exclude) {
@@ -75445,14 +75455,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         }
         if (!state.enabled || state.destroyed) return;
         target.comp.aiTranslateClick();
-        const result = await waitTranslation(item, originalText);
-        if (result === "success") {
-          state.translatedCount++;
-          updatePanelStatus();
-        } else if (result === "timeout") {
-          setCooldown(item, originalText);
-          console.warn("[TopWar Auto Translate] 응답시간 초과:", originalText);
-        }
+        state.translatedCount++;
+        updatePanelStatus();
       } catch (error) {
         setCooldown(item, originalText);
         console.warn("[TopWar Auto Translate] 번역 호출 오류:", originalText, error);
@@ -75481,7 +75485,10 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (freeSlots > 0) {
           const candidates = scan.rows.filter((row) => row.candidate).slice(0, freeSlots);
           for (const target of candidates) {
-            processTarget(target);
+            await processTarget(target);
+            if (state.enabled && !state.destroyed) {
+              await sleep3(randomClickDelay());
+            }
           }
         }
         updatePanelStatus(true);
@@ -75498,7 +75505,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         "| 제외 확신도 기준:",
         CONFIG.exclusionConfidence
       );
-      console.log("동시 처리:", state.activeCount, "/", CONFIG.maxConcurrent);
+      console.log("빠른 순차 클릭:", state.activeCount, "/", CONFIG.maxConcurrent, "| 랜덤 클릭 간격:", CONFIG.clickDelayMin + "~" + CONFIG.clickDelayMax + "ms");
       console.table(
         scan.rows.map((x, i) => ({
           no: i,
@@ -75521,6 +75528,34 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
     state.debug = debugCurrentScreen;
     state.detectLanguage = detectLanguageConfidently;
+    function loadSavedPosition() {
+      try {
+        const data = JSON.parse(localStorage.getItem(POSITION_KEY) || "null");
+        if (!data || !Number.isFinite(data.left) || !Number.isFinite(data.top)) return null;
+        return data;
+      } catch (_) {
+        return null;
+      }
+    }
+    function savePosition(left, top) {
+      try {
+        localStorage.setItem(POSITION_KEY, JSON.stringify({ left, top }));
+      } catch (_) {
+      }
+    }
+    function clampRootToViewport(root) {
+      if (!root) return;
+      const rect = root.getBoundingClientRect();
+      const maxLeft = Math.max(0, window.innerWidth - rect.width);
+      const maxTop = Math.max(0, window.innerHeight - rect.height);
+      const left = Math.max(0, Math.min(rect.left, maxLeft));
+      const top = Math.max(0, Math.min(rect.top, maxTop));
+      root.style.left = `${left}px`;
+      root.style.top = `${top}px`;
+      root.style.right = "auto";
+      root.style.bottom = "auto";
+      savePosition(left, top);
+    }
     function buildUI() {
       const root = document.createElement("div");
       Object.assign(root.style, {
@@ -75557,8 +75592,80 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         cursor: "pointer",
         opacity: ".90",
         boxShadow: "0 1px 5px rgba(0,0,0,.35)",
-        letterSpacing: "-0.2px"
+        letterSpacing: "-0.2px",
+        touchAction: "none"
       });
+      let pointerDown = false;
+      let dragged = false;
+      let suppressClick = false;
+      let pointerId = null;
+      let startX = 0;
+      let startY = 0;
+      let startLeft = 0;
+      let startTop = 0;
+      const DRAG_THRESHOLD = 5;
+      function applySavedPosition() {
+        const saved = loadSavedPosition();
+        if (!saved) return;
+        root.style.left = `${saved.left}px`;
+        root.style.top = `${saved.top}px`;
+        root.style.right = "auto";
+        root.style.bottom = "auto";
+        requestAnimationFrame(() => clampRootToViewport(root));
+      }
+      button.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        pointerDown = true;
+        dragged = false;
+        suppressClick = false;
+        pointerId = e.pointerId;
+        const rect = root.getBoundingClientRect();
+        startX = e.clientX;
+        startY = e.clientY;
+        startLeft = rect.left;
+        startTop = rect.top;
+        try {
+          button.setPointerCapture(e.pointerId);
+        } catch (_) {
+        }
+        e.stopPropagation();
+      });
+      button.addEventListener("pointermove", (e) => {
+        if (!pointerDown || e.pointerId !== pointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!dragged && Math.hypot(dx, dy) >= DRAG_THRESHOLD) dragged = true;
+        if (!dragged) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const maxLeft = Math.max(0, window.innerWidth - root.offsetWidth);
+        const maxTop = Math.max(0, window.innerHeight - root.offsetHeight);
+        const left = Math.max(0, Math.min(startLeft + dx, maxLeft));
+        const top = Math.max(0, Math.min(startTop + dy, maxTop));
+        root.style.left = `${left}px`;
+        root.style.top = `${top}px`;
+        root.style.right = "auto";
+        root.style.bottom = "auto";
+      });
+      function finishDrag(e) {
+        if (!pointerDown || e.pointerId !== pointerId) return;
+        pointerDown = false;
+        try {
+          button.releasePointerCapture(e.pointerId);
+        } catch (_) {
+        }
+        if (dragged) {
+          const rect = root.getBoundingClientRect();
+          savePosition(rect.left, rect.top);
+          suppressClick = true;
+          setTimeout(() => {
+            suppressClick = false;
+          }, 0);
+        }
+        pointerId = null;
+      }
+      button.addEventListener("pointerup", finishDrag);
+      button.addEventListener("pointercancel", finishDrag);
       const panel = document.createElement("div");
       Object.assign(panel.style, {
         display: "none",
@@ -75637,6 +75744,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       root.appendChild(panel);
       root.appendChild(button);
       document.body.appendChild(root);
+      applySavedPosition();
       const language = panel.querySelector('[data-role="language"]');
       const status = panel.querySelector('[data-role="status"]');
       const count = panel.querySelector('[data-role="count"]');
@@ -75645,6 +75753,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       button.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (suppressClick || dragged) {
+          dragged = false;
+          suppressClick = false;
+          return;
+        }
         state.enabled = !state.enabled;
         refreshButton();
         updatePanelStatus();
@@ -75671,6 +75784,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         status,
         count
       };
+      state.uiResizeHandler = () => clampRootToViewport(root);
+      window.addEventListener("resize", state.uiResizeHandler);
       refreshButton();
       updatePanelStatus();
     }
@@ -75760,11 +75875,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       if (!ready || state.destroyed) return;
       state.started = true;
       scheduler();
-      console.log("[TopWar Auto Translate v1.2.1 integrated] loaded");
+      console.log("[TopWar Auto Translate v1.2.6] loaded");
     }
+    state.version = "1.2.6";
     state.getLanguage = () => settings.language;
     state.detectLanguage = detectLanguageConfidently;
     state.shouldExclude = shouldExcludeFromTranslation;
+    state.hasTranslatableText = hasTranslatableText;
     boot2();
     return state;
   }
@@ -75798,7 +75915,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         }
       }
       language.value = selected || api.ui?.language?.value || "ko";
-      status.textContent = `${api.enabled ? !api.started ? "게임 준비 대기" : api.activeCount ? `${api.activeCount}개 번역 중` : "켜짐 · 채팅 대기" : "꺼짐"} · 번역 완료 ${api.translatedCount || 0}개`;
+      status.textContent = `${api.version ? `v${api.version}` : "외부 확장 연결"} · ${api.enabled ? !api.started ? "게임 준비 대기" : api.activeCount ? `${api.activeCount}개 번역 중` : "켜짐 · 채팅 대기" : "꺼짐"} · 번역 요청 ${api.translatedCount || 0}개`;
     }
     enabled.addEventListener("change", () => {
       api = window.__TOPWAR_AUTO_TRANSLATE__ || installAutoTranslator();

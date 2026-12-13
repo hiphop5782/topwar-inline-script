@@ -10,6 +10,11 @@ test("integrated translator preserves exclusion policy and settings without dupl
   const api = installAutoTranslator();
   try {
     assert.equal(api.enabled, false);
+    assert.equal(api.version, "1.2.6");
+    assert.equal(api.hasTranslatableText({ type: "RICH", text: "@CaM", languageText: "" }), false);
+    assert.equal(api.hasTranslatableText({ type: "RICH", text: "😭 @CaM", languageText: "😭" }), false);
+    assert.equal(api.hasTranslatableText({ type: "RICH", text: "@CaM hello", languageText: "hello" }), true);
+    assert.equal(api.hasTranslatableText({ type: "NORMAL", text: "123 😭" }), false);
     assert.equal(api.getLanguage(), "ko");
     assert.equal(installAutoTranslator(), api);
     assert.equal(TRANSLATOR_LANGUAGES.length, 17);

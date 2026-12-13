@@ -26,7 +26,7 @@ export function createAutoTranslateSettings() {
       try { selected = JSON.parse(localStorage.getItem("topwar_auto_translate_v1") || "{}").language; } catch {}
     }
     language.value = selected || api.ui?.language?.value || "ko";
-    status.textContent = `${api.enabled ? (!api.started ? "게임 준비 대기" : api.activeCount ? `${api.activeCount}개 번역 중` : "켜짐 · 채팅 대기") : "꺼짐"} · 번역 완료 ${api.translatedCount || 0}개`;
+    status.textContent = `${api.version ? `v${api.version}` : "외부 확장 연결"} · ${api.enabled ? (!api.started ? "게임 준비 대기" : api.activeCount ? `${api.activeCount}개 번역 중` : "켜짐 · 채팅 대기") : "꺼짐"} · 번역 요청 ${api.translatedCount || 0}개`;
   }
   enabled.addEventListener("change", () => {
     api = window.__TOPWAR_AUTO_TRANSLATE__ || installAutoTranslator();

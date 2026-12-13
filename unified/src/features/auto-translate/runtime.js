@@ -1,4 +1,4 @@
-// Adapted from user-provided TopWar Auto Translate v1.2.1.
+// Adapted from user-provided TopWar Auto Translate v1.2.6.
 export const TRANSLATOR_LANGUAGES = [
         { value: 'en',      label: 'English',    code: 'EN'   },
         { value: 'de',      label: 'Deutsch',    code: 'DE'   },
@@ -23,6 +23,7 @@ export function installAutoTranslator() {
 
     const APP_KEY = '__TOPWAR_AUTO_TRANSLATE__';
     const STORAGE_KEY = 'topwar_auto_translate_v1';
+    const POSITION_KEY = 'topwar_auto_translate_position_v1';
 
     if (window[APP_KEY]) {
         if (!window[APP_KEY].destroyed) return window[APP_KEY];
@@ -31,10 +32,12 @@ export function installAutoTranslator() {
     const CONFIG = {
         scanInterval: 120,
         translateTimeout: 5000,
-        maxConcurrent: 4,
+        maxConcurrent: 1,
         minVisibleRatio: 0.10,
         failedCooldown: 3000,
         waitForGameInterval: 500,
+        clickDelayMin: 280,
+        clickDelayMax: 520,
 
         // 핵심 정책:
         // "번역 제외 언어"라고 충분히 확신할 때만 제외.
@@ -167,6 +170,12 @@ export function installAutoTranslator() {
 
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+    function randomClickDelay() {
+        const min = CONFIG.clickDelayMin;
+        const max = CONFIG.clickDelayMax;
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
     function findAll(node, name, result = []) {
         if (!node) return result;
         if (node.name === name) result.push(node);
@@ -263,11 +272,17 @@ export function installAutoTranslator() {
     function hasTranslatableText(info) {
         if (!info) return false;
 
-        const text = String(info.languageText || info.text || '').trim();
+        // RichText는 @멘션을 제외한 실제 본문만 검사한다.
+        // 멘션만 있는 메시지는 languageText가 비어 있으므로 번역 대상에서 제외된다.
+        const text = String(
+            info.type === 'RICH'
+                ? (info.languageText || '')
+                : (info.text || '')
+        ).trim();
 
         if (!text) return false;
 
-        // 이모지/기호/숫자-only는 자동 번역 대상에서 제외
+        // 이모지/기호/숫자-only 메시지는 제외
         return /\p{L}/u.test(text);
     }
 
@@ -754,7 +769,9 @@ export function installAutoTranslator() {
             const translating = isTranslating(item);
 
             const languageDecision = shouldExcludeFromTranslation(
-                info.languageText || info.text,
+                info.type === 'RICH'
+                    ? (info.languageText || '')
+                    : (info.text || ''),
                 settings.language
             );
 
@@ -849,7 +866,9 @@ export function installAutoTranslator() {
             // 클릭 직전 언어 판정을 다시 수행.
             // 애매하면 번역한다.
             const decision = shouldExcludeFromTranslation(
-                latest.languageText || latest.text,
+                latest.type === 'RICH'
+                    ? (latest.languageText || '')
+                    : (latest.text || ''),
                 settings.language
             );
 
@@ -860,15 +879,12 @@ export function installAutoTranslator() {
             if (!state.enabled || state.destroyed) return;
             target.comp.aiTranslateClick();
 
-            const result = await waitTranslation(item, originalText);
-
-            if (result === 'success') {
-                state.translatedCount++;
-                updatePanelStatus();
-            } else if (result === 'timeout') {
-                setCooldown(item, originalText);
-                console.warn('[TopWar Auto Translate] 응답시간 초과:', originalText);
-            }
+            // v1.2.3:
+            // 번역 결과 완료까지 기다리지 않는다.
+            // 사람이 빠르게 메시지별 번역 버튼을 순서대로 누르는 것처럼
+            // 클릭 간격만 제어하고 다음 메시지로 넘어간다.
+            state.translatedCount++;
+            updatePanelStatus();
         } catch (error) {
             setCooldown(item, originalText);
             console.warn('[TopWar Auto Translate] 번역 호출 오류:', originalText, error);
@@ -906,7 +922,11 @@ export function installAutoTranslator() {
                     .slice(0, freeSlots);
 
                 for (const target of candidates) {
-                    processTarget(target);
+                    await processTarget(target);
+
+                    if (state.enabled && !state.destroyed) {
+                        await sleep(randomClickDelay());
+                    }
                 }
             }
 
@@ -926,7 +946,7 @@ export function installAutoTranslator() {
             '| 제외 확신도 기준:',
             CONFIG.exclusionConfidence
         );
-        console.log('동시 처리:', state.activeCount, '/', CONFIG.maxConcurrent);
+        console.log('빠른 순차 클릭:', state.activeCount, '/', CONFIG.maxConcurrent, '| 랜덤 클릭 간격:', CONFIG.clickDelayMin + '~' + CONFIG.clickDelayMax + 'ms');
 
         console.table(
             scan.rows.map((x, i) => ({
@@ -952,6 +972,32 @@ export function installAutoTranslator() {
 
     state.debug = debugCurrentScreen;
     state.detectLanguage = detectLanguageConfidently;
+
+    function loadSavedPosition() {
+        try {
+            const data = JSON.parse(localStorage.getItem(POSITION_KEY) || 'null');
+            if (!data || !Number.isFinite(data.left) || !Number.isFinite(data.top)) return null;
+            return data;
+        } catch (_) { return null; }
+    }
+
+    function savePosition(left, top) {
+        try { localStorage.setItem(POSITION_KEY, JSON.stringify({ left, top })); } catch (_) {}
+    }
+
+    function clampRootToViewport(root) {
+        if (!root) return;
+        const rect = root.getBoundingClientRect();
+        const maxLeft = Math.max(0, window.innerWidth - rect.width);
+        const maxTop = Math.max(0, window.innerHeight - rect.height);
+        const left = Math.max(0, Math.min(rect.left, maxLeft));
+        const top = Math.max(0, Math.min(rect.top, maxTop));
+        root.style.left = `${left}px`;
+        root.style.top = `${top}px`;
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
+        savePosition(left, top);
+    }
 
     function buildUI() {
         const root = document.createElement('div');
@@ -993,8 +1039,68 @@ export function installAutoTranslator() {
             cursor: 'pointer',
             opacity: '.90',
             boxShadow: '0 1px 5px rgba(0,0,0,.35)',
-            letterSpacing: '-0.2px'
+            letterSpacing: '-0.2px',
+            touchAction: 'none'
         });
+
+        // Draggable control
+        let pointerDown = false;
+        let dragged = false;
+        let suppressClick = false;
+        let pointerId = null;
+        let startX = 0;
+        let startY = 0;
+        let startLeft = 0;
+        let startTop = 0;
+        const DRAG_THRESHOLD = 5;
+
+        function applySavedPosition() {
+            const saved = loadSavedPosition();
+            if (!saved) return;
+            root.style.left = `${saved.left}px`;
+            root.style.top = `${saved.top}px`;
+            root.style.right = 'auto';
+            root.style.bottom = 'auto';
+            requestAnimationFrame(() => clampRootToViewport(root));
+        }
+
+        button.addEventListener('pointerdown', e => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            pointerDown = true; dragged = false; suppressClick = false; pointerId = e.pointerId;
+            const rect = root.getBoundingClientRect();
+            startX = e.clientX; startY = e.clientY; startLeft = rect.left; startTop = rect.top;
+            try { button.setPointerCapture(e.pointerId); } catch (_) {}
+            e.stopPropagation();
+        });
+
+        button.addEventListener('pointermove', e => {
+            if (!pointerDown || e.pointerId !== pointerId) return;
+            const dx = e.clientX - startX; const dy = e.clientY - startY;
+            if (!dragged && Math.hypot(dx, dy) >= DRAG_THRESHOLD) dragged = true;
+            if (!dragged) return;
+            e.preventDefault(); e.stopPropagation();
+            const maxLeft = Math.max(0, window.innerWidth - root.offsetWidth);
+            const maxTop = Math.max(0, window.innerHeight - root.offsetHeight);
+            const left = Math.max(0, Math.min(startLeft + dx, maxLeft));
+            const top = Math.max(0, Math.min(startTop + dy, maxTop));
+            root.style.left = `${left}px`; root.style.top = `${top}px`;
+            root.style.right = 'auto'; root.style.bottom = 'auto';
+        });
+
+        function finishDrag(e) {
+            if (!pointerDown || e.pointerId !== pointerId) return;
+            pointerDown = false;
+            try { button.releasePointerCapture(e.pointerId); } catch (_) {}
+            if (dragged) {
+                const rect = root.getBoundingClientRect();
+                savePosition(rect.left, rect.top);
+                suppressClick = true;
+                setTimeout(() => { suppressClick = false; }, 0);
+            }
+            pointerId = null;
+        }
+        button.addEventListener('pointerup', finishDrag);
+        button.addEventListener('pointercancel', finishDrag);
 
         const panel = document.createElement('div');
 
@@ -1081,6 +1187,8 @@ export function installAutoTranslator() {
         root.appendChild(button);
         document.body.appendChild(root);
 
+        applySavedPosition();
+
         const language = panel.querySelector('[data-role="language"]');
         const status = panel.querySelector('[data-role="status"]');
         const count = panel.querySelector('[data-role="count"]');
@@ -1091,6 +1199,12 @@ export function installAutoTranslator() {
         button.addEventListener('click', e => {
             e.preventDefault();
             e.stopPropagation();
+
+            if (suppressClick || dragged) {
+                dragged = false;
+                suppressClick = false;
+                return;
+            }
 
             state.enabled = !state.enabled;
             refreshButton();
@@ -1129,6 +1243,9 @@ export function installAutoTranslator() {
             status,
             count
         };
+
+        state.uiResizeHandler = () => clampRootToViewport(root);
+        window.addEventListener('resize', state.uiResizeHandler);
 
         refreshButton();
         updatePanelStatus();
@@ -1244,15 +1361,17 @@ export function installAutoTranslator() {
         if (!ready || state.destroyed) return;
 
         state.started = true;
-        // The integrated settings panel owns the UI.
+        // The integrated panel owns the controls and drag positioning.
         scheduler();
 
-        console.log('[TopWar Auto Translate v1.2.1 integrated] loaded');
+        console.log('[TopWar Auto Translate v1.2.6] loaded');
     }
 
+    state.version = '1.2.6';
     state.getLanguage = () => settings.language;
     state.detectLanguage = detectLanguageConfidently;
     state.shouldExclude = shouldExcludeFromTranslation;
+    state.hasTranslatableText = hasTranslatableText;
     boot();
     return state;
 }
