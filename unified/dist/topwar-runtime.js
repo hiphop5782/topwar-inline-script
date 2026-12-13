@@ -71751,6 +71751,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function installUserInterruption(target, { active: active2, stop }) {
     const interrupt = (event) => {
       if (!event.isTrusted || !active2()) return;
+      const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
+      if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
       if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
       stop(event);
     };
