@@ -71747,6 +71747,184 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   });
 })();
 (() => {
+  // src/features/titan-map/runtime.js
+  var POPUP = "WorldTiTanBlessingTreasurePop";
+  var visible = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  function inspectTitanScene(env) {
+    const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
+    const components3 = [], popups = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
+      seen.add(n);
+      if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible));
+      for (const c of n._components || []) {
+        const type = env.cc?.js?.getClassName?.(c);
+        if (c && /^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type))
+          components3.push({ type, c });
+      }
+      stack.push(...n.children || []);
+    }
+    return { components: components3, popups };
+  }
+  function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
+    let enabled = false, timer = null, pending = null, count = 0, message = "꺼짐";
+    const visited = /* @__PURE__ */ new Set();
+    const now = () => Date.now();
+    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running);
+    function off(reason = "꺼짐") {
+      enabled = false;
+      message = reason;
+      pending = null;
+      if (timer !== null) env.clearInterval(timer);
+      timer = null;
+    }
+    function remember(key) {
+      visited.add(key);
+      if (visited.size > 1e3) visited.delete(visited.values().next().value);
+    }
+    function tick() {
+      if (!enabled) return;
+      try {
+        if (busy()) {
+          if (pending) off("다른 조사 실행으로 중지");
+          else message = "다른 조사 종료 대기";
+          return;
+        }
+        const { components: components3, popups } = inspect();
+        const panels = components3.filter((v) => v.type === POPUP).map((v) => v.c);
+        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
+        const panel = panels[0];
+        const units = components3.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
+        if (pending?.stage === "receipt") {
+          const record = pending.panel?._activityCfg?.extra?.rec_other_record;
+          const received = record?.[pending.uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === pending.uuid && (c._activityCfg?.extra?.rec_other_record?.[pending.uuid] || visible(c.receivedNode)));
+          if (received) {
+            count++;
+            pending = null;
+            message = "수령 완료 · 다음 지도 대기";
+            return;
+          }
+          if (now() > pending.deadline) off("수령 확인 시간 초과 · 중복 요청 방지를 위해 중지");
+          return;
+        }
+        if (panel) {
+          if (popups.length > 1) {
+            message = "다른 창을 닫으면 계속합니다";
+            return;
+          }
+          const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
+          if (!ext?.uuid || !extra) return off("지도 정보 확인 실패");
+          if (pending && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
+            return off("이동한 지도와 수령창 위치가 달라 중지");
+          const uuid = String(ext.uuid);
+          if (extra.rec_other_record?.[uuid] || visible(panel.btnRewarded) || visible(panel.selfTip) || visited.has(uuid)) {
+            message = "이미 처리했거나 내 지도 · 새 지도 대기";
+            if (pending) {
+              panel.close();
+              pending = null;
+            }
+            return;
+          }
+          if (!(Number(extra.left) > 0)) return off("이벤트 수령 가능 횟수가 없어 중지");
+          if (!(Number(ext.receive_max) > Number(ext.receive_cnt))) {
+            remember(uuid);
+            message = "소진된 지도 · 다음 지도 대기";
+            if (pending) {
+              panel.close();
+              pending = null;
+            }
+            return;
+          }
+          const remaining = String(panel.labEndTime?.string || "");
+          if (/^0+(:0+)*$/.test(remaining.trim())) return off("만료된 지도");
+          if (!visible(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
+            return off("수령 버튼을 확인하지 못했습니다");
+          remember(uuid);
+          pending = { stage: "receipt", uuid, panel, deadline: now() + 15e3 };
+          message = "수령 요청 · 결과 확인 중";
+          panel.onGetRewardClick();
+          return;
+        }
+        if (popups.length) {
+          message = "열린 창을 닫으면 계속합니다";
+          return;
+        }
+        if (pending) {
+          if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
+          if (pending.stage === "move" && now() >= pending.clickAt) {
+            if (!units.some((c) => visible(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
+            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
+            pending.stage = "popup";
+            message = "지도 선택 · 수령창 대기";
+            env.TOPWAR.clickCanvasCenter();
+          }
+          return;
+        }
+        const tip = components3.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
+        if (!tip) {
+          message = "보물 지도 아이콘 대기";
+          return;
+        }
+        const d = tip._data, x = Number(d.x), y = Number(d.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return off("지도 좌표 확인 실패");
+        const key = `tip:${x}:${y}:${d.endTime}`;
+        if (visited.has(key)) {
+          message = "다음 지도 아이콘 대기";
+          return;
+        }
+        remember(key);
+        pending = { stage: "move", x, y, clickAt: now() + 1800, deadline: now() + 12e3 };
+        message = "보물 지도 위치로 이동 중";
+        tip.onJumpToClick();
+      } catch (error) {
+        off(`오류로 중지: ${error.message}`);
+      }
+    }
+    return {
+      on() {
+        if (enabled) return;
+        enabled = true;
+        message = "보물 지도 아이콘 대기";
+        timer = env.setInterval(tick, 500);
+      },
+      off,
+      tick,
+      state: () => ({ enabled, message, count, stage: pending?.stage || "idle" })
+    };
+  }
+  function installTitanMapAutomation(env = globalThis) {
+    return env.TOPWAR_TITAN_MAP_AUTO ||= createTitanMapAutomation(env);
+  }
+
+  // src/features/titan-map/settings.js
+  function createTitanMapSettings() {
+    const api = installTitanMapAutomation();
+    const root = document.createElement("section");
+    root.innerHTML = `<button type="button" data-toggle>자동 지도먹기 OFF</button>
+    <p>타이탄 선물의 보물 지도 아이콘 → 지도 선택 → 수령. 새로고침하면 OFF로 시작합니다.</p>
+    <div data-status aria-live="polite"></div>`;
+    const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
+    const refresh = () => {
+      const s = api.state();
+      button.textContent = `자동 지도먹기 ${s.enabled ? "ON" : "OFF"}`;
+      button.setAttribute("aria-pressed", String(s.enabled));
+      button.style.background = s.enabled ? "#a53030" : "#285b49";
+      button.style.color = "#fff";
+      status.textContent = `${s.message} · 확인된 수령 ${s.count}개`;
+    };
+    button.addEventListener("click", () => {
+      api.state().enabled ? api.off() : api.on();
+      refresh();
+    });
+    refresh();
+    const timer = setInterval(() => {
+      if (!root.isConnected) clearInterval(timer);
+      else refresh();
+    }, 500);
+    return root;
+  }
+
   // src/features/trucks/hero-filter.js
   var normalizeName = (value) => String(value || "").normalize("NFKC").replace(/[\s·ㆍ._-]/g, "").toLowerCase();
   var EXCLUDED_HERO_NAMES = Object.freeze([
@@ -72682,8 +72860,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const formation = normalizedModelFormation || visibleFormation;
     if (normalizedModelFormation && visibleFormation) {
       normalizedModelFormation.heroes.forEach((hero, index) => {
-        const visible = visibleFormation.heroes[index];
-        if (visible && (!visible.heroId || visible.heroId === hero.heroId)) hero.name ||= visible.name;
+        const visible2 = visibleFormation.heroes[index];
+        if (visible2 && (!visible2.heroId || visible2.heroId === hero.heroId)) hero.name ||= visible2.name;
       });
     }
     const rawPower = rawConfig?.fightPower ?? rawConfig?.combatPower ?? rawConfig?.totalPower ?? rawConfig?.power;
@@ -72734,9 +72912,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (!getDetail()) return;
     let attempted = false;
     for (const close of candidates) {
-      const visible = getDetail();
-      if (!visible) return;
-      if (visible.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
+      const visible2 = getDetail();
+      if (!visible2) return;
+      if (visible2.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
       attempted = true;
       try {
         close();
@@ -74593,12 +74771,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     function render() {
       restore.hidden = !Object.values(hidden).some((end) => end > Date.now());
       list.replaceChildren();
-      const visible = rows.filter((row) => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
-      if (!visible.length) {
+      const visible2 = rows.filter((row) => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
+      if (!visible2.length) {
         list.textContent = loaded ? "표시할 보상이 없습니다." : "보상 목록을 불러오세요.";
         return;
       }
-      for (const row of visible) {
+      for (const row of visible2) {
         const line = document.createElement("div");
         line.className = "tw-reward-row";
         line.style.cssText = "box-sizing:border-box;height:56px;display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #303e51";
@@ -76422,7 +76600,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -76612,7 +76790,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const originalChildren = [...body.children];
     const tabs = document.createElement("nav");
     tabs.id = "tw-all-tabs";
-    for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["tools", "도구"], ["settings", "설정"]]) {
+    for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
       const button = document.createElement("button");
       button.dataset.tab = name;
       button.textContent = label;
@@ -76628,6 +76806,10 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     settings.append(createQuickRewardDispatchSettings());
     settings.append(createFullScanSettings());
     const tools = createToolsPage();
+    const map = document.createElement("section");
+    map.className = "tw-all-page";
+    map.dataset.page = "map";
+    map.append(settingsGroup("자동 지도먹기", [createTitanMapSettings()]));
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
         survey.append(child);
@@ -76657,7 +76839,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       advanced.open = false;
       settings.append(advanced);
     }
-    body.replaceChildren(tabs, survey, createRewardsPage(), tools, settings);
+    body.replaceChildren(tabs, survey, createRewardsPage(), map, tools, settings);
     setTab(localStorage.getItem(TAB_KEY) || "survey");
     console.info("[TopWar All-in-One] existing components connected to unified UI");
     return true;

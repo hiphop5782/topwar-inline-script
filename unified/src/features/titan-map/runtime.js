@@ -1,0 +1,125 @@
+const POPUP = 'WorldTiTanBlessingTreasurePop';
+const visible = n => !!n && n.activeInHierarchy === true && n.isValid !== false;
+
+export function inspectTitanScene(env) {
+  const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = new Set();
+  const components = [], popups = [];
+  while (stack.length && seen.size < 60000) {
+    const n = stack.pop();
+    if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
+    seen.add(n);
+    if (n.name === 'PopLayer') popups.push(...(n.children || []).filter(visible));
+    for (const c of n._components || []) {
+      const type = env.cc?.js?.getClassName?.(c);
+      if (c && /^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type))
+        components.push({ type, c });
+    }
+    stack.push(...(n.children || []));
+  }
+  return { components, popups };
+}
+
+export function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
+  let enabled = false, timer = null, pending = null, count = 0, message = '꺼짐';
+  const visited = new Set();
+  const now = () => Date.now();
+  const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
+    env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
+    env.TOPWAR_TRUCK_SCANNER?.state?.().running);
+  function off(reason = '꺼짐') {
+    enabled = false; message = reason; pending = null;
+    if (timer !== null) env.clearInterval(timer);
+    timer = null;
+  }
+  function remember(key) {
+    visited.add(key);
+    if (visited.size > 1000) visited.delete(visited.values().next().value);
+  }
+  function tick() {
+    if (!enabled) return;
+    try {
+      if (busy()) {
+        if (pending) off('다른 조사 실행으로 중지');
+        else message = '다른 조사 종료 대기';
+        return;
+      }
+      const { components, popups } = inspect();
+      const panels = components.filter(v => v.type === POPUP).map(v => v.c);
+      if (panels.length > 1) return off('수령창이 여러 개여서 중지');
+      const panel = panels[0];
+      const units = components.filter(v => v.type === 'NTitanBlessing').map(v => v.c);
+      if (pending?.stage === 'receipt') {
+        const record = pending.panel?._activityCfg?.extra?.rec_other_record;
+        const received = record?.[pending.uuid] || units.some(c =>
+          String(c._tileEntity?.extData?.uuid) === pending.uuid &&
+          (c._activityCfg?.extra?.rec_other_record?.[pending.uuid] || visible(c.receivedNode)));
+        if (received) { count++; pending = null; message = '수령 완료 · 다음 지도 대기'; return; }
+        if (now() > pending.deadline) off('수령 확인 시간 초과 · 중복 요청 방지를 위해 중지');
+        return;
+      }
+      if (panel) {
+        // Never interact through a second, unrelated dialog.
+        if (popups.length > 1) { message = '다른 창을 닫으면 계속합니다'; return; }
+        const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
+        if (!ext?.uuid || !extra) return off('지도 정보 확인 실패');
+        if (pending && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
+          return off('이동한 지도와 수령창 위치가 달라 중지');
+        const uuid = String(ext.uuid);
+        if (extra.rec_other_record?.[uuid] || visible(panel.btnRewarded) || visible(panel.selfTip) || visited.has(uuid)) {
+          message = '이미 처리했거나 내 지도 · 새 지도 대기';
+          if (pending) { panel.close(); pending = null; }
+          return;
+        }
+        if (!(Number(extra.left) > 0)) return off('이벤트 수령 가능 횟수가 없어 중지');
+        if (!(Number(ext.receive_max) > Number(ext.receive_cnt))) {
+          remember(uuid); message = '소진된 지도 · 다음 지도 대기';
+          if (pending) { panel.close(); pending = null; }
+          return;
+        }
+        // The displayed countdown uses server time, avoiding client clock skew.
+        const remaining = String(panel.labEndTime?.string || '');
+        if (/^0+(:0+)*$/.test(remaining.trim())) return off('만료된 지도');
+        if (!visible(panel.btnReward) || typeof panel.onGetRewardClick !== 'function')
+          return off('수령 버튼을 확인하지 못했습니다');
+        remember(uuid);
+        pending = { stage: 'receipt', uuid, panel, deadline: now() + 15000 };
+        message = '수령 요청 · 결과 확인 중';
+        panel.onGetRewardClick();
+        return;
+      }
+      if (popups.length) { message = '열린 창을 닫으면 계속합니다'; return; }
+      if (pending) {
+        if (now() > pending.deadline) return off('지도 수령창을 열지 못해 중지');
+        if (pending.stage === 'move' && now() >= pending.clickAt) {
+          if (!units.some(c => visible(c.mainNode) &&
+            Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
+          // Existing map-navigation helper centers the target; validate popup coordinates before claiming.
+          if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return off('지도 클릭 도구 준비 전');
+          pending.stage = 'popup'; message = '지도 선택 · 수령창 대기';
+          env.TOPWAR.clickCanvasCenter();
+        }
+        return;
+      }
+      const tip = components.find(v => v.type === 'TitanBlessingMainUITipsNode' &&
+        visible(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === 'function')?.c;
+      if (!tip) { message = '보물 지도 아이콘 대기'; return; }
+      const d = tip._data, x = Number(d.x), y = Number(d.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return off('지도 좌표 확인 실패');
+      const key = `tip:${x}:${y}:${d.endTime}`;
+      if (visited.has(key)) { message = '다음 지도 아이콘 대기'; return; }
+      remember(key);
+      pending = { stage: 'move', x, y, clickAt: now() + 1800, deadline: now() + 12000 };
+      message = '보물 지도 위치로 이동 중';
+      tip.onJumpToClick();
+    } catch (error) { off(`오류로 중지: ${error.message}`); }
+  }
+  return {
+    on() { if (enabled) return; enabled = true; message = '보물 지도 아이콘 대기'; timer = env.setInterval(tick, 500); },
+    off, tick,
+    state: () => ({ enabled, message, count, stage: pending?.stage || 'idle' })
+  };
+}
+
+export function installTitanMapAutomation(env = globalThis) {
+  return env.TOPWAR_TITAN_MAP_AUTO ||= createTitanMapAutomation(env);
+}
