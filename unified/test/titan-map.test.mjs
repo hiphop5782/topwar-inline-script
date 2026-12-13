@@ -171,4 +171,13 @@ test('installed automation stops on trusted input, ignores synthetic input and p
     target: { closest: selector => selector === '[data-titan-map-toggle]' } });
   assert.equal(api.state().enabled, true);
   api.off(); assert.equal(api.state().enabled, false);
+  for (const control of ['#tw26-header', '#tw26-slide-toggle', '#tw-all-edge-handle']) {
+    api.on();
+    const target = { closest: selector => selector.split(', ').includes(control) };
+    listeners.get('pointerdown')({ type: 'pointerdown', isTrusted: true, target });
+    listeners.get('keydown')({ type: 'keydown', key: 'Enter', isTrusted: true, target });
+    assert.equal(api.state().enabled, true, `${control} must not stop collection`);
+    listeners.get('pointerdown')({ type: 'pointerdown', isTrusted: true });
+    assert.equal(api.state().enabled, false, 'game input must still stop collection');
+  }
 });
