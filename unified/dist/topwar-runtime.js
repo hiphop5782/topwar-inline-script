@@ -71832,7 +71832,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
         }
         if (navigation) return;
-        if (popups.length && (!panel || popups.length > 1) && closers.length) {
+        if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
+          off("월드 화면에서 ON을 눌러주세요");
+          return;
+        }
+        if (!env.titanMapWorldOnly && popups.length && (!panel || popups.length > 1) && closers.length) {
           const closer = closers.find((c) => c !== panel);
           if (closer) {
             message = "열린 화면 닫고 월드맵 준비 중";
@@ -72003,7 +72007,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       active: () => api.state().enabled,
       stop: (event) => {
         if (event.target?.closest?.("[data-titan-map-toggle]")) return;
-        if (event.target?.closest?.("#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle")) return;
+        if (event.target?.closest?.("#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]")) return;
         api.off("사용자 조작으로 OFF");
       }
     });
@@ -72014,17 +72018,35 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function createTitanMapSettings() {
     const api = installTitanMapAutomation();
     const root = document.createElement("section");
-    root.innerHTML = `<button type="button" data-toggle data-titan-map-toggle>자동 지도먹기 OFF</button>
-    <p>ON 시 월드맵으로 이동해 지도 찾기 → 선택 → 수령을 빠르게 반복합니다. 직접 클릭·스크롤·키보드 조작 시 OFF됩니다. 새로고침하면 OFF로 시작합니다.</p>
-    <div data-status aria-live="polite"></div>`;
+    root.className = "tw-titan-map-card";
+    root.innerHTML = `<style>
+    .tw-titan-map-card{padding:10px;border:1px solid #3b4d64;border-radius:10px;background:#182331;color:#e4edf8}
+    .tw-titan-map-card .tw-map-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .tw-titan-map-card .tw-map-title{font-size:13px;font-weight:700}
+    .tw-titan-map-card [data-toggle]{display:flex;align-items:center;gap:8px;min-width:76px;justify-content:center;padding:8px 12px;border:1px solid #536174;border-radius:20px;background:#2b3646;color:#b6c2d1;font-size:12px;font-weight:700;cursor:pointer}
+    .tw-titan-map-card [data-toggle]::before{content:'';width:10px;height:10px;border-radius:50%;background:currentColor}
+    .tw-titan-map-card [data-toggle][aria-pressed=true]{background:#174e3f;border-color:#49c69a;color:#8ce7bd}
+    .tw-titan-map-card [data-toggle]:focus-visible{outline:2px solid #8ce7bd;outline-offset:3px}
+    .tw-titan-map-card [data-status]{margin-top:10px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    .tw-titan-map-card .tw-map-counts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:#b5c5d9}
+    .tw-titan-map-card .tw-map-counts span{padding:4px 8px;background:#233248;border-radius:5px}
+    .tw-titan-map-card .tw-map-counts b{color:#edf6ff;font-variant-numeric:tabular-nums}
+    .tw-titan-map-card [hidden]{display:none!important}
+  </style><div class="tw-map-top"><span class="tw-map-title">자동 지도먹기</span><button type="button" data-toggle data-titan-map-toggle aria-label="자동 지도먹기" aria-pressed="false">OFF</button></div>
+    <div data-status aria-live="polite"></div>
+    <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
     const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
     const refresh = () => {
       const s = api.state();
-      button.textContent = `자동 지도먹기 ${s.enabled ? "ON" : "OFF"}`;
+      button.textContent = s.enabled ? "ON" : "OFF";
       button.setAttribute("aria-pressed", String(s.enabled));
-      button.style.background = s.enabled ? "#a53030" : "#285b49";
-      button.style.color = "#fff";
-      status.textContent = `${s.message} · 수령 확인 ${s.count}개 · 확인 중 ${s.waiting || 0}개 · 미확인 ${s.unconfirmed || 0}개`;
+      button.title = s.enabled ? "자동 지도먹기 중지" : "자동 지도먹기 시작";
+      status.textContent = s.message === "꺼짐" ? "대기" : s.message;
+      root.querySelector("[data-count]").textContent = String(s.count);
+      root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
+      root.querySelector("[data-unknown]").textContent = String(s.unconfirmed || 0);
+      root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
+      root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
     };
     button.addEventListener("click", () => {
       api.state().enabled ? api.off() : api.on();
@@ -76960,7 +76982,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const map = document.createElement("section");
     map.className = "tw-all-page";
     map.dataset.page = "map";
-    map.append(settingsGroup("자동 지도먹기", [createTitanMapSettings()]));
+    map.append(createTitanMapSettings());
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
         survey.append(child);
