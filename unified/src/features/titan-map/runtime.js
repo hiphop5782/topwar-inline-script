@@ -187,7 +187,7 @@ export function installTitanMapAutomation(env = globalThis) {
       // Let the toggle's click handler turn OFF itself, avoiding OFF -> ON on the same click.
       if (event.target?.closest?.('[data-titan-map-toggle]')) return;
       // Panel folding/edge-handle movement does not manipulate the game.
-      if (event.target?.closest?.('#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle')) return;
+      if (event.target?.closest?.('#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]')) return;
       api.off('사용자 조작으로 OFF');
     }
   });
