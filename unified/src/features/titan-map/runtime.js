@@ -68,7 +68,10 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         else if (now() > receipt.deadline) { unconfirmed++; receipts.delete(uuid); }
       }
       if (navigation) return;
-      if (popups.length && (!panel || popups.length > 1) && closers.length) {
+      if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== 'WORLD') {
+        off('월드 화면에서 ON을 눌러주세요'); return;
+      }
+      if (!env.titanMapWorldOnly && popups.length && (!panel || popups.length > 1) && closers.length) {
         const closer = closers.find(c => c !== panel);
         if (closer) { message = '열린 화면 닫고 월드맵 준비 중'; closer.close(); return; }
       }

@@ -68,7 +68,11 @@
           }
         }
         if (navigation) return;
-        if (popups.length && (!panel || popups.length > 1) && closers.length) {
+        if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
+          off("월드 화면에서 ON을 눌러주세요");
+          return;
+        }
+        if (!env.titanMapWorldOnly && popups.length && (!panel || popups.length > 1) && closers.length) {
           const closer = closers.find((c) => c !== panel);
           if (closer) {
             message = "열린 화면 닫고 월드맵 준비 중";
@@ -234,7 +238,6 @@
 
   // unified/src/features/titan-map/standalone-adapter.js
   function createStandaloneMap(env = window) {
-    let stopped = true;
     function nodes() {
       const out = [], stack = [env.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set();
       while (stack.length && seen.size < 6e4) {
@@ -261,39 +264,24 @@
       return true;
     }
     const world = () => nodes().some((n) => n.name === "NWorldMapUI");
-    async function gotoWorld() {
-      for (let attempt = 0; attempt < 30 && !stopped; attempt++) {
-        if (world()) return { ok: true };
-        const all = nodes();
-        const close = all.flatMap((n) => n._components || []).find((c) => c?.ownerDialogFrame && typeof c.close === "function");
-        if (close) close.close();
-        else {
-          const button = all.find((n) => /^(btn_?world|btn_?worldmap|btn_?map|mapbtn)$/i.test(n.name));
-          const b = button?.getComponent?.(env.cc.Button);
-          if (!b?.clickEvents?.length) throw Error("월드 이동 버튼을 찾지 못했습니다");
-          env.cc.Component.EventHandler.emitEvents(b.clickEvents, { target: button });
-        }
-        await new Promise((resolve) => env.setTimeout(resolve, 400));
-      }
-      return { ok: false };
-    }
     const adapter = {
+      titanMapWorldOnly: true,
       cc: env.cc,
       document: env.document,
       Date: env.Date,
       setInterval: env.setInterval.bind(env),
       clearInterval: env.clearInterval.bind(env),
       TOPWAR: { clickCanvasCenter: clickCenter },
-      TOPWAR_NAV: { detect: () => ({ state: world() ? "WORLD" : "BASE" }), goto: gotoWorld }
+      TOPWAR_NAV: { detect: () => ({ state: world() ? "WORLD" : "BASE" }), goto: async () => ({ ok: world() }) }
     };
     const api2 = createTitanMapAutomation(adapter, () => inspectTitanScene(adapter));
     return { ...api2, on() {
-      stopped = false;
+      if (!world()) {
+        api2.off("월드 화면에서 ON을 눌러주세요");
+        return;
+      }
       api2.on();
-    }, off(reason) {
-      stopped = true;
-      api2.off(reason);
-    } };
+    }, off: api2.off };
   }
 
   // unified/src/features/titan-map/standalone.js
