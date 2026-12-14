@@ -1,5 +1,5 @@
 import { checkTruckHeroes } from "./hero-filter.js";
-import { enterTruckList } from "./navigation.js";
+import { enterTruckList, waitTruckCards } from "./navigation.js";
 import { styleItemFinder, renderItemFinderStatus } from "./item-finder-ui.js";
 import { TRUCK_ITEMS, TRUCK_ITEM_IDS, createShareHistory, validateItemShareSettings, matchTruckItems, dispatchTruckShare } from "./item-share.js";
 
@@ -919,6 +919,8 @@ function installApi(onUpdate = () => {}) {
       const existingDetail = findPanel(DETAIL_PANEL);
       if (existingDetail) await closeDetail(existingDetail);
       await enterTruckList({ stopped: () => state.stopRequested, status: notify });
+      const cardsReady = await waitTruckCards({ read: () => { const main = findPanel(MAIN_PANEL); return main && itemCandidates(main).length > 0; }, stopped: () => state.stopRequested, status: notify });
+      if (!cardsReady) return;
       if (settings.mode !== "items") await uploadQueue.flush();
       const cycleLimit = settings.mode === "items" ? Infinity : Math.max(1, Number(settings.cycles) || 1);
       for (let cycle = 0; cycle < cycleLimit; cycle++) {

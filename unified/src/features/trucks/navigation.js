@@ -19,6 +19,15 @@ export function selectTruckEntry(cells) {
   if (matches.length !== 1) throw new Error("일일 임무에서 화물차 쟁탈전 항목을 하나로 확인하지 못했습니다.");
   return matches[0];
 }
+export async function waitTruckCards({ read, stopped, status, wait = sleep }) {
+  status("트럭 목록 로딩 대기 중");
+  for (let i = 0; i < 100; i++) {
+    if (stopped()) return false;
+    if (read()) return true;
+    await wait(150);
+  }
+  throw new Error("트럭 목록 로딩 시간 초과: 카드가 표시되지 않았습니다.");
+}
 export async function enterTruckList({ cc = globalThis.cc, stopped = () => false, status = () => {}, wait = sleep } = {}) {
   if (!cc?.director?.getScene?.()) throw new Error("게임 로딩 후 시작하세요.");
   const checkStop = () => { if (stopped()) throw new Error("트럭 화면 진입 중지"); };
@@ -51,7 +60,10 @@ export async function enterTruckList({ cc = globalThis.cc, stopped = () => false
   }
   if (find(cc, "TruckMainInterceptNode").length) return main;
   status("강탈 기록 탭 선택 중");
-  const toggles = (main.toggleList || []).filter(t => t?.node?.activeInHierarchy !== false);
+  const toggles = await until(() => {
+    const list = (main.toggleList || []).filter(t => t?.node?.activeInHierarchy !== false);
+    return list.length && list;
+  }, "트럭 탭 로딩 시간 초과");
   const matches = toggles.filter(toggle => {
     const stack = [toggle.node], labels = [];
     while (stack.length) {

@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enterTruckList, selectTruckEntry } from "../src/features/trucks/navigation.js";
+import { enterTruckList, selectTruckEntry, waitTruckCards } from "../src/features/trucks/navigation.js";
+test("first start waits for cards to load without a second click and respects stop", async () => {
+  let ticks = 0;
+  const options = { read: () => ticks >= 5, stopped: () => false, status: () => {}, wait: async () => { ticks++; } };
+  assert.equal(await waitTruckCards(options), true);
+  assert.equal(ticks, 5);
+  assert.equal(await waitTruckCards({ ...options, stopped: () => true }), false);
+  await assert.rejects(waitTruckCards({ ...options, read: () => false }), /시간 초과/);
+});
 
 test("only the recorded purpose 28 entry is used", () => {
   const truck = { _nowData: { purpose: 28 }, jumpClick() {} };

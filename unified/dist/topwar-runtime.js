@@ -72168,6 +72168,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (matches.length !== 1) throw new Error("일일 임무에서 화물차 쟁탈전 항목을 하나로 확인하지 못했습니다.");
     return matches[0];
   }
+  async function waitTruckCards({ read: read3, stopped, status, wait = sleep }) {
+    status("트럭 목록 로딩 대기 중");
+    for (let i = 0; i < 100; i++) {
+      if (stopped()) return false;
+      if (read3()) return true;
+      await wait(150);
+    }
+    throw new Error("트럭 목록 로딩 시간 초과: 카드가 표시되지 않았습니다.");
+  }
   async function enterTruckList({ cc: cc2 = globalThis.cc, stopped = () => false, status = () => {
   }, wait = sleep } = {}) {
     if (!cc2?.director?.getScene?.()) throw new Error("게임 로딩 후 시작하세요.");
@@ -72204,7 +72213,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     if (find(cc2, "TruckMainInterceptNode").length) return main;
     status("강탈 기록 탭 선택 중");
-    const toggles = (main.toggleList || []).filter((t) => t?.node?.activeInHierarchy !== false);
+    const toggles = await until(() => {
+      const list = (main.toggleList || []).filter((t) => t?.node?.activeInHierarchy !== false);
+      return list.length && list;
+    }, "트럭 탭 로딩 시간 초과");
     const matches = toggles.filter((toggle2) => {
       const stack = [toggle2.node], labels = [];
       while (stack.length) {
@@ -73278,6 +73290,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const existingDetail = findPanel(DETAIL_PANEL);
         if (existingDetail) await closeDetail(existingDetail);
         await enterTruckList({ stopped: () => state.stopRequested, status: notify });
+        const cardsReady = await waitTruckCards({ read: () => {
+          const main = findPanel(MAIN_PANEL);
+          return main && itemCandidates(main).length > 0;
+        }, stopped: () => state.stopRequested, status: notify });
+        if (!cardsReady) return;
         if (settings.mode !== "items") await uploadQueue.flush();
         const cycleLimit = settings.mode === "items" ? Infinity : Math.max(1, Number(settings.cycles) || 1);
         for (let cycle = 0; cycle < cycleLimit; cycle++) {
