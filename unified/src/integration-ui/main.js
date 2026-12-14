@@ -329,7 +329,7 @@ function integrate(panel) {
   const map = document.createElement("section");
   map.className = "tw-all-page";
   map.dataset.page = "map";
-  map.append(settingsGroup("자동 지도먹기", [createTitanMapSettings()]));
+  map.append(createTitanMapSettings());
 
   for (const child of originalChildren) {
     if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
