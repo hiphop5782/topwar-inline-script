@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.1
+// @version      0.3.2
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -26208,6 +26208,10 @@ moveRetryDelayMs: 1200,
 minimumMoveSettleMs: 1200,
 rankOpenTimeoutMs: 12000,
 rankDataTimeoutMs: 20000,
+rankDataStallTimeoutMs: 8000,
+rankDataRetryDelayMs: 700,
+personalRankDataRetryCount: 2,
+allianceRankDataRetryCount: 1,
 // 시간 기준이 아니라 개인 100명 / 동맹 2개 수신 여부만 확인한다.
 rankPollIntervalMs: 100,
 rankRetryDelayMs: 400,
@@ -27252,6 +27256,7 @@ return {
 function prepareRankCapture(componentName) {const snapshot = rankCaptureSnapshot(componentName);
 
 // 닫힌 패널에 이전 서버 데이터가 남아 있으면 새 조사와 구분하기 위해 비운다.
+// 게임 코드가 같은 배열 참조를 계속 갱신할 수 있으므로 배열 자체는 교체하지 않는다.
 // 화면이 열린 상태에서는 절대 건드리지 않는다.
 if (
   snapshot.component &&
@@ -27259,11 +27264,11 @@ if (
   Array.isArray(snapshot.component._rankList)
 ) {
   try {
-    snapshot.component._rankList = [];
+    snapshot.component._rankList.length = 0;
     snapshot.cacheCleared = true;
   } catch {
     try {
-      snapshot.component._rankList.length = 0;
+      snapshot.component._rankList.splice(0);
       snapshot.cacheCleared = true;
     } catch {
       snapshot.cacheCleared = false;
@@ -27293,10 +27298,13 @@ return 1;
 
 function rankProgressPhase(componentName) {return componentName === "WorldServerPowerRank"? "collecting-personal": "collecting-alliance";}
 
-async function waitForRankList(componentName,options = {},baseline = null) {const timeoutMs = Number(options.rankDataTimeoutMs ??options.rankOpenTimeoutMs ??20000);const intervalMs = Number(options.rankPollIntervalMs ?? 100);const requiredCount = expectedRankCount(componentName,options);
+async function waitForRankList(componentName,options = {},baseline = null) {const timeoutMs = Number(options.rankDataTimeoutMs ??options.rankOpenTimeoutMs ??20000);const intervalMs = Number(options.rankPollIntervalMs ?? 100);const requiredCount = expectedRankCount(componentName,options);const stallTimeoutMs = Math.min(timeoutMs,Math.max(1000,Number(options.rankDataStallTimeoutMs ??8000)));
 
 const startedAt = Date.now();
 let lastReportedCount = -1;
+let lastFingerprint = null;
+let lastChangedAt = startedAt;
+let lastHeartbeatAt = 0;
 
 while (Date.now() - startedAt < timeoutMs) {
   throwIfStopped();
@@ -27306,6 +27314,11 @@ while (Date.now() - startedAt < timeoutMs) {
   const active = componentIsActive(componentName);
   const count = Array.isArray(rows) ? rows.length : 0;
   const fingerprint = rankListFingerprint(rows);
+
+  if (count !== lastReportedCount || fingerprint !== lastFingerprint) {
+    lastChangedAt = Date.now();
+    lastFingerprint = fingerprint;
+  }
 
   if (count !== lastReportedCount) {
     lastReportedCount = count;
@@ -27324,6 +27337,18 @@ while (Date.now() - startedAt < timeoutMs) {
         fingerprint
       }
     );
+  }
+
+  if (Date.now() - lastHeartbeatAt >= 1000) {
+    lastHeartbeatAt = Date.now();
+    updateProgress({
+      phase: rankProgressPhase(componentName),
+      rankComponentName: componentName,
+      rankCount: Math.min(count, requiredCount),
+      requiredRankCount: requiredCount,
+      rankElapsedSec: Math.floor((Date.now() - startedAt) / 1000),
+      rankStallSec: Math.floor((Date.now() - lastChangedAt) / 1000)
+    });
   }
 
   // 캐시는 패널을 열기 전에 비우므로 시간 대기는 필요 없다.
@@ -27382,13 +27407,33 @@ while (Date.now() - startedAt < timeoutMs) {
     };
   }
 
+  if (
+    active &&
+    Date.now() - lastChangedAt >= stallTimeoutMs
+  ) {
+    const error = new Error(
+      `${componentName}._rankList 갱신 정지 ` +
+      `(현재 ${count}/${requiredCount}, ${Math.round(stallTimeoutMs / 1000)}초 변화 없음)`
+    );
+    error.code = "TOP100_RANK_DATA_STALLED";
+    error.componentName = componentName;
+    error.currentCount = count;
+    error.requiredCount = requiredCount;
+    throw error;
+  }
+
   await sleep(intervalMs);
 }
 
-throw new Error(
+const error = new Error(
   `${componentName}._rankList 수집 시간 초과 ` +
   `(현재 ${Math.max(lastReportedCount, 0)}/${requiredCount})`
 );
+error.code = "TOP100_RANK_DATA_TIMEOUT";
+error.componentName = componentName;
+error.currentCount = Math.max(lastReportedCount, 0);
+error.requiredCount = requiredCount;
+throw error;
 
 }
 
@@ -31499,6 +31544,73 @@ async function recoverTop100UiUntilReady(context, options = {}) {
   return { ok: false, stopped: true };
 }
 
+async function collectRankPanelWithRetry(kind, options = {}) {
+  const settings = getSettings(options);
+  const personal = kind === "personal";
+  const componentName = personal
+    ? "WorldServerPowerRank"
+    : "WorldServerAlliancePowerRank";
+  const retryCount = Math.max(0, Number(
+    personal
+      ? settings.personalRankDataRetryCount ?? 2
+      : settings.allianceRankDataRetryCount ?? 1
+  ));
+  const maxAttempts = retryCount + 1;
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    throwIfStopped();
+
+    const baseline = prepareRankCapture(componentName);
+    const open = await openRankPanelByJavaPoint(kind, settings);
+
+    try {
+      const rank = await waitForRankList(componentName, settings, baseline);
+      return { rank, open, attempt, maxAttempts };
+    } catch (error) {
+      lastError = error;
+      const retryable =
+        error?.code === "TOP100_RANK_DATA_STALLED" ||
+        error?.code === "TOP100_RANK_DATA_TIMEOUT";
+
+      if (!retryable || attempt >= maxAttempts || isStopError(error)) {
+        throw error;
+      }
+
+      pushLog(
+        `${personal ? "개인" : "길드"} 랭킹 데이터 갱신 재시도 ${attempt}/${retryCount}`,
+        {
+          componentName,
+          code: error.code,
+          currentCount: error.currentCount ?? 0,
+          requiredCount: error.requiredCount ?? expectedRankCount(componentName, settings)
+        }
+      );
+
+      updateProgress({
+        phase: personal ? "retrying-personal" : "retrying-alliance",
+        rankComponentName: componentName,
+        rankRetryAttempt: attempt,
+        rankRetryCount: retryCount,
+        rankCount: error.currentCount ?? 0,
+        requiredRankCount: error.requiredCount ?? expectedRankCount(componentName, settings)
+      });
+
+      if (componentIsActive(componentName)) {
+        await closeByJavaBackPoint(componentName, settings);
+      }
+
+      if (componentIsActive(componentName)) {
+        throw top100UiFatal(`${componentName} 데이터 정지 후 패널을 닫지 못했습니다.`);
+      }
+
+      await sleep(Math.max(0, Number(settings.rankDataRetryDelayMs ?? 700)));
+    }
+  }
+
+  throw lastError || new Error(`${componentName} 수집 재시도에 실패했습니다.`);
+}
+
 async function collectByClick(serverId, options = {}) {
   const settings = getSettings(options);
   let completed = false;
@@ -31514,29 +31626,31 @@ async function collectByClick(serverId, options = {}) {
     if (!componentIsActive("WorldServerTheaterPanel")) {
       throw top100UiFatal(`${serverId} Theater 활성 상태가 확인되지 않았습니다.`);
     }
-    const personalBaseline = prepareRankCapture("WorldServerPowerRank");
-    const personalOpen = await openRankPanelByJavaPoint("personal", settings);
-    const powerRank = await waitForRankList("WorldServerPowerRank", settings, personalBaseline);
+    const personalCapture = await collectRankPanelWithRetry("personal", settings);
+    const personalOpen = personalCapture.open;
+    const powerRank = personalCapture.rank;
     const players = powerRank.rows.map((row, index) => normalizePlayer(serverId, row, index));
     if (players.length < Number(settings.requiredPlayerCount ?? 100)) {
       throw new Error(`${serverId} 개인 랭킹 부족: ${players.length}/${settings.requiredPlayerCount ?? 100}`);
     }
     pushLog(`${serverId} 개인 랭킹 수집 확정: ${players.length}명`, {
-      personalOpen, rankElapsedMs: powerRank.elapsedMs, fingerprint: powerRank.fingerprint
+      personalOpen, rankElapsedMs: powerRank.elapsedMs, fingerprint: powerRank.fingerprint,
+      rankAttempt: personalCapture.attempt
     });
     const personalClose = await closeByJavaBackPoint("WorldServerPowerRank", settings);
     if (!componentIsActive("WorldServerTheaterPanel")) {
       throw top100UiFatal(`${serverId} 개인 랭킹 종료 후 Theater 소실`);
     }
-    const allianceBaseline = prepareRankCapture("WorldServerAlliancePowerRank");
-    const allianceOpen = await openRankPanelByJavaPoint("alliance", settings);
-    const allianceRank = await waitForRankList("WorldServerAlliancePowerRank", settings, allianceBaseline);
+    const allianceCapture = await collectRankPanelWithRetry("alliance", settings);
+    const allianceOpen = allianceCapture.open;
+    const allianceRank = allianceCapture.rank;
     const alliances = allianceRank.rows.map((row, index) => normalizeAlliance(serverId, row, index));
     if (alliances.length < Number(settings.requiredAllianceCount ?? 2)) {
       throw new Error(`${serverId} 길드 랭킹 부족: ${alliances.length}/${settings.requiredAllianceCount ?? 2}`);
     }
     pushLog(`${serverId} 길드 랭킹 수집 확정: ${alliances.length}개`, {
-      allianceOpen, rankElapsedMs: allianceRank.elapsedMs, fingerprint: allianceRank.fingerprint
+      allianceOpen, rankElapsedMs: allianceRank.elapsedMs, fingerprint: allianceRank.fingerprint,
+      rankAttempt: allianceCapture.attempt
     });
     const allianceClose = await closeByJavaBackPoint("WorldServerAlliancePowerRank", settings);
     const theaterClose = await exitTheaterByJavaBackPoint(settings);
@@ -34507,7 +34621,7 @@ function promptConfigure() {const current = getSettings();const result = configu
 function status() {const settings = getSettings();const state = getState();
 
 const st = {
-  version: "4.6.1-unified",
+  version: "4.6.2-unified",
   independent: false,
   settingsKey: SETTINGS_KEY,
   stateKey: STATE_KEY,
@@ -34864,7 +34978,7 @@ applyPanelVisibility();
 }
 function renderPanelSafe() {try {renderPanel();} catch {}}
 
-const api = {version: "4.6.4-top100-server-entry-diagnostic",independent: false,
+const api = {version: "4.6.5-top100-personal-rank-recovery",independent: false,
 
 configure,
 promptConfigure,

@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Topwar Helper V2.14.9.73 - Long-Run Top100 Performance + Thief Sync
+// @name         Topwar Helper V2.14.9.74 - Top100 Personal Rank Recovery + Thief Sync
 // @namespace    topwar-unified-automation-v2104-thief-share-ui-log-control
-// @version      2.14.9.73
-// @description  Topwar Helper - stable long-running Top100 automation + Thief DataHub Sync
+// @version      2.14.9.74
+// @description  Topwar Helper - self-recovering world-map Top100 personal ranks + Thief DataHub Sync
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
 // @match        https://*.topwargame.com/*
@@ -26206,6 +26206,10 @@ moveRetryDelayMs: 1200,
 minimumMoveSettleMs: 1200,
 rankOpenTimeoutMs: 12000,
 rankDataTimeoutMs: 20000,
+rankDataStallTimeoutMs: 8000,
+rankDataRetryDelayMs: 700,
+personalRankDataRetryCount: 2,
+allianceRankDataRetryCount: 1,
 // 시간 기준이 아니라 개인 100명 / 동맹 2개 수신 여부만 확인한다.
 rankPollIntervalMs: 100,
 rankRetryDelayMs: 400,
@@ -27250,6 +27254,7 @@ return {
 function prepareRankCapture(componentName) {const snapshot = rankCaptureSnapshot(componentName);
 
 // 닫힌 패널에 이전 서버 데이터가 남아 있으면 새 조사와 구분하기 위해 비운다.
+// 게임 코드가 같은 배열 참조를 계속 갱신할 수 있으므로 배열 자체는 교체하지 않는다.
 // 화면이 열린 상태에서는 절대 건드리지 않는다.
 if (
   snapshot.component &&
@@ -27257,11 +27262,11 @@ if (
   Array.isArray(snapshot.component._rankList)
 ) {
   try {
-    snapshot.component._rankList = [];
+    snapshot.component._rankList.length = 0;
     snapshot.cacheCleared = true;
   } catch {
     try {
-      snapshot.component._rankList.length = 0;
+      snapshot.component._rankList.splice(0);
       snapshot.cacheCleared = true;
     } catch {
       snapshot.cacheCleared = false;
@@ -27291,10 +27296,13 @@ return 1;
 
 function rankProgressPhase(componentName) {return componentName === "WorldServerPowerRank"? "collecting-personal": "collecting-alliance";}
 
-async function waitForRankList(componentName,options = {},baseline = null) {const timeoutMs = Number(options.rankDataTimeoutMs ??options.rankOpenTimeoutMs ??20000);const intervalMs = Number(options.rankPollIntervalMs ?? 100);const requiredCount = expectedRankCount(componentName,options);
+async function waitForRankList(componentName,options = {},baseline = null) {const timeoutMs = Number(options.rankDataTimeoutMs ??options.rankOpenTimeoutMs ??20000);const intervalMs = Number(options.rankPollIntervalMs ?? 100);const requiredCount = expectedRankCount(componentName,options);const stallTimeoutMs = Math.min(timeoutMs,Math.max(1000,Number(options.rankDataStallTimeoutMs ??8000)));
 
 const startedAt = Date.now();
 let lastReportedCount = -1;
+let lastFingerprint = null;
+let lastChangedAt = startedAt;
+let lastHeartbeatAt = 0;
 
 while (Date.now() - startedAt < timeoutMs) {
   throwIfStopped();
@@ -27304,6 +27312,11 @@ while (Date.now() - startedAt < timeoutMs) {
   const active = componentIsActive(componentName);
   const count = Array.isArray(rows) ? rows.length : 0;
   const fingerprint = rankListFingerprint(rows);
+
+  if (count !== lastReportedCount || fingerprint !== lastFingerprint) {
+    lastChangedAt = Date.now();
+    lastFingerprint = fingerprint;
+  }
 
   if (count !== lastReportedCount) {
     lastReportedCount = count;
@@ -27322,6 +27335,18 @@ while (Date.now() - startedAt < timeoutMs) {
         fingerprint
       }
     );
+  }
+
+  if (Date.now() - lastHeartbeatAt >= 1000) {
+    lastHeartbeatAt = Date.now();
+    updateProgress({
+      phase: rankProgressPhase(componentName),
+      rankComponentName: componentName,
+      rankCount: Math.min(count, requiredCount),
+      requiredRankCount: requiredCount,
+      rankElapsedSec: Math.floor((Date.now() - startedAt) / 1000),
+      rankStallSec: Math.floor((Date.now() - lastChangedAt) / 1000)
+    });
   }
 
   // 캐시는 패널을 열기 전에 비우므로 시간 대기는 필요 없다.
@@ -27380,13 +27405,33 @@ while (Date.now() - startedAt < timeoutMs) {
     };
   }
 
+  if (
+    active &&
+    Date.now() - lastChangedAt >= stallTimeoutMs
+  ) {
+    const error = new Error(
+      `${componentName}._rankList 갱신 정지 ` +
+      `(현재 ${count}/${requiredCount}, ${Math.round(stallTimeoutMs / 1000)}초 변화 없음)`
+    );
+    error.code = "TOP100_RANK_DATA_STALLED";
+    error.componentName = componentName;
+    error.currentCount = count;
+    error.requiredCount = requiredCount;
+    throw error;
+  }
+
   await sleep(intervalMs);
 }
 
-throw new Error(
+const error = new Error(
   `${componentName}._rankList 수집 시간 초과 ` +
   `(현재 ${Math.max(lastReportedCount, 0)}/${requiredCount})`
 );
+error.code = "TOP100_RANK_DATA_TIMEOUT";
+error.componentName = componentName;
+error.currentCount = Math.max(lastReportedCount, 0);
+error.requiredCount = requiredCount;
+throw error;
 
 }
 
@@ -31497,6 +31542,73 @@ async function recoverTop100UiUntilReady(context, options = {}) {
   return { ok: false, stopped: true };
 }
 
+async function collectRankPanelWithRetry(kind, options = {}) {
+  const settings = getSettings(options);
+  const personal = kind === "personal";
+  const componentName = personal
+    ? "WorldServerPowerRank"
+    : "WorldServerAlliancePowerRank";
+  const retryCount = Math.max(0, Number(
+    personal
+      ? settings.personalRankDataRetryCount ?? 2
+      : settings.allianceRankDataRetryCount ?? 1
+  ));
+  const maxAttempts = retryCount + 1;
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    throwIfStopped();
+
+    const baseline = prepareRankCapture(componentName);
+    const open = await openRankPanelByJavaPoint(kind, settings);
+
+    try {
+      const rank = await waitForRankList(componentName, settings, baseline);
+      return { rank, open, attempt, maxAttempts };
+    } catch (error) {
+      lastError = error;
+      const retryable =
+        error?.code === "TOP100_RANK_DATA_STALLED" ||
+        error?.code === "TOP100_RANK_DATA_TIMEOUT";
+
+      if (!retryable || attempt >= maxAttempts || isStopError(error)) {
+        throw error;
+      }
+
+      pushLog(
+        `${personal ? "개인" : "길드"} 랭킹 데이터 갱신 재시도 ${attempt}/${retryCount}`,
+        {
+          componentName,
+          code: error.code,
+          currentCount: error.currentCount ?? 0,
+          requiredCount: error.requiredCount ?? expectedRankCount(componentName, settings)
+        }
+      );
+
+      updateProgress({
+        phase: personal ? "retrying-personal" : "retrying-alliance",
+        rankComponentName: componentName,
+        rankRetryAttempt: attempt,
+        rankRetryCount: retryCount,
+        rankCount: error.currentCount ?? 0,
+        requiredRankCount: error.requiredCount ?? expectedRankCount(componentName, settings)
+      });
+
+      if (componentIsActive(componentName)) {
+        await closeByJavaBackPoint(componentName, settings);
+      }
+
+      if (componentIsActive(componentName)) {
+        throw top100UiFatal(`${componentName} 데이터 정지 후 패널을 닫지 못했습니다.`);
+      }
+
+      await sleep(Math.max(0, Number(settings.rankDataRetryDelayMs ?? 700)));
+    }
+  }
+
+  throw lastError || new Error(`${componentName} 수집 재시도에 실패했습니다.`);
+}
+
 async function collectByClick(serverId, options = {}) {
   const settings = getSettings(options);
   let completed = false;
@@ -31512,29 +31624,31 @@ async function collectByClick(serverId, options = {}) {
     if (!componentIsActive("WorldServerTheaterPanel")) {
       throw top100UiFatal(`${serverId} Theater 활성 상태가 확인되지 않았습니다.`);
     }
-    const personalBaseline = prepareRankCapture("WorldServerPowerRank");
-    const personalOpen = await openRankPanelByJavaPoint("personal", settings);
-    const powerRank = await waitForRankList("WorldServerPowerRank", settings, personalBaseline);
+    const personalCapture = await collectRankPanelWithRetry("personal", settings);
+    const personalOpen = personalCapture.open;
+    const powerRank = personalCapture.rank;
     const players = powerRank.rows.map((row, index) => normalizePlayer(serverId, row, index));
     if (players.length < Number(settings.requiredPlayerCount ?? 100)) {
       throw new Error(`${serverId} 개인 랭킹 부족: ${players.length}/${settings.requiredPlayerCount ?? 100}`);
     }
     pushLog(`${serverId} 개인 랭킹 수집 확정: ${players.length}명`, {
-      personalOpen, rankElapsedMs: powerRank.elapsedMs, fingerprint: powerRank.fingerprint
+      personalOpen, rankElapsedMs: powerRank.elapsedMs, fingerprint: powerRank.fingerprint,
+      rankAttempt: personalCapture.attempt
     });
     const personalClose = await closeByJavaBackPoint("WorldServerPowerRank", settings);
     if (!componentIsActive("WorldServerTheaterPanel")) {
       throw top100UiFatal(`${serverId} 개인 랭킹 종료 후 Theater 소실`);
     }
-    const allianceBaseline = prepareRankCapture("WorldServerAlliancePowerRank");
-    const allianceOpen = await openRankPanelByJavaPoint("alliance", settings);
-    const allianceRank = await waitForRankList("WorldServerAlliancePowerRank", settings, allianceBaseline);
+    const allianceCapture = await collectRankPanelWithRetry("alliance", settings);
+    const allianceOpen = allianceCapture.open;
+    const allianceRank = allianceCapture.rank;
     const alliances = allianceRank.rows.map((row, index) => normalizeAlliance(serverId, row, index));
     if (alliances.length < Number(settings.requiredAllianceCount ?? 2)) {
       throw new Error(`${serverId} 길드 랭킹 부족: ${alliances.length}/${settings.requiredAllianceCount ?? 2}`);
     }
     pushLog(`${serverId} 길드 랭킹 수집 확정: ${alliances.length}개`, {
-      allianceOpen, rankElapsedMs: allianceRank.elapsedMs, fingerprint: allianceRank.fingerprint
+      allianceOpen, rankElapsedMs: allianceRank.elapsedMs, fingerprint: allianceRank.fingerprint,
+      rankAttempt: allianceCapture.attempt
     });
     const allianceClose = await closeByJavaBackPoint("WorldServerAlliancePowerRank", settings);
     const theaterClose = await exitTheaterByJavaBackPoint(settings);
@@ -34505,7 +34619,7 @@ function promptConfigure() {const current = getSettings();const result = configu
 function status() {const settings = getSettings();const state = getState();
 
 const st = {
-  version: "4.6.1-unified",
+  version: "4.6.2-unified",
   independent: false,
   settingsKey: SETTINGS_KEY,
   stateKey: STATE_KEY,
@@ -34862,7 +34976,7 @@ applyPanelVisibility();
 }
 function renderPanelSafe() {try {renderPanel();} catch {}}
 
-const api = {version: "4.6.4-top100-server-entry-diagnostic",independent: false,
+const api = {version: "4.6.5-top100-personal-rank-recovery",independent: false,
 
 configure,
 promptConfigure,
@@ -35937,8 +36051,130 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
 
 /* TOPWAR_STANDALONE_REWARDS_GENERATED */
 (() => {
+  // src/features/rewards/collect.js
+  var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function components() {
+    const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      if (n.activeInHierarchy !== false) out.push(...n._components || []);
+      stack.push(...n.children || []);
+    }
+    return out;
+  }
+  function rewardShareMatches(data, row) {
+    return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
+  }
+  var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
+  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read = components, wait = pause }) {
+    const owned = () => read().filter((c) => !before.has(c) && (c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData || (globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent"));
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (stopped() || busy()) return false;
+      const current = owned();
+      if (!current.length) return true;
+      for (const c of current.slice().reverse()) {
+        if (stopped() || busy()) return false;
+        if (c.node?.activeInHierarchy === false) continue;
+        const method = c._chatShareLinkData ? "close" : c._params?.addNode?.scriptName === "UserItemCityRewardTips" ? "onMaskCloseClick" : "onMaskNodeClick";
+        try {
+          if (typeof c[method] === "function") c[method]();
+        } catch {
+        }
+      }
+      await wait(250);
+    }
+    return !owned().length;
+  }
+  async function collectAndShareReward(row, channel, options) {
+    const before = new Set(components());
+    try {
+      return await collectReward(row, channel, options);
+    } catch (error) {
+      if (options.stopped() || rewardAutomationBusy()) throw error;
+      options.status("수집 실패 · 열린 창 정리 중");
+      const cleaned = await cleanupRewardWindows(before, options);
+      error.canContinue = cleaned;
+      throw error;
+    }
+  }
+  async function collectReward(row, channel, { move, stopped, status, beforeClaim = () => {
+  } }) {
+    const safe = () => {
+      if (stopped()) throw new Error("자동수집 중지");
+      if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
+    };
+    async function until(read, message) {
+      for (let i = 0; i < 60; i++) {
+        safe();
+        const value = read();
+        if (value) return value;
+        await pause(200);
+      }
+      throw new Error(message);
+    }
+    const api = globalThis.TOPWAR;
+    if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel || channel !== "공유 안 함" && !api?.clickNewChatListPanelButton)
+      throw new Error("보상 공유 기능이 준비되지 않았습니다.");
+    if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
+    const rewardPanel = () => components().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
+    if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
+    safe();
+    status("보상 위치로 이동 중");
+    await move(row);
+    safe();
+    const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
+    api.clickCanvasCenter();
+    const button = await until(() => components().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
+    safe();
+    if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+    beforeClaim();
+    status("보상 수령 요청 중");
+    button.awardClick();
+    const received = await until(() => {
+      if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
+      return rewardPanel();
+    }, "수령 성공을 확인하지 못했습니다.");
+    await pause(600);
+    safe();
+    received.onMaskCloseClick();
+    await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
+    if (channel === "공유 안 함") {
+      status("보상 수령 완료 · 공유 안 함");
+      return;
+    }
+    const share = await until(() => components().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
+    safe();
+    status(`${channel} 공유 준비 중`);
+    share.awardClick();
+    const chat = await until(() => components().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
+    safe();
+    if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
+    if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
+    await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
+    status(`수령 완료 · ${channel} 공유 요청 완료`);
+  }
+
+  // src/features/rewards/user-interruption.js
+  function installUserInterruption(target, { active, stop }) {
+    const interrupt = (event) => {
+      if (!event.isTrusted || !active()) return;
+      const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
+      if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
+      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
+      stop(event);
+    };
+    const events = ["pointerdown", "wheel", "keydown"];
+    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
+    return () => {
+      for (const name of events) target.removeEventListener(name, interrupt, true);
+    };
+  }
+
   // src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
+  var rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
   var SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
   function normalizeRewards(data, now = Date.now()) {
     if (!Array.isArray(data?.locations)) throw new Error("보상 목록 형식이 올바르지 않습니다.");
@@ -35953,9 +36189,12 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     }
     return [...unique.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
   }
-  async function loadRewards(fetcher = fetch) {
+  async function loadRewards(fetcher = fetch, signal) {
     for (const [index, url] of SOURCES.entries()) {
+      signal?.throwIfAborted();
       const controller = new AbortController();
+      const abort = () => controller.abort();
+      signal?.addEventListener("abort", abort, { once: true });
       const timeout = setTimeout(() => controller.abort(), 1e4);
       try {
         const response = await fetcher(`${url}?t=${Date.now()}`, { credentials: "omit", cache: "no-store", signal: controller.signal });
@@ -35963,9 +36202,11 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
         const data = await response.json();
         return { rows: normalizeRewards(data), fallback: index > 0 };
       } catch (error) {
+        signal?.throwIfAborted();
         if (index === SOURCES.length - 1) throw error;
       } finally {
         clearTimeout(timeout);
+        signal?.removeEventListener("abort", abort);
       }
     }
   }
@@ -35987,21 +36228,127 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     if (!result?.ok) throw new Error("해당 서버·좌표 이동을 확인하지 못했습니다. 다시 시도하세요.");
     return result;
   }
-  function createRewardsPage() {
+  function createRewardsPage({ move = moveToReward } = {}) {
     const page = document.createElement("section");
     page.className = "tw-all-page";
     page.dataset.page = "rewards";
-    page.innerHTML = `<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
-    <input aria-label="보상 서버 번호" placeholder="전체 서버" type="number" min="1" style="width:90px">
+    page.innerHTML = `<style>
+    .tw-reward-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:6px}
+    .tw-reward-controls input,.tw-reward-controls select,.tw-reward-controls button{box-sizing:border-box;min-width:0;width:100%!important;height:32px!important;margin:0!important;padding:0 8px!important;border:1px solid #43516a;border-radius:6px;background:#243247;color:#e0eafa;font-size:11px;line-height:normal;white-space:nowrap}
+    .tw-reward-controls button{cursor:pointer;background:#2c4667}
+    .tw-reward-controls button:disabled{opacity:.55;cursor:default}
+    .tw-reward-controls [hidden]{display:none!important}
+    .tw-reward-controls [data-restore]{grid-column:1/-1}
+    .tw-reward-row button{flex:none;height:28px!important;margin:0!important;border-radius:5px;font-size:11px;cursor:pointer}
+    .tw-reward-row [data-move]{width:44px!important;padding:0!important;border:1px solid #476d9a;background:#294f7d;color:#edf5ff}
+    .tw-reward-row [data-remove]{width:28px!important;padding:0!important;border:1px solid #5d4550;background:#392833;color:#efadb7;font-size:17px}
+  </style><div class="tw-reward-controls">
+    <input aria-label="보상 서버 번호" placeholder="전체 서버" type="number" min="1">
     <select aria-label="보상 종류"><option value="">전체 보상</option></select>
     <button type="button">새로고침</button>
-    <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button></div>
+    <button type="button" data-auto-refresh aria-pressed="false">자동 갱신 OFF</button>
+    <button type="button" data-restore hidden>제거한 보상 복원</button></div>
+    <div class="tw-reward-controls"><button type="button" data-collect aria-pressed="false">자동수집 OFF</button><select data-channel aria-label="자동수집 공유 채널"><option>길드</option><option>월드</option><option>공유 안 함</option></select></div>
+    <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">자동수집: 기존 목록부터 확인하고 새 보상도 계속 수령·공유</div>
     <div data-status role="status" style="font-size:11px;margin-bottom:6px"></div>
-    <div data-list style="max-height:55vh;overflow:auto"></div>`;
+    <div style="font-size:10px;color:#94a3b8;margin-bottom:6px">최근 발견 순 · 목록 안에서 스크롤</div>
+    <div data-list tabindex="0" aria-label="최근 발견 순 보상 목록" style="height:min(280px,45vh);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid #354154;border-radius:8px;background:#151e2b;padding:0 6px"></div>`;
     const server = page.querySelector("input"), type = page.querySelector("select");
     const refresh = page.querySelector("button"), status = page.querySelector("[data-status]");
     const list = page.querySelector("[data-list]");
     const autoRefresh = page.querySelector("[data-auto-refresh]");
+    const restore = page.querySelector("[data-restore]");
+    const collectButton = page.querySelector("[data-collect]"), channel = page.querySelector("[data-channel]");
+    try {
+      channel.value = localStorage.getItem("TOPWAR_REWARD_SHARE_CHANNEL") || "길드";
+    } catch {
+    }
+    if (!["월드", "길드", "공유 안 함"].includes(channel.value)) channel.value = "길드";
+    channel.addEventListener("change", () => {
+      try {
+        localStorage.setItem("TOPWAR_REWARD_SHARE_CHANNEL", channel.value);
+      } catch {
+      }
+    });
+    let collecting = false, baseline = false, arming = false, generation = 0;
+    const queue = [], observed = /* @__PURE__ */ new Set();
+    const stopCollect = () => {
+      collecting = false;
+      arming = false;
+      generation++;
+      queue.length = 0;
+      collectButton.textContent = "자동수집 OFF";
+      collectButton.setAttribute("aria-pressed", "false");
+      collectButton.style.background = "";
+      channel.disabled = false;
+    };
+    let interruptedCollectClick = false;
+    const removeUserInterruption = installUserInterruption(window, {
+      active: () => collecting || arming,
+      stop: (event) => {
+        interruptedCollectClick = event.type === "pointerdown" && event.composedPath().includes(collectButton);
+        stopCollect();
+        status.textContent = "직접 조작 감지 · 자동수집 중지";
+      }
+    });
+    async function processQueue() {
+      if (!collecting || moving) return;
+      if (rewardAutomationBusy()) {
+        status.textContent = `다른 조사 종료 대기 · 보상 ${queue.length}개 대기`;
+        return;
+      }
+      let row;
+      while (queue.length) {
+        const candidate = queue.shift();
+        if (candidate.end <= Date.now() || hidden[rewardKey(candidate)] > Date.now() || server.value && candidate.serverId !== Number(server.value) || type.value && String(candidate.cityReward.itemId) !== type.value || localStorage.getItem(`TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(candidate)}`)) continue;
+        row = candidate;
+        break;
+      }
+      if (!row) {
+        status.textContent = "처리할 미수령 보상 없음 · 새 보상 대기 중";
+        return;
+      }
+      const run = generation;
+      moving = true;
+      render();
+      try {
+        const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
+        await collectAndShareReward(row, channel.value, {
+          move,
+          stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+          beforeClaim: () => localStorage.setItem(id, String(row.end)),
+          status: (message) => {
+            status.textContent = message;
+          }
+        });
+      } catch (error) {
+        if (!collecting || generation !== run || lifetime.signal.aborted) return;
+        if (error.canContinue) status.textContent = `${error.message} · 창 정리 완료, 다음 보상 진행`;
+        else {
+          stopCollect();
+          status.textContent = `${error.message} · 자동수집 중지`;
+        }
+      } finally {
+        moving = false;
+        render();
+      }
+    }
+    const hiddenKey = "TOPWAR_HIDDEN_REWARDS_V1";
+    let hidden = {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(hiddenKey) || "{}");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) hidden = saved;
+    } catch {
+    }
+    function saveHidden() {
+      const now = Date.now();
+      hidden = Object.fromEntries(Object.entries(hidden).filter(([, end]) => Number.isFinite(end) && end > now));
+      try {
+        localStorage.setItem(hiddenKey, JSON.stringify(hidden));
+      } catch {
+      }
+    }
+    saveHidden();
     for (const [id, label] of Object.entries(REWARD_TYPES)) {
       const option = document.createElement("option");
       option.value = id;
@@ -36010,18 +36357,20 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     }
     let rows = [], loading = false, moving = false, loaded = false;
     let autoTimer = null;
+    const lifetime = new AbortController();
     const seenRewards = /* @__PURE__ */ new Map();
-    const rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
     function render() {
+      restore.hidden = !Object.values(hidden).some((end) => end > Date.now());
       list.replaceChildren();
-      const visible = rows.filter((row) => row.end > Date.now() && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value));
+      const visible = rows.filter((row) => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
       if (!visible.length) {
         list.textContent = loaded ? "표시할 보상이 없습니다." : "보상 목록을 불러오세요.";
         return;
       }
       for (const row of visible) {
         const line = document.createElement("div");
-        line.style.cssText = "display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #444";
+        line.className = "tw-reward-row";
+        line.style.cssText = "box-sizing:border-box;height:56px;display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #303e51";
         const isNew = (seenRewards.get(rewardKey(row))?.highlightUntil ?? 0) > Date.now();
         if (isNew) line.style.cssText += ";background:#493b16;border-left:3px solid #facc15;padding-left:6px;border-radius:4px";
         const label = document.createElement("span");
@@ -36037,13 +36386,15 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
         const button = document.createElement("button");
         button.textContent = "이동";
         button.disabled = moving;
+        button.type = "button";
+        button.dataset.move = "true";
         button.addEventListener("click", async () => {
           if (moving) return;
           moving = true;
           render();
           status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 중…`;
           try {
-            await moveToReward(row);
+            await move(row);
             status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 완료`;
           } catch (error) {
             status.textContent = error.message;
@@ -36052,17 +36403,29 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
             render();
           }
         });
-        line.append(label, button);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.title = "내 목록에서 제거";
+        remove.setAttribute("aria-label", `S${row.serverId} (${row.x}, ${row.y}) 보상 제거`);
+        remove.dataset.remove = "true";
+        remove.addEventListener("click", () => {
+          hidden[rewardKey(row)] = row.end;
+          saveHidden();
+          render();
+          status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 내 목록에서 제거됨`;
+        });
+        line.append(label, button, remove);
         list.append(line);
       }
     }
     async function reload() {
-      if (loading) return;
+      if (loading || lifetime.signal.aborted) return;
       loading = true;
       refresh.disabled = true;
       status.textContent = "보상 목록 불러오는 중…";
       try {
-        const result = await loadRewards();
+        const result = await loadRewards(fetch, lifetime.signal);
         const now = Date.now();
         for (const [key, value] of seenRewards) if (value.end <= now) seenRewards.delete(key);
         for (const row of result.rows) {
@@ -36071,6 +36434,16 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
         }
         rows = result.rows;
         loaded = true;
+        if (collecting) {
+          baseline = true;
+          for (const row of rows) {
+            const key = rewardKey(row);
+            if (!observed.has(key)) {
+              observed.add(key);
+              queue.push(row);
+            }
+          }
+        }
         status.textContent = `${rows.length}개 · ${(/* @__PURE__ */ new Date()).toLocaleTimeString()} 갱신 · ${result.fallback ? "저장본 (최신 조회 실패·반영 지연 가능)" : "최신 보상 목록"}`;
       } catch {
         status.textContent = "목록을 불러오지 못했습니다. 새로고침으로 다시 시도하세요.";
@@ -36081,6 +36454,44 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       }
     }
     refresh.addEventListener("click", reload);
+    collectButton.addEventListener("click", async () => {
+      if (interruptedCollectClick) {
+        interruptedCollectClick = false;
+        return;
+      }
+      if (collecting || arming) {
+        stopCollect();
+        status.textContent = "자동수집 중지";
+        return;
+      }
+      if (moving || loading) {
+        status.textContent = "현재 이동·목록 조회가 끝난 뒤 켜주세요.";
+        return;
+      }
+      arming = true;
+      collecting = true;
+      baseline = false;
+      generation++;
+      observed.clear();
+      queue.length = 0;
+      channel.disabled = true;
+      collectButton.textContent = "자동수집 ON · 중지";
+      collectButton.setAttribute("aria-pressed", "true");
+      collectButton.style.background = "#15803d";
+      await reload();
+      arming = false;
+      if (!baseline && collecting) {
+        stopCollect();
+        status.textContent = "기준 목록 조회 실패 · 자동수집을 켜지 못했습니다.";
+      }
+      if (collecting) void processQueue();
+    });
+    restore.addEventListener("click", () => {
+      hidden = {};
+      saveHidden();
+      render();
+      status.textContent = "제거한 보상을 복원했습니다.";
+    });
     autoRefresh.addEventListener("click", () => {
       if (autoTimer !== null) {
         clearInterval(autoTimer);
@@ -36115,6 +36526,25 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
       }
       if (!page.hidden && !moving) render();
     }, 1e4);
+    const collectTimer = setInterval(() => {
+      if (!page.isConnected) {
+        stopCollect();
+        removeUserInterruption();
+        clearInterval(collectTimer);
+        return;
+      }
+      if (!collecting || arming || moving) return;
+      if (queue.length) void processQueue();
+      else void reload();
+    }, 1e4);
+    page.destroy = () => {
+      removeUserInterruption();
+      stopCollect();
+      clearInterval(collectTimer);
+      lifetime.abort();
+      clearInterval(autoTimer);
+      clearInterval(timer);
+    };
     return page;
   }
 
