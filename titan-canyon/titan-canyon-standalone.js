@@ -1,7 +1,10 @@
-// Titan Canyon Standalone v1.2.0 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
+// Titan Canyon Standalone v1.2.1 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
 (() => {
   const G = globalThis;
-  if (document.getElementById('tc-standalone-register')) return;
+  const previous = document.getElementById('tc-standalone-register');
+  if (previous && [...previous.querySelectorAll('button')].some(b => b.textContent === '참가자 화면 열기' && b.disabled)) throw Error('화면 이동이 끝난 뒤 다시 실행해주세요.');
+  const drafts = previous ? [...previous.querySelectorAll('textarea')].map(el => el.value) : [];
+  previous?.remove();
   const norm = s => String(s).trim().normalize('NFC');
   const names = s => [...new Set(s.split(/[,\s]+/u).map(norm).filter(Boolean))];
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -244,13 +247,14 @@
   button('닫기', () => box.remove());
   box.append(output);
   const content = document.createElement('div');
+  content.id = 'tc-standalone-content';
   for (const child of [...box.children]) if (child !== title && child !== style) content.append(child);
   const header = document.createElement('div');
   header.style.cssText = 'display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#172132;z-index:1';
   title.style.cssText = 'flex:1;cursor:move;touch-action:none;user-select:none;font-size:14px;padding:8px 0';
   title.title = '드래그하여 이동';
   const minimize = document.createElement('button');
-  minimize.textContent = '최소화'; minimize.title = '제목줄만 표시';
+  minimize.type = 'button'; minimize.textContent = '최소화'; minimize.title = '제목줄만 표시';
   minimize.style.cssText = 'flex:none;margin:0;font-size:12px;padding:6px';
   header.append(title, minimize); box.append(header, content); document.body.append(box);
   function position(left, top) {
@@ -271,11 +275,27 @@
     position(event.clientX - drag.x, event.clientY - drag.y);
   };
   title.onpointerup = title.onpointercancel = title.onlostpointercapture = () => { drag = null; };
-  minimize.onclick = () => {
-    const collapsed = content.style.display !== 'none';
-    content.style.display = collapsed ? 'none' : '';
+  let collapsed = false, lastPointerToggle = -Infinity;
+  function toggleMinimize() {
+    collapsed = !collapsed;
+    content.hidden = collapsed;
+    content.style.setProperty('display', collapsed ? 'none' : 'block', 'important');
     minimize.textContent = collapsed ? '펼치기' : '최소화';
     minimize.title = collapsed ? '입력창 다시 표시' : '제목줄만 표시';
     const rect = box.getBoundingClientRect(); position(rect.left, rect.top);
+  }
+  minimize.onpointerup = event => {
+    if (event.button !== 0) return;
+    event.preventDefault(); event.stopPropagation();
+    lastPointerToggle = Date.now(); toggleMinimize();
   };
+  minimize.onclick = event => {
+    event.preventDefault(); event.stopPropagation();
+    if (event.detail === 0 || Date.now() - lastPointerToggle > 600) toggleMinimize();
+  };
+  // 게임의 전역 입력 처리기로 UI 조작 이벤트가 전달되지 않게 합니다.
+  for (const name of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend']) {
+    box.addEventListener(name, event => event.stopPropagation());
+  }
+  inputs.forEach((el, i) => { if (drafts[i] !== undefined) el.value = drafts[i]; });
 })();

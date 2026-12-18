@@ -39,7 +39,9 @@ function setup({ rows, initial = [[], []], limit = 30, refuseClear = false }) {
   const selected = initial.map(list => new Set(list));
   const elements = [];
   const createElement = tag => {
-    const e = { tag, style: {}, value: '', children: [], append(...children) { this.children.push(...children); }, remove() {} };
+    const e = { tag, style: { setProperty(k, v) { this[k] = v; } }, value: '', children: [],
+      addEventListener() {}, getBoundingClientRect() { return { left: 16, top: 16, width: 360, height: 80 }; },
+      append(...children) { for (const c of children) { if (c.parent) c.parent.children = c.parent.children.filter(x => x !== c); c.parent = this; this.children.push(c); } }, remove() {} };
     elements.push(e); return e;
   };
   const cellNode = { activeInHierarchy: true, children: [] };
@@ -67,9 +69,10 @@ function setup({ rows, initial = [[], []], limit = 30, refuseClear = false }) {
     document: { getElementById() { return null; }, createElement, body: createElement('body') },
     cc: { director: { getScene: () => panelNode }, isValid: () => true, js: { getClassName: c => c.type } },
     console: { error() {} },
+    innerWidth: 1200, innerHeight: 900,
   });
   return {
-    selected, cell, get saves() { return saves; },
+    selected, cell, elements, get saves() { return saves; },
     clear() {
       elements.find(e => e.textContent === '전체 체크 해제').onclick();
       return elements.find(e => e.tag === 'pre').textContent;
@@ -82,6 +85,20 @@ function setup({ rows, initial = [[], []], limit = 30, refuseClear = false }) {
   };
 }
 const rows = [{ uid: 1, name: '하나' }, { uid: 2, name: '둘' }, { uid: 3, name: '셋' }];
+test('pointer minimize hides all controls, synthetic click does not reopen, keyboard restores drafts', () => {
+  const app = setup({ rows });
+  const b = app.elements.find(e => e.textContent === '최소화');
+  const content = app.elements.find(e => e.id === 'tc-standalone-content');
+  const input = app.elements.find(e => e.tag === 'textarea'); input.value = '하나 둘';
+  assert.ok(content.children.includes(input.parent));
+  const event = { button: 0, detail: 1, preventDefault() {}, stopPropagation() {} };
+  b.onpointerup(event); b.onclick(event);
+  assert.equal(content.hidden, true); assert.equal(content.style.display, 'none');
+  assert.equal(b.textContent, '펼치기');
+  b.onclick({ ...event, detail: 0 });
+  assert.equal(content.hidden, false); assert.equal(content.style.display, 'block');
+  assert.equal(input.value, '하나 둘');
+});
 test('spaces, tabs, commas and newlines all separate people', () => {
   const app = setup({ rows });
   assert.match(app.run(' 하나  둘\t셋,\n하나 '), /추가 선택 3명/);
