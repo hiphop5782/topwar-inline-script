@@ -35,7 +35,7 @@ test('opens activity, canyon, management and selected legion without submitting 
   scene._components = [main]; main._data.signedList[1].battleBT = 0;
   await assert.rejects(context.openEditorTest(1, () => {}), /참가 신청/);
 });
-function setup({ rows, initial = [[], []], limit = 30 }) {
+function setup({ rows, initial = [[], []], limit = 30, refuseClear = false }) {
   const selected = initial.map(list => new Set(list));
   const elements = [];
   const createElement = tag => {
@@ -54,7 +54,7 @@ function setup({ rows, initial = [[], []], limit = 30 }) {
     },
     clickToggle(_, role) {
       const set = selected[Number(role)], uid = this._data.uid;
-      if (set.has(uid)) set.delete(uid);
+      if (set.has(uid)) { if (!refuseClear) set.delete(uid); }
       else if (set.size < limit) set.add(uid);
     },
   };
@@ -70,6 +70,10 @@ function setup({ rows, initial = [[], []], limit = 30 }) {
   });
   return {
     selected, cell, get saves() { return saves; },
+    clear() {
+      elements.find(e => e.textContent === '전체 체크 해제').onclick();
+      return elements.find(e => e.tag === 'pre').textContent;
+    },
     run(a, b = '') {
       const areas = elements.filter(e => e.tag === 'textarea'); areas[0].value = a; areas[1].value = b;
       elements.find(e => e.textContent === '추가 후 완료').onclick();
@@ -78,6 +82,26 @@ function setup({ rows, initial = [[], []], limit = 30 }) {
   };
 }
 const rows = [{ uid: 1, name: '하나' }, { uid: 2, name: '둘' }, { uid: 3, name: '셋' }];
+test('spaces, tabs, commas and newlines all separate people', () => {
+  const app = setup({ rows });
+  assert.match(app.run(' 하나  둘\t셋,\n하나 '), /추가 선택 3명/);
+  assert.deepEqual([...app.selected[0]], [1, 2, 3]);
+});
+test('clear includes offscreen members in both roles, does not save, and allows new registration', () => {
+  const app = setup({ rows, initial: [[1, 2], [3]] });
+  assert.match(app.clear(), /전체 체크 3개 해제/);
+  assert.equal(app.selected[0].size + app.selected[1].size, 0);
+  assert.equal(app.saves, 0);
+  assert.equal(app.cell._data, rows[0]); assert.equal(app.cell._index, 7);
+  assert.match(app.clear(), /전체 체크 0개 해제/);
+  assert.match(app.run('셋'), /추가 선택 1명/);
+});
+test('failed deselection reports failure instead of success or saving', () => {
+  const app = setup({ rows, initial: [[1], [2]], refuseClear: true });
+  assert.match(app.clear(), /체크 해제 실패/);
+  assert.equal(app.saves, 0);
+  assert.deepEqual([...app.selected[0]], [1]);
+});
 test('comma and newline input preserves decorated names and deduplicates entries', () => {
   const decorated = ['ＫＩＤ³²²³', 'SUNNY☀️', 'Ko͡oLྀ✨', '한성❤야르'];
   const app = setup({ rows: decorated.map((name, uid) => ({ uid, name })) });

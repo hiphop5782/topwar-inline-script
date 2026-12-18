@@ -1,9 +1,9 @@
-// Titan Canyon Standalone v1.0.0 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
+// Titan Canyon Standalone v1.1.0 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
 (() => {
   const G = globalThis;
   if (document.getElementById('tc-standalone-register')) return;
   const norm = s => String(s).trim().normalize('NFC');
-  const names = s => [...new Set(s.split(/[,\r\n]+/).map(norm).filter(Boolean))];
+  const names = s => [...new Set(s.split(/[,\s]+/u).map(norm).filter(Boolean))];
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   function nodes() {
     const scene = G.cc?.director?.getScene();
@@ -111,7 +111,7 @@
   }
   function plan(panel, official, reserve) {
     const input = [names(official), names(reserve)];
-    if (!input.flat().length) throw Error('이름을 쉼표 또는 줄바꿈으로 구분해 입력해주세요.');
+    if (!input.flat().length) throw Error('이름을 쉼표·띄어쓰기·줄바꿈으로 구분해 입력해주세요.');
     const overlap = input[0].filter(n => input[1].includes(n));
     if (overlap.length) throw Error('정식·예비에 동시에 입력됨: ' + overlap.join(', '));
     if (!Array.isArray(panel._data)) throw Error('멤버 목록이 아직 로딩되지 않았습니다.');
@@ -133,6 +133,34 @@
     });
     if (errors.length) throw Error(errors.join('\n'));
     return tasks;
+  }
+  function clearSelection() {
+    const panel = findPanel();
+    if (!Array.isArray(panel._data) || !panel._data.some(r => r.uid != null)) throw Error('멤버 목록 로딩 후 실행해주세요.');
+    // 화면에 보이는 행이나 검색 결과(_tempData)가 아닌 전체 멤버 데이터 사용.
+    const rows = [...new Map(panel._data.filter(r => r.uid != null).map(r => [String(r.uid), r])).values()];
+    let cleared = 0;
+    try {
+      withCell(panel, cell => {
+        for (const row of rows) {
+          for (const role of [0, 1]) {
+            cell.UpdateItem(row, 0);
+            if (!(role === 0 ? cell.checkTag.active : cell.subCheckTag.active)) continue;
+            cell.clickToggle(null, String(role));
+            cell.UpdateItem(row, 0);
+            if (role === 0 ? cell.checkTag.active : cell.subCheckTag.active) throw Error(`${row.name || row.uid}: 체크 해제 실패`);
+            cleared++;
+          }
+        }
+        for (const row of rows) {
+          cell.UpdateItem(row, 0);
+          if (cell.checkTag.active || cell.subCheckTag.active) throw Error('선택이 남아 있습니다. 게임 화면을 확인해주세요.');
+        }
+      });
+    } catch (error) {
+      throw Error(`${cleared}개 해제 후 중단: ${error.message}\n저장하지 않았습니다. 현재 선택 상태를 확인해주세요.`);
+    } finally { panel.updatePersonLabel(); }
+    return `정식·예비 전체 체크 ${cleared}개 해제. 아직 저장하지 않았습니다.\n새 명단을 추가하거나, 빈 명단으로 저장하려면 게임의 완료 버튼을 누르세요.`;
   }
   function run(official, reserve) {
     const panel = findPanel(), tasks = plan(panel, official, reserve), added = [];
@@ -171,7 +199,7 @@
   box.style.cssText = 'position:fixed;right:16px;top:16px;width:min(360px,calc(100vw - 32px));box-sizing:border-box;max-height:90vh;overflow:auto;background:#172132;color:white;padding:16px;z-index:2147483647;border:1px solid #7594bd;border-radius:10px;font:14px sans-serif;box-shadow:0 4px 24px #0008';
   const style = document.createElement('style'); style.textContent = '#tc-standalone-register *{box-sizing:border-box}#tc-standalone-register button,#tc-standalone-register select{font:13px sans-serif;border:1px solid #526786;border-radius:6px;padding:8px;margin:4px 4px 8px 0;background:#253b59;color:#fff;cursor:pointer}#tc-standalone-register button:disabled{opacity:.5;cursor:wait}#tc-standalone-register textarea{background:#101a2a;color:#fff;border:1px solid #526786;border-radius:6px;padding:8px;resize:vertical;font:14px sans-serif}#tc-standalone-register label{display:block;margin-top:8px}'; box.append(style);
   const title = document.createElement('strong'); title.textContent = '거인의협곡 참가자 등록 · 독립형'; box.append(title);
-  const hint = document.createElement('p'); hint.textContent = '바깥 화면에서는 군단을 선택하고 참가자 화면 열기를 누르세요. 이름은 쉼표 또는 줄바꿈으로 구분합니다. 기존 선택은 유지됩니다.'; box.append(hint);
+  const hint = document.createElement('p'); hint.textContent = '바깥 화면에서는 군단을 선택하고 참가자 화면 열기를 누르세요. 쉼표·띄어쓰기·줄바꿈은 모두 사람 구분자입니다. 전체 체크 해제는 현재 편집 중인 군단의 정식·예비 선택을 해제합니다.'; box.append(hint);
   const legionSelect = document.createElement('select');
   for (const [value, label] of [['0', '1군단'], ['1', '2군단']]) {
     const option = document.createElement('option'); option.value = value; option.textContent = label; legionSelect.append(option);
@@ -187,7 +215,7 @@
   let submitted = false;
   function button(label, action) {
     const b = document.createElement('button'); b.textContent = label; b.style.marginRight = '6px';
-    b.onclick = () => { try { action(); } catch (e) { output.textContent = e.message; console.error(e); } };
+    b.onclick = () => { if (open.disabled) return; try { action(); } catch (e) { output.textContent = e.message; console.error(e); } };
     box.append(b); return b;
   }
   button('이름 확인', () => {
@@ -198,6 +226,10 @@
     if (submitted) return;
     output.textContent = run(inputs[0].value, inputs[1].value);
     submitted = true; register.disabled = true;
+  });
+  button('전체 체크 해제', () => {
+    output.textContent = clearSelection();
+    submitted = false; register.disabled = false;
   });
   open.onclick = async () => {
     if (open.disabled) return;
