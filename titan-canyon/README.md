@@ -22,4 +22,6 @@ fetch('https://raw.githubusercontent.com/hiphop5782/topwar-inline-script/codex/c
 
 올인원과 독립 창을 함께 사용할 경우 같은 참가 명단을 동시에 편집하지 마세요. 창의 **닫기**는 독립 UI만 제거합니다.
 
+제목을 드래그하면 창을 이동할 수 있습니다. **최소화**를 누르면 제목줄만 남고, **펼치기**로 복원하면 입력한 명단과 진행 결과가 유지됩니다.
+
 검증: `node --test titan-canyon/standalone.test.mjs`를 실행하면 올인원 전역값 없이 자동 진입과 등록을 모의 검증합니다.

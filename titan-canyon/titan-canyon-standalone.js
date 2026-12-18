@@ -1,4 +1,4 @@
-// Titan Canyon Standalone v1.1.0 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
+// Titan Canyon Standalone v1.2.0 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
 (() => {
   const G = globalThis;
   if (document.getElementById('tc-standalone-register')) return;
@@ -242,5 +242,40 @@
     finally { open.disabled = false; register.disabled = submitted; legionSelect.disabled = false; }
   };
   button('닫기', () => box.remove());
-  box.append(output); document.body.append(box);
+  box.append(output);
+  const content = document.createElement('div');
+  for (const child of [...box.children]) if (child !== title && child !== style) content.append(child);
+  const header = document.createElement('div');
+  header.style.cssText = 'display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#172132;z-index:1';
+  title.style.cssText = 'flex:1;cursor:move;touch-action:none;user-select:none;font-size:14px;padding:8px 0';
+  title.title = '드래그하여 이동';
+  const minimize = document.createElement('button');
+  minimize.textContent = '최소화'; minimize.title = '제목줄만 표시';
+  minimize.style.cssText = 'flex:none;margin:0;font-size:12px;padding:6px';
+  header.append(title, minimize); box.append(header, content); document.body.append(box);
+  function position(left, top) {
+    const rect = box.getBoundingClientRect();
+    box.style.right = 'auto';
+    box.style.left = Math.max(0, Math.min(left, G.innerWidth - rect.width)) + 'px';
+    box.style.top = Math.max(0, Math.min(top, G.innerHeight - rect.height)) + 'px';
+  }
+  let drag = null;
+  title.onpointerdown = event => {
+    if (event.button !== 0) return;
+    const rect = box.getBoundingClientRect();
+    drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
+    title.setPointerCapture(event.pointerId); event.preventDefault();
+  };
+  title.onpointermove = event => {
+    if (drag?.id !== event.pointerId) return;
+    position(event.clientX - drag.x, event.clientY - drag.y);
+  };
+  title.onpointerup = title.onpointercancel = title.onlostpointercapture = () => { drag = null; };
+  minimize.onclick = () => {
+    const collapsed = content.style.display !== 'none';
+    content.style.display = collapsed ? 'none' : '';
+    minimize.textContent = collapsed ? '펼치기' : '최소화';
+    minimize.title = collapsed ? '입력창 다시 표시' : '제목줄만 표시';
+    const rect = box.getBoundingClientRect(); position(rect.left, rect.top);
+  };
 })();
