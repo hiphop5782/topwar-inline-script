@@ -19844,6 +19844,7 @@ TOPWAR.clearThiefQueue()
 
     header.addEventListener("click", () => {
       folded = !folded;
+      panel.dataset.folded = String(folded);
       body.style.display = folded ? "none" : "block";
       fold.textContent = folded ? "펼치기" : "접기";
     });

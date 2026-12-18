@@ -19854,6 +19854,7 @@ TOPWAR.clearThiefQueue()
 
     header.addEventListener("click", () => {
       folded = !folded;
+      panel.dataset.folded = String(folded);
       body.style.display = folded ? "none" : "block";
       fold.textContent = folded ? "펼치기" : "접기";
     });
@@ -76884,6 +76885,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     style.id = "topwar-allinone-ui-style";
     style.textContent = `
     #${PANEL_ID} { width:min(350px,calc(100vw - 42px)) !important;max-height:calc(100vh - 12px) !important; }
+    #${PANEL_ID}[data-folded="true"] { width:max-content !important;max-width:calc(100vw - 42px); }
+    #${PANEL_ID}[data-folded="true"] #tw26-header { gap:8px;white-space:nowrap; }
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
