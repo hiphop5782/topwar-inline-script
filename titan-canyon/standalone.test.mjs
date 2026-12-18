@@ -87,14 +87,15 @@ function setup({ rows, initial = [[], []], limit = 30, refuseClear = false }) {
 const rows = [{ uid: 1, name: '하나' }, { uid: 2, name: '둘' }, { uid: 3, name: '셋' }];
 test('pointer minimize hides all controls, synthetic click does not reopen, keyboard restores drafts', () => {
   const app = setup({ rows });
-  const b = app.elements.find(e => e.textContent === '최소화');
+  const b = app.elements.find(e => e.ariaLabel === '최소화');
   const content = app.elements.find(e => e.id === 'tc-standalone-content');
   const input = app.elements.find(e => e.tag === 'textarea'); input.value = '하나 둘';
   assert.ok(content.children.includes(input.parent));
   const event = { button: 0, detail: 1, preventDefault() {}, stopPropagation() {} };
   b.onpointerup(event); b.onclick(event);
   assert.equal(content.hidden, true); assert.equal(content.style.display, 'none');
-  assert.equal(b.textContent, '펼치기');
+  assert.equal(b.textContent, '□');
+  assert.equal(b.ariaLabel, '펼치기');
   b.onclick({ ...event, detail: 0 });
   assert.equal(content.hidden, false); assert.equal(content.style.display, 'block');
   assert.equal(input.value, '하나 둘');

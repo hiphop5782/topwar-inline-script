@@ -1,4 +1,4 @@
-// Titan Canyon Standalone v1.2.1 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
+// Titan Canyon Standalone v1.2.2 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
 (() => {
   const G = globalThis;
   const previous = document.getElementById('tc-standalone-register');
@@ -244,19 +244,22 @@
     } catch (error) { output.textContent = error.message; }
     finally { open.disabled = false; register.disabled = submitted; legionSelect.disabled = false; }
   };
-  button('닫기', () => box.remove());
   box.append(output);
   const content = document.createElement('div');
   content.id = 'tc-standalone-content';
   for (const child of [...box.children]) if (child !== title && child !== style) content.append(child);
   const header = document.createElement('div');
   header.style.cssText = 'display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#172132;z-index:1';
-  title.style.cssText = 'flex:1;cursor:move;touch-action:none;user-select:none;font-size:14px;padding:8px 0';
+  title.style.cssText = 'flex:1;min-width:0;cursor:move;touch-action:none;user-select:none;font-size:14px;padding:8px 0';
   title.title = '드래그하여 이동';
   const minimize = document.createElement('button');
-  minimize.type = 'button'; minimize.textContent = '최소화'; minimize.title = '제목줄만 표시';
-  minimize.style.cssText = 'flex:none;margin:0;font-size:12px;padding:6px';
-  header.append(title, minimize); box.append(header, content); document.body.append(box);
+  minimize.type = 'button'; minimize.textContent = '−'; minimize.title = '최소화'; minimize.ariaLabel = '최소화';
+  minimize.style.cssText = 'flex:none;margin:0;width:28px;height:28px;font-size:20px;line-height:20px;padding:0';
+  const close = document.createElement('button');
+  close.type = 'button'; close.textContent = '×'; close.title = '닫기'; close.ariaLabel = '닫기';
+  close.style.cssText = minimize.style.cssText;
+  close.onclick = event => { event.preventDefault(); event.stopPropagation(); box.remove(); };
+  header.append(title, minimize, close); box.append(header, content); document.body.append(box);
   function position(left, top) {
     const rect = box.getBoundingClientRect();
     box.style.right = 'auto';
@@ -280,8 +283,8 @@
     collapsed = !collapsed;
     content.hidden = collapsed;
     content.style.setProperty('display', collapsed ? 'none' : 'block', 'important');
-    minimize.textContent = collapsed ? '펼치기' : '최소화';
-    minimize.title = collapsed ? '입력창 다시 표시' : '제목줄만 표시';
+    minimize.textContent = collapsed ? '□' : '−';
+    minimize.title = minimize.ariaLabel = collapsed ? '펼치기' : '최소화';
     const rect = box.getBoundingClientRect(); position(rect.left, rect.top);
   }
   minimize.onpointerup = event => {
