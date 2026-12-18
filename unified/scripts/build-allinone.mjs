@@ -37,7 +37,7 @@ const standaloneRewards = await build({
 await writeFile(scannerPath, `${scannerSource}\n\n${rewardMarker}\n${standaloneRewards.outputFiles[0].text}`, "utf8");
 
 const modules = [
-  ["titanCanyonRegister", "information/titan-canyon-register.js"],
+  ["titanCanyonRegister", "titan-canyon/titan-canyon-standalone.js"],
   ["characterTools", "information/auto-scraping-with-ui.js"],
   ["crossPvp", "warzone/research-latest.js"],
   ["train", "train-scraper/train-scraper-latest.js"],
