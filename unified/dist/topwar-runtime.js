@@ -72154,7 +72154,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       message = "기지 주변 최신 자원지 확인";
       await move(home, 0.27);
       const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now());
-      if (targets.length > 120) throw Error("주변 후보가 120개를 넘어 탐색 범위 확인이 필요합니다");
       const chosen = /* @__PURE__ */ new Map();
       for (const target of targets) {
         safe();

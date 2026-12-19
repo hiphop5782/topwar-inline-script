@@ -44,7 +44,7 @@ test('another automation blocks all map actions', async () => {
   assert.equal(api.state().running, false);
 });
 
-test('recorded tileInfo city popup and UI march records work without worldData.model', async () => {
+test('more than 120 nearby candidates still dispatch the closest three using actual city and march fields', async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
   const data = { model: { myMarch: {} }, marches: {} };
@@ -77,7 +77,7 @@ test('recorded tileInfo city popup and UI march records work without worldData.m
     TOPWAR_NAV: { goto: async state => { calls.push(['goto', state]); return { ok: true }; } },
     TOPWAR: {
       mapCtrl: () => ({ getWorldMapDataInstance: () => ({ status: {} }) }),
-      objects: () => resources.map(r => row(r.x, r.y, { time: new Date().toISOString(),
+      objects: () => [...resources, ...Array.from({ length: 130 }, (_, index) => ({ x: 110 + index, y: 110 }))].map(r => row(r.x, r.y, { time: new Date().toISOString(),
         r: { ownerId: '0', amount: '10000', expireTime: Date.now() / 1000 + 60 } })),
       moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return { ok: true, source: 'network901' }; },
       clickCanvasCenter() {
