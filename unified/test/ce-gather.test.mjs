@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
+
+function fixture({ ambiguous = false, full = false } = {}) {
+  let clock = Date.now(), jumped = false, panel, dispatched = 0, chat;
+  const actions = [];
+  const node = (name, components = [], children = []) => ({ name, _components: components,
+    children, activeInHierarchy: true, getComponent(type) { return components.find(c => c.type === type); } });
+  const label = text => node('label', [{ type: 'cc.Label', string: text }]);
+  const button = (name, handler, text = '') => node(name,
+    [{ type: 'Button', interactable: true, clickEvents: [{ handler, customEventData: '' }] }], text ? [label(text)] : []);
+  const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: full ? '1/1' : '0/4' },
+    cells: full ? [{ _marchId: 'old', getMarchInfo: () => ({ target_tx: 1, target_ty: 1 }) }] : [] };
+  const root = node('root', [], [node('marches', [ui])]);
+  const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
+  const building = { type: 'BuildingItem', GroupId: 7700, ProfessionTalentNewClick() {
+    const academy = { type: 'ProfessionTalentMainNew',
+      contentNode: { getChildByName: () => node('cell1', [{ type: 'ProfessionTalentMainItem', titleLabel: { string: '전투 정예' } }]) },
+      close() { remove(academy.node); } };
+    academy.node = node('academy', [academy]); root.children.push(academy.node);
+  } };
+  root.children.push(node('school', [building]));
+  const chatButton = button('New Button', 'onOpenChat');
+  const mainChat = { type: 'MainUIChatCompent' };
+  mainChat.node = node('mainchat', [mainChat], [chatButton]); root.children.push(mainChat.node);
+  function openChat() {
+    const position = { type: 'AllianceRecordChatCellPosClickEvent', resultLen: ambiguous ? 2 : 1,
+      _targetX: 104, _targetY: 105, posClick() { jumped = true; } };
+    const cell = { type: 'AllianceRecordChatCell' };
+    cell.node = node('recordCell', [cell, position], [label('오딘 채집 시설 건설 메시지')]);
+    const record = { type: 'NAllianceRecordChatView' };
+    record.node = node('record', [record], [cell.node]);
+    const header = { type: 'TLChatHeadListPrefab', currChannel: 5,
+      onClickSubToggle(e, channel) { assert.equal(channel, '98'); this.currChannel = Number(channel); } };
+    chat = { type: 'TLChatMainPrefab', closeClick() { remove(chat.node); } };
+    chat.node = node('chat', [chat, header], [record.node]); root.children.push(chat.node);
+  }
+  const env = {
+    Date: { now: () => clock }, setTimeout(callback, ms) { clock += ms; queueMicrotask(callback); },
+    cc: { Button: 'Button', js: { getClassName: c => c.type }, director: { getScene: () => root },
+      Component: { EventHandler: { emitEvents(events) {
+        const handler = events[0].handler; actions.push(handler);
+        if (handler === 'onOpenChat') openChat();
+        else if (handler === 'onGather') {
+          const popup = root.children.find(n => n.name === 'tower'); remove(popup);
+          const tips = { type: 'MarchBattleTipsComponent', collectTimeNode: { activeInHierarchy: false },
+            collectTimeLabel: { string: '' } };
+          panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'),
+            getBattleParams: () => panel.params };
+          panel.node = node('BattlePanel', [panel, tips], [button('quickArmyNode', 'onClick'), panel.fightNode]);
+          root.children.push(panel.node);
+        } else if (handler === 'onClick') panel.params = { armyListNew: [{ armyNum: 2 }] };
+        else if (handler === 'StartFight') {
+          dispatched++;
+          ui.cells.push({ _marchId: 'odin', getMarchInfo: () => ({ target_tx: 104, target_ty: 105 }) });
+          ui.myMarchLabel.string = '1/4'; remove(panel.node);
+        } else throw Error('Unexpected action: ' + handler);
+      } } } },
+    TOPWAR_NAV: { goto: async state => { actions.push(state); return { ok: true }; } },
+    TOPWAR: {
+      range: () => ({ k: 123 }),
+      objects: () => { throw Error('CE must not scan MM resource candidates'); },
+      moveMapToStableUnified: async (x, y) => {
+        assert.equal(jumped, true); assert.equal(x, 104); assert.equal(y, 105);
+        return { ok: true, source: 'network901' };
+      },
+      clickCanvasCenter() {
+        const popup = { type: 'TowerPopup', ownerDialogFrame: {},
+          _tileInfo: { type: 24, tileX: 104, tileY: 105, serverId: 123 } };
+        popup.node = node('tower', [popup], [button('gather', 'onGather', '채집')]);
+        root.children.push(popup.node);
+      }
+    }
+  };
+  return { api: createGatherFacility(env), actions, dispatched: () => dispatched };
+}
+
+test('CE opens system chat and gathers one Odin facility using unmodified quick deployment', async () => {
+  const f = fixture(); await f.api.start();
+  const s = f.api.state();
+  assert.equal(s.results.length, 1, s.message);
+  assert.equal(s.profession.role, 'CE');
+  assert.equal(s.results[0].action, 'GATHER');
+  assert.equal(s.results[0].troopMode, 'GAME_QUICK_DEPLOY');
+  assert.equal(f.dispatched(), 1);
+  assert.deepEqual(f.actions, ['BASE', 'WORLD', 'onOpenChat', 'onGather', 'onClick', 'StartFight']);
+});
+
+test('ambiguous system-message coordinates cannot trigger a dispatch', async () => {
+  const f = fixture({ ambiguous: true }); await f.api.start();
+  assert.equal(f.dispatched(), 0);
+  assert.match(f.api.state().message, /좌표가 하나로/);
+});
+
+test('CE does not open chat or recall a march when the queue is full', async () => {
+  const f = fixture({ full: true }); await f.api.start();
+  assert.equal(f.dispatched(), 0);
+  assert.equal(f.actions.includes('onOpenChat'), false);
+  assert.match(f.api.state().message, /빈 대열/);
+});

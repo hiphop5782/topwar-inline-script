@@ -51,6 +51,14 @@ for (const noNew901 of [false, true]) test('dense candidates dispatch correctly;
   const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/4' }, cells: [] };
   const root = node('root', [], [node('marches', [ui])]);
   let target, popupNode, battleNode, panel, calls = [];
+  const professionCell = { type: 'ProfessionTalentMainItem', titleLabel: { string: '기계 전문가' } };
+  const building = { type: 'BuildingItem', GroupId: 7700, ProfessionTalentNewClick() {
+    const academy = { type: 'ProfessionTalentMainNew',
+      contentNode: { getChildByName: name => name === 'cell1' ? node('cell1', [professionCell]) : null },
+      close() { remove(academy.node); } };
+    academy.node = node('academy', [academy]); root.children.push(academy.node);
+  } };
+  root.children.push(node('school', [building]));
   const resources = [5, 7, 20].map((type, index) => ({ type, x: 101 + index, y: 100, serverId: 123 }));
   const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
   const button = (name, handler, customEventData = '') => node(name, [{ type: 'Button',

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.5
+// @version      0.3.6
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -71951,6 +71951,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 /* Unified UI integration layer */
 
 (() => {
+  // src/features/gather-facility/planning.js
+  var FACILITY_LIFETIME_SECONDS = 10 * 60 * 60;
+  function readProfessionCell(cell) {
+    const label = String(cell?.titleLabel?.string || "").replace(/<[^>]*>/g, "").trim();
+    if (label === "기계 전문가" || /^Mechanic Master$/i.test(label))
+      return { role: "MM", careerId: 72002, label };
+    if (label === "전투 정예" || /^Combat Elite$/i.test(label))
+      return { role: "CE", careerId: 72001, label };
+    return null;
+  }
+
   // src/features/rewards/user-interruption.js
   function installUserInterruption(target, { active: active2, stop }) {
     const interrupt = (event) => {
@@ -72008,8 +72019,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return labels.includes("예상건설시간:") && labels.includes("건설필요자원:");
   }
   function createGatherFacility(env = globalThis) {
-    let running = false, cancelled = false, message = "준비", results = [], job = null;
-    const now = () => Date.now();
+    let running = false, cancelled = false, message = "준비", results = [], job = null, profession = null;
+    const now = () => env.Date?.now?.() ?? Date.now();
     const read3 = (type) => sceneNodes(env).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === type);
     const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled || env.TOPWAR_MARCH_LIVE_TEST?.running);
     const safe = () => {
@@ -72079,7 +72090,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     function emitButton(node, handler, customData) {
       const button = node?.getComponent?.(env.cc.Button);
-      const events = button?.clickEvents?.filter((e) => e.handler === handler && (customData == null || String(e.customEventData) === customData));
+      const events = button?.clickEvents?.filter((e) => e.handler === handler && (customData == null || String(e.customEventData ?? "") === customData));
       if (!visible(node) || button?.interactable === false || events?.length !== 1)
         throw Error(`${handler}: 활성 버튼 연결 확인 실패`);
       safe();
@@ -72102,18 +72113,24 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         "시설 건설 화면 확인 실패 · 직업과 출전 화면을 확인해 주세요",
         8e3
       );
-      const quick = sceneNodes(env, panel.node).filter((n) => n.name === "quickArmyNode" && n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onClick"));
-      if (quick.length !== 1) throw Error("빠른 출정 버튼을 하나로 확인하지 못했습니다");
+      await quickDispatch(panel, before, target, resource, "BUILD");
+    }
+    async function quickDispatch(panel, before, target, resource, action) {
+      const quick = await until(() => {
+        const buttons = sceneNodes(env, panel.node).filter((n) => n.name === "quickArmyNode" && n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onClick"));
+        return buttons.length === 1 && buttons[0];
+      }, "빠른 출정 버튼 확인 실패");
       message = `${resource.name} · 빠른 출정`;
-      emitButton(quick[0], "onClick");
+      emitButton(quick, "onClick");
       await wait(1e3);
       safe();
       let id = newMarch(before, target);
       if (!id && read3("BattleEmPanel") === panel) {
-        const params = panel.getBattleParams?.();
-        if (!params?.armyListNew?.some((unit) => Number(unit.armyNum) > 0)) throw Error("빠른 출정 병력 편성 확인 실패");
-        const button = panel.fightNode;
-        emitButton(button, "StartFight");
+        await until(
+          () => panel.getBattleParams?.()?.armyListNew?.some((unit) => Number(unit.armyNum) > 0),
+          "빠른 출정 병력 편성 확인 실패"
+        );
+        emitButton(panel.fightNode, "StartFight");
       }
       id ||= await until(
         () => !read3("BattleEmPanel") && newMarch(before, target),
@@ -72126,14 +72143,127 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         x: target.x,
         y: target.y,
         marchId: String(id),
-        status: "DISPATCH_CONFIRMED"
+        status: "DISPATCH_CONFIRMED",
+        profession: profession?.role,
+        action,
+        troopMode: "GAME_QUICK_DEPLOY"
       });
     }
-    async function locateHome() {
-      message = "기지 진입 → 월드 중심 복귀";
+    function labels(root) {
+      return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
+    }
+    async function runCE() {
+      const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
+      safe();
+      if (!world?.ok) throw Error("CE 월드맵 진입 실패");
+      const initial = marches();
+      if (initial.used >= initial.max) throw Error("빈 대열이 없어 중지");
+      message = "CE · 시스템 건물 메시지 확인";
+      if (!read3("TLChatMainPrefab")) {
+        const chat2 = read3("MainUIChatCompent");
+        const buttons = sceneNodes(env, chat2?.node).filter((n) => n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onOpenChat"));
+        if (buttons.length !== 1) throw Error("채팅 입구를 하나로 확인하지 못했습니다");
+        emitButton(buttons[0], "onOpenChat");
+      }
+      const chat = await until(() => read3("TLChatMainPrefab"), "채팅 화면 진입 실패");
+      const header = await until(() => read3("TLChatHeadListPrefab"), "채팅 탭 확인 실패");
+      if (Number(header.currChannel) !== 98) {
+        const toggle = header.mainToggles?.find((t) => t.node?.name === "system");
+        safe();
+        if (toggle && typeof header.onClickMainToggle === "function") header.onClickMainToggle(toggle, 98);
+        else if (typeof header.onClickSubToggle === "function") header.onClickSubToggle(null, "98");
+        else throw Error("시스템 탭 전환 기능 확인 실패");
+      }
+      await until(() => Number(header.currChannel) === 98, "시스템 탭 선택 확인 실패");
+      const record = await until(() => read3("NAllianceRecordChatView"), "시스템 건물 메시지 목록 확인 실패");
+      if (record.filterPanel && typeof record.filterToggleClick === "function") {
+        if (!visible(record.filterPanel)) {
+          safe();
+          record.filterToggleClick();
+          await wait(150);
+        }
+        const building = sceneNodes(env, record.filterPanel).find((n) => {
+          const b = n.getComponent?.(env.cc.Button);
+          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels(n).some((t) => /^(건물|건물메시지)$/.test(t));
+        });
+        if (building) emitButton(building, "onToggle");
+        if (visible(record.filterPanel)) {
+          safe();
+          record.filterToggleClick();
+        }
+      }
+      const target = await until(() => {
+        const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
+        for (const cell of rows) {
+          const text = labels(cell.node).join(" ");
+          if (!/오딘/.test(text) || !/시설/.test(text)) continue;
+          const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
+          if (positions.length !== 1) continue;
+          const serverId = Number(env.TOPWAR.range?.()?.k);
+          if (!(serverId > 0)) throw Error("현재 서버 확인 실패");
+          return { x: Number(positions[0]._targetX), y: Number(positions[0]._targetY), serverId, position: positions[0] };
+        }
+        return null;
+      }, "현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다");
+      safe();
+      target.position.posClick(null, "0");
+      if (typeof chat.closeClick !== "function") throw Error("채팅 닫기 기능 확인 실패");
+      safe();
+      chat.closeClick();
+      await until(() => !read3("TLChatMainPrefab"), "채팅 닫기 실패");
+      await move(target);
+      safe();
+      env.TOPWAR.clickCanvasCenter();
+      const popup = await until(() => sceneNodes(env).flatMap((n) => n._components || []).find((c) => {
+        const tile = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
+        return c.ownerDialogFrame && visible(c.node) && Number(tile?.type ?? tile?.pointType) === 24 && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
+      }), "오딘 시설 팝업 위치 확인 실패");
+      const gather = sceneNodes(env, popup.node).filter((n) => {
+        const b = n.getComponent?.(env.cc.Button);
+        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
+      });
+      if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
+      const before = marches();
+      if (before.used >= before.max) throw Error("빈 대열이 없어 중지");
+      const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
+      emitButton(gather[0], event.handler, String(event.customEventData ?? ""));
+      const panel = await until(() => read3("BattleEmPanel"), "오딘 채집 병력 설정 화면 확인 실패");
+      await until(() => {
+        const tips = sceneNodes(env, panel.node).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === "MarchBattleTipsComponent");
+        return tips && !isFacilityDeployment(env, panel);
+      }, "시설 채집용 출전 화면 확인 실패");
+      await quickDispatch(panel, before, target, RESOURCE_TYPES.find((r) => r.type === 20), "GATHER");
+      message = "CE · 오딘 시설 채집 파견 확인 완료";
+    }
+    async function detectProfession() {
+      message = "사관학교 직업 확인";
       const base = await env.TOPWAR_NAV.goto("BASE", { timeout: 15e3 });
       safe();
-      if (!base?.ok) throw Error("기지 진입 실패");
+      if (!base?.ok) throw Error("직업 확인을 위한 기지 진입 실패");
+      if (!read3("ProfessionTalentMainNew")) {
+        const entries = sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "BuildingItem" && Number(c.GroupId ?? c._GroupId) === 7700 && typeof c.ProfessionTalentNewClick === "function");
+        if (entries.length !== 1) throw Error("사관학교 입구를 하나로 확인하지 못했습니다");
+        safe();
+        entries[0].ProfessionTalentNewClick();
+      }
+      const academy = await until(() => read3("ProfessionTalentMainNew"), "사관학교 화면 확인 실패");
+      const value = await until(() => {
+        const cell = academy.contentNode?.getChildByName?.("cell1")?.getComponent?.("ProfessionTalentMainItem");
+        return readProfessionCell(cell);
+      }, "사관학교 두 번째 항목의 직업명을 읽지 못했습니다");
+      if (typeof academy.close !== "function") throw Error("사관학교 닫기 기능 확인 실패");
+      safe();
+      academy.close();
+      await until(() => !read3("ProfessionTalentMainNew"), "사관학교 닫기 실패");
+      return value;
+    }
+    async function locateHome(baseReady = false) {
+      message = "기지 진입 → 월드 중심 복귀";
+      if (!baseReady) {
+        const base = await env.TOPWAR_NAV.goto("BASE", { timeout: 15e3 });
+        safe();
+        if (!base?.ok) throw Error("기지 진입 실패");
+      }
       const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
       safe();
       if (!world?.ok) throw Error("월드맵 복귀 실패");
@@ -72160,8 +72290,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         throw Error("지도 이동 도구 준비 전");
       if (read3("BattleEmPanel")) throw Error("열린 병력 설정 화면을 먼저 닫아 주세요");
       await closePopup();
+      profession = await detectProfession();
+      if (profession.role === "CE") {
+        await runCE();
+        return;
+      }
       const since = now() - 1e3;
-      const home = await locateHome();
+      const home = await locateHome(true);
       message = "기지 주변 최신 자원지 확인";
       await move(home, 0.27);
       const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now());
@@ -72189,8 +72324,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         running = true;
         cancelled = false;
         results = [];
+        profession = null;
         job = run().catch((error) => {
-          message = `${error.message} · 확인 ${results.length}/3종`;
+          message = `${error.message} · 확인 ${results.length}/${profession?.role === "CE" ? 1 : 3}종`;
         }).finally(() => {
           running = false;
         });
@@ -72200,7 +72336,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ running, message, results: results.map((r) => ({ ...r })) })
+      state: () => ({ running, message, profession, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -72227,7 +72363,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">채집 시설 파견</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -72240,7 +72376,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지" : "채집 시설 파견";
+      button.textContent = s.running ? "중지" : "자동채집 시작";
       button.setAttribute("aria-pressed", String(s.running));
       status.textContent = s.message;
       status.hidden = !s.running && s.message === "준비";

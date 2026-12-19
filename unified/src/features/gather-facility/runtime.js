@@ -1,3 +1,4 @@
+import { readProfessionCell } from './planning.js';
 import { installUserInterruption } from '../rewards/user-interruption.js';
 
 export const RESOURCE_TYPES = [{ type: 5, name: '석유' }, { type: 7, name: '식량' }, { type: 20, name: '오딘' }];
@@ -48,8 +49,8 @@ export function isFacilityDeployment(env, panel) {
 }
 
 export function createGatherFacility(env = globalThis) {
-  let running = false, cancelled = false, message = '준비', results = [], job = null;
-  const now = () => Date.now();
+  let running = false, cancelled = false, message = '준비', results = [], job = null, profession = null;
+  const now = () => env.Date?.now?.() ?? Date.now();
   const read = type => sceneNodes(env).flatMap(n => n._components || []).find(c => env.cc.js.getClassName(c) === type);
   const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
     env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
@@ -112,7 +113,7 @@ export function createGatherFacility(env = globalThis) {
   function emitButton(node, handler, customData) {
     const button = node?.getComponent?.(env.cc.Button);
     const events = button?.clickEvents?.filter(e => e.handler === handler &&
-      (customData == null || String(e.customEventData) === customData));
+      (customData == null || String(e.customEventData ?? '') === customData));
     if (!visible(node) || button?.interactable === false || events?.length !== 1)
       throw Error(`${handler}: 활성 버튼 연결 확인 실패`);
     safe(); env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
@@ -132,29 +133,144 @@ export function createGatherFacility(env = globalThis) {
     const panel = await until(() => read('BattleEmPanel'), '시설 병력 설정 화면 확인 실패');
     await until(() => read('BattleEmPanel') === panel && isFacilityDeployment(env, panel),
       '시설 건설 화면 확인 실패 · 직업과 출전 화면을 확인해 주세요', 8000);
-    const quick = sceneNodes(env, panel.node).filter(n => n.name === 'quickArmyNode' &&
-      n.getComponent?.(env.cc.Button)?.clickEvents?.some(e => e.handler === 'onClick'));
-    if (quick.length !== 1) throw Error('빠른 출정 버튼을 하나로 확인하지 못했습니다');
+    await quickDispatch(panel, before, target, resource, 'BUILD');
+  }
+  async function quickDispatch(panel, before, target, resource, action) {
+    const quick = await until(() => {
+      const buttons = sceneNodes(env, panel.node).filter(n => n.name === 'quickArmyNode' &&
+        n.getComponent?.(env.cc.Button)?.clickEvents?.some(e => e.handler === 'onClick'));
+      return buttons.length === 1 && buttons[0];
+    }, '빠른 출정 버튼 확인 실패');
     message = `${resource.name} · 빠른 출정`;
-    emitButton(quick[0], 'onClick');
+    emitButton(quick, 'onClick');
     await wait(1000); safe();
-    // Some game versions dispatch directly from Quick; do not issue StartFight twice.
     let id = newMarch(before, target);
     if (!id && read('BattleEmPanel') === panel) {
-      const params = panel.getBattleParams?.();
-      if (!(params?.armyListNew?.some(unit => Number(unit.armyNum) > 0))) throw Error('빠른 출정 병력 편성 확인 실패');
-      const button = panel.fightNode;
-      emitButton(button, 'StartFight');
+      await until(() => panel.getBattleParams?.()?.armyListNew?.some(unit => Number(unit.armyNum) > 0),
+        '빠른 출정 병력 편성 확인 실패');
+      emitButton(panel.fightNode, 'StartFight');
     }
     id ||= await until(() => !read('BattleEmPanel') && newMarch(before, target),
       `${resource.name}: 파견 결과 미확인 · 재파견하지 않고 중지`, 15000);
     results.push({ name: resource.name, type: resource.type, x: target.x, y: target.y,
-      marchId: String(id), status: 'DISPATCH_CONFIRMED' });
+      marchId: String(id), status: 'DISPATCH_CONFIRMED', profession: profession?.role,
+      action, troopMode: 'GAME_QUICK_DEPLOY' });
   }
-  async function locateHome() {
-    message = '기지 진입 → 월드 중심 복귀';
+  function labels(root) {
+    return sceneNodes(env, root).flatMap(n => (n._components || []).filter(c =>
+      ['cc.Label', 'cc.RichText'].includes(env.cc.js.getClassName(c))).map(c =>
+        String(c.string || '').replace(/<[^>]*>/g, '').replace(/\s/g, '')));
+  }
+  async function runCE() {
+    const world = await env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 }); safe();
+    if (!world?.ok) throw Error('CE 월드맵 진입 실패');
+    const initial = marches();
+    if (initial.used >= initial.max) throw Error('빈 대열이 없어 중지');
+    message = 'CE · 시스템 건물 메시지 확인';
+    if (!read('TLChatMainPrefab')) {
+      const chat = read('MainUIChatCompent');
+      const buttons = sceneNodes(env, chat?.node).filter(n => n.getComponent?.(env.cc.Button)?.clickEvents?.some(e => e.handler === 'onOpenChat'));
+      if (buttons.length !== 1) throw Error('채팅 입구를 하나로 확인하지 못했습니다');
+      emitButton(buttons[0], 'onOpenChat');
+    }
+    const chat = await until(() => read('TLChatMainPrefab'), '채팅 화면 진입 실패');
+    const header = await until(() => read('TLChatHeadListPrefab'), '채팅 탭 확인 실패');
+    // Channel 98 and the system main toggle were verified in the supplied snapshot.
+    if (Number(header.currChannel) !== 98) {
+      const toggle = header.mainToggles?.find(t => t.node?.name === 'system');
+      safe();
+      if (toggle && typeof header.onClickMainToggle === 'function') header.onClickMainToggle(toggle, 98);
+      else if (typeof header.onClickSubToggle === 'function') header.onClickSubToggle(null, '98');
+      else throw Error('시스템 탭 전환 기능 확인 실패');
+    }
+    await until(() => Number(header.currChannel) === 98, '시스템 탭 선택 확인 실패');
+    const record = await until(() => read('NAllianceRecordChatView'), '시스템 건물 메시지 목록 확인 실패');
+    if (record.filterPanel && typeof record.filterToggleClick === 'function') {
+      if (!visible(record.filterPanel)) { safe(); record.filterToggleClick(); await wait(150); }
+      const building = sceneNodes(env, record.filterPanel).find(n => {
+        const b = n.getComponent?.(env.cc.Button);
+        return b?.interactable !== false && b?.clickEvents?.some(e => e.handler === 'onToggle') &&
+          labels(n).some(t => /^(건물|건물메시지)$/.test(t));
+      });
+      if (building) emitButton(building, 'onToggle');
+      if (visible(record.filterPanel)) { safe(); record.filterToggleClick(); }
+    }
+    const target = await until(() => {
+      const rows = sceneNodes(env, record.node).flatMap(n => n._components || [])
+        .filter(c => env.cc.js.getClassName(c) === 'AllianceRecordChatCell');
+      for (const cell of rows) {
+        const text = labels(cell.node).join(' ');
+        if (!/오딘/.test(text) || !/시설/.test(text)) continue;
+        const positions = sceneNodes(env, cell.node).flatMap(n => n._components || [])
+          .filter(c => env.cc.js.getClassName(c) === 'AllianceRecordChatCellPosClickEvent' &&
+            Number(c.resultLen) === 1 && typeof c.posClick === 'function' &&
+            c._targetX != null && c._targetY != null &&
+            Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
+        if (positions.length !== 1) continue;
+        const serverId = Number(env.TOPWAR.range?.()?.k);
+        if (!(serverId > 0)) throw Error('현재 서버 확인 실패');
+        return { x: Number(positions[0]._targetX), y: Number(positions[0]._targetY), serverId, position: positions[0] };
+      }
+      return null;
+    }, '현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다');
+    safe(); target.position.posClick(null, '0');
+    if (typeof chat.closeClick !== 'function') throw Error('채팅 닫기 기능 확인 실패');
+    safe(); chat.closeClick();
+    await until(() => !read('TLChatMainPrefab'), '채팅 닫기 실패');
+    await move(target);
+    safe(); env.TOPWAR.clickCanvasCenter();
+    const popup = await until(() => sceneNodes(env).flatMap(n => n._components || []).find(c => {
+      const tile = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
+      return c.ownerDialogFrame && visible(c.node) && Number(tile?.type ?? tile?.pointType) === 24 &&
+        Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
+    }), '오딘 시설 팝업 위치 확인 실패');
+    const gather = sceneNodes(env, popup.node).filter(n => {
+      const b = n.getComponent?.(env.cc.Button);
+      return b?.interactable !== false && b?.clickEvents?.length === 1 &&
+        labels(n).some(t => /^(채집|채집시작)$/.test(t)) &&
+        !b.clickEvents.some(e => e.handler === 'onAttackBtnClick' && String(e.customEventData) === '1');
+    });
+    if (gather.length !== 1) throw Error('해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다');
+    const before = marches();
+    if (before.used >= before.max) throw Error('빈 대열이 없어 중지');
+    const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
+    emitButton(gather[0], event.handler, String(event.customEventData ?? ''));
+    const panel = await until(() => read('BattleEmPanel'), '오딘 채집 병력 설정 화면 확인 실패');
+    await until(() => {
+      const tips = sceneNodes(env, panel.node).flatMap(n => n._components || []).find(c =>
+        env.cc.js.getClassName(c) === 'MarchBattleTipsComponent');
+      return tips && !isFacilityDeployment(env, panel);
+    }, '시설 채집용 출전 화면 확인 실패');
+    await quickDispatch(panel, before, target, RESOURCE_TYPES.find(r => r.type === 20), 'GATHER');
+    message = 'CE · 오딘 시설 채집 파견 확인 완료';
+  }
+  async function detectProfession() {
+    message = '사관학교 직업 확인';
     const base = await env.TOPWAR_NAV.goto('BASE', { timeout: 15000 }); safe();
-    if (!base?.ok) throw Error('기지 진입 실패');
+    if (!base?.ok) throw Error('직업 확인을 위한 기지 진입 실패');
+    if (!read('ProfessionTalentMainNew')) {
+      const entries = sceneNodes(env).flatMap(n => n._components || []).filter(c =>
+        env.cc.js.getClassName(c) === 'BuildingItem' && Number(c.GroupId ?? c._GroupId) === 7700 &&
+        typeof c.ProfessionTalentNewClick === 'function');
+      if (entries.length !== 1) throw Error('사관학교 입구를 하나로 확인하지 못했습니다');
+      safe(); entries[0].ProfessionTalentNewClick();
+    }
+    const academy = await until(() => read('ProfessionTalentMainNew'), '사관학교 화면 확인 실패');
+    const value = await until(() => {
+      const cell = academy.contentNode?.getChildByName?.('cell1')?.getComponent?.('ProfessionTalentMainItem');
+      return readProfessionCell(cell);
+    }, '사관학교 두 번째 항목의 직업명을 읽지 못했습니다');
+    if (typeof academy.close !== 'function') throw Error('사관학교 닫기 기능 확인 실패');
+    safe(); academy.close();
+    await until(() => !read('ProfessionTalentMainNew'), '사관학교 닫기 실패');
+    return value;
+  }
+  async function locateHome(baseReady = false) {
+    message = '기지 진입 → 월드 중심 복귀';
+    if (!baseReady) {
+      const base = await env.TOPWAR_NAV.goto('BASE', { timeout: 15000 }); safe();
+      if (!base?.ok) throw Error('기지 진입 실패');
+    }
     const world = await env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 }); safe();
     if (!world?.ok) throw Error('월드맵 복귀 실패');
     await wait(600); safe();
@@ -181,8 +297,10 @@ export function createGatherFacility(env = globalThis) {
       throw Error('지도 이동 도구 준비 전');
     if (read('BattleEmPanel')) throw Error('열린 병력 설정 화면을 먼저 닫아 주세요');
     await closePopup();
+    profession = await detectProfession();
+    if (profession.role === 'CE') { await runCE(); return; }
     const since = now() - 1000;
-    const home = await locateHome();
+    const home = await locateHome(true);
     message = '기지 주변 최신 자원지 확인'; await move(home, 0.27);
     const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now());
     const completed = new Set();
@@ -207,13 +325,13 @@ export function createGatherFacility(env = globalThis) {
   return {
     start() {
       if (running) return job;
-      running = true; cancelled = false; results = [];
-      job = run().catch(error => { message = `${error.message} · 확인 ${results.length}/3종`; })
+      running = true; cancelled = false; results = []; profession = null;
+      job = run().catch(error => { message = `${error.message} · 확인 ${results.length}/${profession?.role === 'CE' ? 1 : 3}종`; })
         .finally(() => { running = false; });
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ running, message, results: results.map(r => ({ ...r })) })
+    state: () => ({ running, message, profession, results: results.map(r => ({ ...r })) })
   };
 }
 
