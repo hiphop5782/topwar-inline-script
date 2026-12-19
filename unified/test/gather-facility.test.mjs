@@ -44,7 +44,7 @@ test('another automation blocks all map actions', async () => {
   assert.equal(api.state().running, false);
 });
 
-test('more than 120 nearby candidates still dispatch the closest three using actual city and march fields', async () => {
+for (const noNew901 of [false, true]) test('dense candidates dispatch correctly; already-loaded viewport=' + noNew901, async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
   const data = { model: { myMarch: {} }, marches: {} };
@@ -79,7 +79,7 @@ test('more than 120 nearby candidates still dispatch the closest three using act
       mapCtrl: () => ({ getWorldMapDataInstance: () => ({ status: {} }) }),
       objects: () => [...resources, ...Array.from({ length: 130 }, (_, index) => ({ x: 110 + index, y: 110 }))].map(r => row(r.x, r.y, { time: new Date().toISOString(),
         r: { ownerId: '0', amount: '10000', expireTime: Date.now() / 1000 + 60 } })),
-      moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return { ok: true, source: 'network901' }; },
+      moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return noNew901 ? { ok: false, actualServerId: 123, reason: 'no network 901 and no cache objects' } : { ok: true, source: 'network901' }; },
       clickCanvasCenter() {
         if (!target) {
           const city = { type: 'NWorldCityPopup', ownerDialogFrame: {},

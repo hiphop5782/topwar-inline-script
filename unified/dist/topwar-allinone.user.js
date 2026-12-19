@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.3
+// @version      0.3.4
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -72059,7 +72059,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         wait901Timeout: 3500
       });
       safe();
-      if (!result?.ok || result.source !== "network901") throw Error("최신 901 응답 확인 실패");
+      if (result?.ok && result.source === "network901") return;
+      const alreadyLoaded = result?.reason === "no network 901 and no cache objects" && Number(result.actualServerId) === target.serverId;
+      if (!alreadyLoaded) throw Error("지도 이동 확인 실패");
     }
     async function open(target) {
       await closePopup();
@@ -72147,8 +72149,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         throw Error("지도 이동 도구 준비 전");
       if (read3("BattleEmPanel")) throw Error("열린 병력 설정 화면을 먼저 닫아 주세요");
       await closePopup();
-      const home = await locateHome();
       const since = now() - 1e3;
+      const home = await locateHome();
       message = "기지 주변 최신 자원지 확인";
       await move(home, 0.27);
       const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now());
