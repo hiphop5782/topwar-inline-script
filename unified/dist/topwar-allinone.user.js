@@ -72021,29 +72021,25 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       throw Error(reason);
     }
-    const worldData = () => env.TOPWAR?.mapCtrl?.()?.getWorldMapDataInstance?.();
     function marches() {
       const ui = read3("NWorldMapUIMyMarchComponent");
       const match = String(ui?.myMarchLabel?.string || "").match(/(\d+)\s*\/\s*(\d+)/);
       if (!match || Number(match[2]) <= 0) throw Error("빈 대열 수를 확인하지 못했습니다");
-      const own = worldData()?.model?.myMarch;
-      if (!own) throw Error("내 출정 대열 목록 확인 실패");
-      return {
-        used: Number(match[1]),
-        max: Number(match[2]),
-        ids: /* @__PURE__ */ new Set([
-          ...(own instanceof Map ? [...own.keys()] : Object.keys(own)).map(String),
-          ...(ui.cells || []).filter((c) => c._marchId).map((c) => String(c._marchId))
-        ])
-      };
+      const cells = (ui.cells || []).filter((c) => c?._marchId);
+      const ids = new Set(cells.map((c) => String(c._marchId)));
+      if (ids.size < Number(match[1])) throw Error("내 출정 대열 목록 로딩 중 · 잠시 후 다시 실행해 주세요");
+      return { used: Number(match[1]), max: Number(match[2]), ids, cells };
     }
     function newMarch(before, target) {
-      const data = worldData();
-      const list = data?.marches instanceof Map ? [...data.marches.entries()] : Object.entries(data?.marches || {});
-      const myMarch = data?.model?.myMarch;
-      if (!myMarch) return null;
-      const own = new Set(myMarch instanceof Map ? [...myMarch.keys()].map(String) : Object.keys(myMarch));
-      return list.find(([id, march]) => own.has(String(id)) && !before.ids.has(String(id)) && Number(march?.target_tx) === target.x && Number(march?.target_ty) === target.y)?.[0] || null;
+      const current = marches();
+      if (current.used <= before.used) return null;
+      const fresh = current.cells.filter((c) => !before.ids.has(String(c._marchId)));
+      for (const cell of fresh) {
+        const march = cell.getMarchInfo?.(cell._marchId);
+        if (march && Number(march.target_tx) === target.x && Number(march.target_ty) === target.y)
+          return String(cell._marchId);
+      }
+      return null;
     }
     async function closePopup() {
       const popup = read3("NWorldResourcePopup");
@@ -72134,8 +72130,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const found = await until(() => {
         const entries = sceneNodes(env).flatMap((n) => n._components || []).map((component) => ({
           component,
-          tile: component._tileInfo ?? component._tileEntity
-        })).filter(({ component, tile }) => component.ownerDialogFrame && typeof component.close === "function" && Number(tile?.type ?? tile?.pointType) === 1 && Number.isInteger(tile?.tileX) && Number.isInteger(tile?.tileY) && Number(tile?.serverId) > 0);
+          tile: component.tileInfo
+        })).filter(({ component, tile }) => env.cc.js.getClassName(component) === "NWorldCityPopup" && component.ownerDialogFrame && typeof component.close === "function" && Number(tile?.type ?? tile?.pointType) === 1 && Number.isInteger(tile?.tileX) && Number.isInteger(tile?.tileY) && Number(tile?.serverId) > 0);
         const coordinates = new Set(entries.map(({ tile }) => `${tile.serverId}:${tile.tileX}:${tile.tileY}`));
         return coordinates.size === 1 && entries[0];
       }, "월드 중심의 내 기지 좌표를 확인하지 못했습니다");

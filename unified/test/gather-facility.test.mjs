@@ -44,7 +44,7 @@ test('another automation blocks all map actions', async () => {
   assert.equal(api.state().running, false);
 });
 
-test('three nearest resources use facility action 1, quick fill, and a single confirmed dispatch each', async () => {
+test('recorded tileInfo city popup and UI march records work without worldData.model', async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
   const data = { model: { myMarch: {} }, marches: {} };
@@ -70,19 +70,20 @@ test('three nearest resources use facility action 1, quick fill, and a single co
         else if (e.handler === 'StartFight') {
           const id = String(Object.keys(data.marches).length + 1);
           data.model.myMarch[id] = true; data.marches[id] = { target_tx: target.x, target_ty: target.y };
+          ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id] });
           ui.myMarchLabel.string = `${id}/4`; remove(battleNode);
         }
       } } } },
     TOPWAR_NAV: { goto: async state => { calls.push(['goto', state]); return { ok: true }; } },
     TOPWAR: {
-      mapCtrl: () => ({ getWorldMapDataInstance: () => data }),
+      mapCtrl: () => ({ getWorldMapDataInstance: () => ({ status: {} }) }),
       objects: () => resources.map(r => row(r.x, r.y, { time: new Date().toISOString(),
         r: { ownerId: '0', amount: '10000', expireTime: Date.now() / 1000 + 60 } })),
       moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return { ok: true, source: 'network901' }; },
       clickCanvasCenter() {
         if (!target) {
-          const city = { type: 'CityPopup', ownerDialogFrame: {},
-            _tileInfo: { type: 1, tileX: 100, tileY: 100, serverId: 123 },
+          const city = { type: 'NWorldCityPopup', ownerDialogFrame: {},
+            tileInfo: { type: 1, tileX: 100, tileY: 100, serverId: 123 },
             close() { remove(city.node); } };
           city.node = node('city', [city]); root.children.push(city.node); return;
         }
