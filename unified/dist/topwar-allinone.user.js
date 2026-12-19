@@ -72210,9 +72210,18 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function createGatherFacilitySettings() {
     const api = installGatherFacility();
     const root = document.createElement("section");
-    root.innerHTML = `<p>기지에 들어갔다 월드로 나와 내 기지를 중심에 놓습니다. 주변 최신 901에서 레벨과 관계없이 가장 가까운 미점유 석유·식량·오딘 자원지를 골라 각 시설에 빠른 출정으로 한 번씩 파견합니다.</p>
-    <button type="button" data-run>채집 시설 3종 파견</button>
-    <div data-status role="status"></div>`;
+    root.className = "tw-gather-facility";
+    root.innerHTML = `<style>
+    .tw-gather-facility [data-run]{display:block;width:100%;min-height:36px;padding:8px 12px;border:1px solid #398268;border-radius:8px;background:#285b49;color:#effff8;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
+    .tw-gather-facility [data-run]:hover{background:#32735b}
+    .tw-gather-facility [data-run][aria-pressed=true]{background:#922e36;border-color:#c3565e}
+    .tw-gather-facility [data-run][aria-pressed=true]:hover{background:#ab3740}
+    .tw-gather-facility [data-run]:focus-visible{outline:2px solid #8ce7bd;outline-offset:2px}
+    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    .tw-gather-facility [hidden]{display:none!important}
+  </style>
+    <button type="button" data-run aria-pressed="false">채집 시설 파견</button>
+    <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
       if (api.state().running) {
@@ -72224,10 +72233,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지" : "채집 시설 3종 파견";
-      button.style.background = s.running ? "#a53030" : "#285b49";
-      button.style.color = "#fff";
+      button.textContent = s.running ? "중지" : "채집 시설 파견";
+      button.setAttribute("aria-pressed", String(s.running));
       status.textContent = s.message;
+      status.hidden = !s.running && s.message === "준비";
     }
     const timer = setInterval(() => {
       if (!root.isConnected) clearInterval(timer);
@@ -77459,7 +77468,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     map.className = "tw-all-page";
     map.dataset.page = "map";
     map.append(createTitanMapSettings());
-    map.append(settingsGroup("채집 시설 건설 · 검증 중", [createGatherFacilitySettings()]));
+    map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
         survey.append(child);

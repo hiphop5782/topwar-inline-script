@@ -333,7 +333,7 @@ function integrate(panel) {
   map.className = "tw-all-page";
   map.dataset.page = "map";
   map.append(createTitanMapSettings());
-  map.append(settingsGroup("채집 시설 건설 · 검증 중", [createGatherFacilitySettings()]));
+  map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
 
   for (const child of originalChildren) {
     if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
