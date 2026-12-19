@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.8
+// @version      0.3.9
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -72019,15 +72019,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return labels.includes("예상건설시간:") && labels.includes("건설필요자원:");
   }
   function facilityCostConfirmButtons(env) {
-    const text = (root) => sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
+    const normalize = (value) => String(value || "").replace(/<[^>]*>/g, "").replace(/\s/g, "");
     const buttons = /* @__PURE__ */ new Set();
-    for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => c?.ownerDialogFrame)) {
-      const message = text(dialog.node).join("");
-      if (!/시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?/.test(message)) continue;
-      for (const n of sceneNodes(env, dialog.node)) {
-        const b = n.getComponent?.(env.cc.Button);
-        if (b?.interactable !== false && b?.clickEvents?.length === 1 && text(n).includes("확인")) buttons.add(n);
-      }
+    for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ConfirmPanel")) {
+      const content = visible(dialog.richTextContent?.node) ? dialog.richTextContent.string : dialog.LabContent?.string;
+      if (!/^시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?$/.test(normalize(content))) continue;
+      const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
+      const events = button?.clickEvents?.filter((e) => e.handler === "OnSureClick" && e.target === dialog.node);
+      if (visible(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
+        buttons.add(node);
     }
     return [...buttons];
   }
@@ -72136,7 +72136,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const buttons = facilityCostConfirmButtons(env).filter((n) => !preexisting.has(n) && !accepted.has(n));
         if (!buttons.length) return false;
         if (buttons.length !== 1 || accepted.size) throw Error("시설 건설 확인창이 반복되거나 여러 개여서 중지");
-        const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents[0];
+        const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents.find((e) => e.handler === "OnSureClick");
         safe();
         accepted.add(button);
         message = `${resource.name} · 건설 비용 확인`;
@@ -72395,7 +72395,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.8)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.9)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -72408,7 +72408,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.8)" : "자동채집 시작 (0.3.8)";
+      button.textContent = s.running ? "중지 (0.3.9)" : "자동채집 시작 (0.3.9)";
       button.setAttribute("aria-pressed", String(s.running));
       status.textContent = s.message;
       status.hidden = !s.running && s.message === "준비";

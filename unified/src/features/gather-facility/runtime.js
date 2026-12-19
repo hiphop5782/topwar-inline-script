@@ -49,19 +49,18 @@ export function isFacilityDeployment(env, panel) {
 }
 
 export function facilityCostConfirmButtons(env) {
-  const text = root => sceneNodes(env, root).flatMap(n => (n._components || []).filter(c =>
-    ['cc.Label', 'cc.RichText'].includes(env.cc.js.getClassName(c))).map(c => String(c.string || '')
-      .replace(/<[^>]*>/g, '').replace(/\s/g, '')));
+  const normalize = value => String(value || '').replace(/<[^>]*>/g, '').replace(/\s/g, '');
   const buttons = new Set();
-  for (const dialog of sceneNodes(env).flatMap(n => n._components || []).filter(c => c?.ownerDialogFrame)) {
-    const message = text(dialog.node).join('');
-    // This is the 50K food facility-construction prompt supplied by the user.
-    // Other confirmations (including gems, purchases, or attacks) do not match.
-    if (!/시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?/.test(message)) continue;
-    for (const n of sceneNodes(env, dialog.node)) {
-      const b = n.getComponent?.(env.cc.Button);
-      if (b?.interactable !== false && b?.clickEvents?.length === 1 && text(n).includes('확인')) buttons.add(n);
-    }
+  // This game uses a TipsLayer ConfirmPanel without ownerDialogFrame.
+  for (const dialog of sceneNodes(env).flatMap(n => n._components || []).filter(c =>
+    env.cc.js.getClassName(c) === 'ConfirmPanel')) {
+    const content = visible(dialog.richTextContent?.node)
+      ? dialog.richTextContent.string : dialog.LabContent?.string;
+    if (!/^시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?$/.test(normalize(content))) continue;
+    const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
+    const events = button?.clickEvents?.filter(e => e.handler === 'OnSureClick' && e.target === dialog.node);
+    if (visible(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === '확인' && events?.length === 1)
+      buttons.add(node);
   }
   return [...buttons];
 }
@@ -161,7 +160,7 @@ export function createGatherFacility(env = globalThis) {
       const buttons = facilityCostConfirmButtons(env).filter(n => !preexisting.has(n) && !accepted.has(n));
       if (!buttons.length) return false;
       if (buttons.length !== 1 || accepted.size) throw Error('시설 건설 확인창이 반복되거나 여러 개여서 중지');
-      const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents[0];
+      const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents.find(e => e.handler === 'OnSureClick');
       safe(); accepted.add(button); message = `${resource.name} · 건설 비용 확인`;
       emitButton(button, event.handler, String(event.customEventData ?? ''));
       return true;
