@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.4
+// @version      0.3.5
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -72001,6 +72001,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     return out;
   }
+  function isFacilityDeployment(env, panel) {
+    const nodes2 = sceneNodes(env, panel?.node);
+    if (nodes2.some((n) => n._components?.some((c) => env.cc.js.getClassName(c) === "MarchCreatTowerTipsComponent"))) return true;
+    const labels = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
+    return labels.includes("예상건설시간:") && labels.includes("건설필요자원:");
+  }
   function createGatherFacility(env = globalThis) {
     let running = false, cancelled = false, message = "준비", results = [], job = null;
     const now = () => Date.now();
@@ -72079,18 +72085,23 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       safe();
       env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
     }
-    async function dispatch(target, resource) {
+    async function dispatch(target, resource, popup = null) {
       const before = marches();
       if (before.used >= before.max) throw Error("빈 대열이 없어 중지");
-      const popup = await open(target);
+      popup ||= await open(target);
       if (!resourcePopupMatches(popup, target, resource.type)) throw Error(`${resource.name}: 점유·자원 정보가 변경되어 중지`);
       const build = sceneNodes(env, popup.node).find((n) => {
         const b = n.getComponent?.(env.cc.Button);
         return b?.clickEvents?.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
       });
+      if (!build) throw Error("시설 건설 버튼이 없습니다 · MM 전용 기능입니다");
       emitButton(build, "onAttackBtnClick", "1");
       const panel = await until(() => read3("BattleEmPanel"), "시설 병력 설정 화면 확인 실패");
-      if (!sceneNodes(env, panel.node).some((n) => n._components?.some((c) => env.cc.js.getClassName(c) === "MarchCreatTowerTipsComponent"))) throw Error("시설 건설용 출전 화면이 아닙니다");
+      await until(
+        () => read3("BattleEmPanel") === panel && isFacilityDeployment(env, panel),
+        "시설 건설 화면 확인 실패 · 직업과 출전 화면을 확인해 주세요",
+        8e3
+      );
       const quick = sceneNodes(env, panel.node).filter((n) => n.name === "quickArmyNode" && n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onClick"));
       if (quick.length !== 1) throw Error("빠른 출정 버튼을 하나로 확인하지 못했습니다");
       message = `${resource.name} · 빠른 출정`;
@@ -72154,23 +72165,22 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       message = "기지 주변 최신 자원지 확인";
       await move(home, 0.27);
       const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now());
-      const chosen = /* @__PURE__ */ new Map();
-      for (const target of targets) {
+      const completed = /* @__PURE__ */ new Set();
+      for (let index = 0; index < targets.length; index++) {
+        const target = targets[index];
         safe();
-        message = `주변 자원 판별 · ${chosen.size}/3종`;
+        message = `주변 자원 확인 ${index + 1}/${targets.length} · 파견 ${completed.size}/3종`;
         const popup = await open(target);
-        if (popup) {
-          const type = Number(popup._resInfo.type);
-          if (RESOURCE_TYPES.some((r) => r.type === type) && !chosen.has(type)) chosen.set(type, target);
-        }
-        await closePopup();
-        if (chosen.size === 3) break;
+        const type = Number(popup?._resInfo?.type);
+        const resource = RESOURCE_TYPES.find((r) => r.type === type);
+        if (popup && resource && !completed.has(type)) {
+          message = `${resource.name} 시설 파견 준비`;
+          await dispatch(target, resource, popup);
+          completed.add(type);
+        } else await closePopup();
+        if (completed.size === 3) break;
       }
-      if (chosen.size !== 3) throw Error(`기지 주변 미점유 자원 부족: ${RESOURCE_TYPES.filter((r) => !chosen.has(r.type)).map((r) => r.name).join("·")}`);
-      for (const resource of RESOURCE_TYPES) {
-        message = `${resource.name} 시설 파견 준비`;
-        await dispatch(chosen.get(resource.type), resource);
-      }
+      if (completed.size !== 3) throw Error(`기지 주변 미점유 자원 부족: ${RESOURCE_TYPES.filter((r) => !completed.has(r.type)).map((r) => r.name).join("·")}`);
       message = "3종 시설 파견 확인 완료 · 건설 완료는 게임에서 진행됩니다";
     }
     return {

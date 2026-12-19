@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearbyCandidates, resourcePopupMatches, createGatherFacility } from '../src/features/gather-facility/runtime.js';
+import { nearbyCandidates, resourcePopupMatches, createGatherFacility, isFacilityDeployment } from '../src/features/gather-facility/runtime.js';
 
 const now = Date.parse('2026-12-20T00:00:00Z');
 const home = { x: 100, y: 100, serverId: 123 };
@@ -87,6 +87,7 @@ for (const noNew901 of [false, true]) test('dense candidates dispatch correctly;
             close() { remove(city.node); } };
           city.node = node('city', [city]); root.children.push(city.node); return;
         }
+        if (target.type === 7) assert.equal(calls.filter(c => c[0] === 'StartFight').length, 1, 'dispatch the first resource before probing the second');
         const popup = { type: 'NWorldResourcePopup', nobodyPopNode: { activeInHierarchy: true },
           _tileInfo: { tileX: target.x, tileY: target.y, serverId: 123, extData: { ownerId: '0' } },
           _resInfo: { type: target.type, amount: '10000' }, close() { remove(popupNode); } };
@@ -102,4 +103,15 @@ for (const noNew901 of [false, true]) test('dense candidates dispatch correctly;
   assert.equal(calls.filter(c => c[0] === 'StartFight').length, 3);
   assert.equal(calls.filter(c => c[0] === 'onClick').length, 3);
   assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), ['BASE', 'WORLD']);
+});
+
+test('facility detection accepts recorded build labels but rejects an ordinary gathering screen', () => {
+  const env = { cc: { js: { getClassName: c => c.type } } };
+  const label = string => ({ activeInHierarchy: true, children: [], _components: [{ type: 'cc.Label', string }] });
+  const panel = { node: { activeInHierarchy: true, _components: [], children: [label('행군 시간:'), label('채집 시간:')] } };
+  assert.equal(isFacilityDeployment(env, panel), false);
+  panel.node.children.push(label('예상 건설 시간:'), label('건설 필요 자원:'));
+  assert.equal(isFacilityDeployment(env, panel), true);
+  panel.node.children[2].activeInHierarchy = false;
+  assert.equal(isFacilityDeployment(env, panel), false);
 });
