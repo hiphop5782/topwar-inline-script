@@ -1,3 +1,4 @@
+import { createGatherFacilitySettings } from "../features/gather-facility/settings.js";
 import { createTitanMapSettings } from "../features/titan-map/settings.js";
 import { mountTruckScannerTool, mountTruckItemFinderTool } from "../features/trucks/scanner.js";
 import { mountServerWarRankingTool } from "../features/server-war/ranking.js";
@@ -332,6 +333,7 @@ function integrate(panel) {
   map.className = "tw-all-page";
   map.dataset.page = "map";
   map.append(createTitanMapSettings());
+  map.append(settingsGroup("채집 시설 건설 · 검증 중", [createGatherFacilitySettings()]));
 
   for (const child of originalChildren) {
     if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {

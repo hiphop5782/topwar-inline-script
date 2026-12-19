@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nearbyCandidates, resourcePopupMatches, createGatherFacility } from '../src/features/gather-facility/runtime.js';
+
+const now = Date.parse('2026-12-20T00:00:00Z');
+const home = { x: 100, y: 100, serverId: 123 };
+const row = (x, y, patch = {}) => ({ pointType: 4, c: 901, time: new Date(now).toISOString(),
+  serverId: 123, x, y, r: { ownerId: '0', amount: '10000', expireTime: now / 1000 + 60 }, ...patch });
+
+test('nearest candidates exclude occupied, missing ownership, expired, stale, and other-server records', () => {
+  const rows = [row(108, 100), row(100, 102), row(101, 100, { r: { ownerId: '123' } }),
+    row(100, 101, { r: { amount: 10000, expireTime: now / 1000 + 60 } }),
+    row(100, 101, { time: new Date(now - 60000).toISOString() }),
+    row(100, 101, { serverId: 999 }), row(100, 101, { pointType: 24 }),
+    row(100, 101, { r: { ownerId: '0', amount: 10000, expireTime: now / 1000 - 1 } })];
+  assert.deepEqual(nearbyCandidates(rows, home, now - 1000, now).map(r => [r.x, r.y]), [[100, 102], [108, 100]]);
+});
+
+test('newer occupied record at a coordinate invalidates its older free record', () => {
+  const free = row(100, 101, { time: new Date(now - 500).toISOString() });
+  assert.deepEqual(nearbyCandidates([free, row(100, 101, { r: { ownerId: '9' } })], home, now - 1000, now), []);
+});
+
+test('resource confirmation requires the correct free target and rejects an existing facility', () => {
+  const target = { x: 100, y: 101, serverId: 123 };
+  const popup = { node: { activeInHierarchy: true }, nobodyPopNode: { activeInHierarchy: true },
+    _tileInfo: { tileX: 100, tileY: 101, serverId: 123, extData: { ownerId: '0' } },
+    _resInfo: { type: 5, amount: '10000' } };
+  assert.equal(resourcePopupMatches(popup, target, 5), true);
+  assert.equal(resourcePopupMatches(popup, target, 7), false);
+  popup._tileInfo.extData.ownerId = '1';
+  assert.equal(resourcePopupMatches(popup, target, 5), false);
+  popup._tileInfo.extData.ownerId = '0'; popup._tileInfo.extData.totem = 99;
+  assert.equal(resourcePopupMatches(popup, target, 5), false);
+});
+
+test('another automation blocks all map actions', async () => {
+  let moved = false;
+  const api = createGatherFacility({ TOPWAR_RECOVERY: { hasActiveAutomation: () => true },
+    TOPWAR_NAV: { goto: () => { moved = true; } } });
+  await api.start(home);
+  assert.equal(moved, false);
+  assert.match(api.state().message, /다른 자동화/);
+  assert.equal(api.state().running, false);
+});
+
+test('three nearest resources use facility action 1, quick fill, and a single confirmed dispatch each', async () => {
+  const node = (name, components = [], children = []) => ({ name, _components: components,
+    children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
+  const data = { model: { myMarch: {} }, marches: {} };
+  const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/4' }, cells: [] };
+  const root = node('root', [], [node('marches', [ui])]);
+  let target, popupNode, battleNode, panel, calls = [];
+  const resources = [5, 7, 20].map((type, index) => ({ type, x: 101 + index, y: 100, serverId: 123 }));
+  const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
+  const button = (name, handler, customEventData = '') => node(name, [{ type: 'Button',
+    interactable: true, clickEvents: [{ handler, customEventData }] }]);
+  const env = {
+    setTimeout: callback => queueMicrotask(callback),
+    cc: { Button: 'Button', js: { getClassName: c => c.type }, director: { getScene: () => root },
+      Component: { EventHandler: { emitEvents(events) {
+        const e = events[0]; calls.push([e.handler, e.customEventData]);
+        if (e.handler === 'onAttackBtnClick') {
+          assert.equal(e.customEventData, '1'); remove(popupNode);
+          panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'), getBattleParams: () => panel.params };
+          battleNode = node('BattlePanel', [panel, { type: 'MarchCreatTowerTipsComponent' }],
+            [button('quickArmyNode', 'onClick'), panel.fightNode]);
+          panel.node = battleNode; root.children.push(battleNode);
+        } else if (e.handler === 'onClick') panel.params = { armyListNew: [{ armyNum: 20 }] };
+        else if (e.handler === 'StartFight') {
+          const id = String(Object.keys(data.marches).length + 1);
+          data.model.myMarch[id] = true; data.marches[id] = { target_tx: target.x, target_ty: target.y };
+          ui.myMarchLabel.string = `${id}/4`; remove(battleNode);
+        }
+      } } } },
+    TOPWAR_NAV: { goto: async state => { calls.push(['goto', state]); return { ok: true }; } },
+    TOPWAR: {
+      mapCtrl: () => ({ getWorldMapDataInstance: () => data }),
+      objects: () => resources.map(r => row(r.x, r.y, { time: new Date().toISOString(),
+        r: { ownerId: '0', amount: '10000', expireTime: Date.now() / 1000 + 60 } })),
+      moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return { ok: true, source: 'network901' }; },
+      clickCanvasCenter() {
+        if (!target) {
+          const city = { type: 'CityPopup', ownerDialogFrame: {},
+            _tileInfo: { type: 1, tileX: 100, tileY: 100, serverId: 123 },
+            close() { remove(city.node); } };
+          city.node = node('city', [city]); root.children.push(city.node); return;
+        }
+        const popup = { type: 'NWorldResourcePopup', nobodyPopNode: { activeInHierarchy: true },
+          _tileInfo: { tileX: target.x, tileY: target.y, serverId: 123, extData: { ownerId: '0' } },
+          _resInfo: { type: target.type, amount: '10000' }, close() { remove(popupNode); } };
+        popupNode = node('popup', [popup], [button('build', 'onAttackBtnClick', '1')]);
+        popup.node = popupNode; root.children.push(popupNode);
+      }
+    }
+  };
+  const api = createGatherFacility(env);
+  await api.start(home);
+  assert.equal(api.state().results.length, 3, api.state().message);
+  assert.deepEqual(api.state().results.map(r => r.name), ['석유', '식량', '오딘']);
+  assert.equal(calls.filter(c => c[0] === 'StartFight').length, 3);
+  assert.equal(calls.filter(c => c[0] === 'onClick').length, 3);
+  assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), ['BASE', 'WORLD']);
+});
