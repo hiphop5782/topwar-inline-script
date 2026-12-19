@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearbyCandidates, resourcePopupMatches, createGatherFacility, isFacilityDeployment } from '../src/features/gather-facility/runtime.js';
+import { nearbyCandidates, resourcePopupMatches, createGatherFacility, isFacilityDeployment, facilityCostConfirmButtons } from '../src/features/gather-facility/runtime.js';
 
 const now = Date.parse('2026-12-20T00:00:00Z');
 const home = { x: 100, y: 100, serverId: 123 };
@@ -44,7 +44,7 @@ test('another automation blocks all map actions', async () => {
   assert.equal(api.state().running, false);
 });
 
-for (const noNew901 of [false, true]) test('dense candidates dispatch correctly; already-loaded viewport=' + noNew901, async () => {
+for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]) test('dense candidates dispatch correctly; loaded=' + noNew901 + '; costConfirm=' + requireConfirm, async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
   const data = { model: { myMarch: {} }, marches: {} };
@@ -75,7 +75,16 @@ for (const noNew901 of [false, true]) test('dense candidates dispatch correctly;
             [button('quickArmyNode', 'onClick'), panel.fightNode]);
           panel.node = battleNode; root.children.push(battleNode);
         } else if (e.handler === 'onClick') panel.params = { armyListNew: [{ armyNum: 20 }] };
-        else if (e.handler === 'StartFight') {
+        else if (e.handler === 'StartFight' && requireConfirm) {
+          const dialog = { type: 'ConfirmPanel', ownerDialogFrame: {} };
+          dialog.node = node('costDialog', [dialog], [
+            node('text', [{ type: 'cc.Label', string: '시설을 건설하려면 50K 식량이 필요합니다. 건설하시겠습니까?' }]),
+            node('confirm', [{ type: 'Button', interactable: true, clickEvents: [{ handler: 'confirmFacility', customEventData: '' }] }],
+              [node('label', [{ type: 'cc.Label', string: '확인' }])])
+          ]);
+          root.children.push(dialog.node);
+        } else if (e.handler === 'StartFight' || e.handler === 'confirmFacility') {
+          if (e.handler === 'confirmFacility') remove(root.children.find(n => n.name === 'costDialog'));
           const id = String(Object.keys(data.marches).length + 1);
           data.model.myMarch[id] = true; data.marches[id] = { target_tx: target.x, target_ty: target.y };
           ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id] });
@@ -110,6 +119,8 @@ for (const noNew901 of [false, true]) test('dense candidates dispatch correctly;
   assert.deepEqual(api.state().results.map(r => r.name), ['석유', '식량', '오딘']);
   assert.equal(calls.filter(c => c[0] === 'StartFight').length, 3);
   assert.equal(calls.filter(c => c[0] === 'onClick').length, 3);
+  assert.equal(calls.filter(c => c[0] === 'confirmFacility').length, requireConfirm ? 3 : 0);
+  assert.equal(api.state().results.every(r => r.constructionCostConfirmed === requireConfirm), true);
   assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), ['BASE', 'WORLD']);
 });
 
@@ -122,4 +133,19 @@ test('facility detection accepts recorded build labels but rejects an ordinary g
   assert.equal(isFacilityDeployment(env, panel), true);
   panel.node.children[2].activeInHierarchy = false;
   assert.equal(isFacilityDeployment(env, panel), false);
+});
+
+test('cost confirmation ignores unrelated currency and generic confirmation dialogs', () => {
+  const label = string => ({ activeInHierarchy: true, children: [], _components: [{ type: 'cc.Label', string }] });
+  const button = { activeInHierarchy: true, children: [label('확인')], _components: [],
+    getComponent: () => ({ interactable: true, clickEvents: [{ handler: 'confirm' }] }) };
+  const text = label('다이아 50K를 구매하시겠습니까?');
+  const dialog = { activeInHierarchy: true, children: [text, button], _components: [] };
+  dialog._components.push({ ownerDialogFrame: {}, node: dialog });
+  const env = { cc: { Button: 'Button', js: { getClassName: c => c.type }, director: { getScene: () => dialog } } };
+  assert.equal(facilityCostConfirmButtons(env).length, 0);
+  text._components[0].string = '시설을 건설하려면 50K 식량이 필요합니다. 건설하시겠습니까?';
+  assert.deepEqual(facilityCostConfirmButtons(env), [button]);
+  text._components[0].string = '시설을 건설하려면 100K 식량이 필요합니다. 건설하시겠습니까?';
+  assert.equal(facilityCostConfirmButtons(env).length, 0);
 });

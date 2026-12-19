@@ -48,6 +48,24 @@ export function isFacilityDeployment(env, panel) {
   return labels.includes('예상건설시간:') && labels.includes('건설필요자원:');
 }
 
+export function facilityCostConfirmButtons(env) {
+  const text = root => sceneNodes(env, root).flatMap(n => (n._components || []).filter(c =>
+    ['cc.Label', 'cc.RichText'].includes(env.cc.js.getClassName(c))).map(c => String(c.string || '')
+      .replace(/<[^>]*>/g, '').replace(/\s/g, '')));
+  const buttons = new Set();
+  for (const dialog of sceneNodes(env).flatMap(n => n._components || []).filter(c => c?.ownerDialogFrame)) {
+    const message = text(dialog.node).join('');
+    // This is the 50K food facility-construction prompt supplied by the user.
+    // Other confirmations (including gems, purchases, or attacks) do not match.
+    if (!/시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?/.test(message)) continue;
+    for (const n of sceneNodes(env, dialog.node)) {
+      const b = n.getComponent?.(env.cc.Button);
+      if (b?.interactable !== false && b?.clickEvents?.length === 1 && text(n).includes('확인')) buttons.add(n);
+    }
+  }
+  return [...buttons];
+}
+
 export function createGatherFacility(env = globalThis) {
   let running = false, cancelled = false, message = '준비', results = [], job = null, profession = null;
   const now = () => env.Date?.now?.() ?? Date.now();
@@ -136,6 +154,18 @@ export function createGatherFacility(env = globalThis) {
     await quickDispatch(panel, before, target, resource, 'BUILD');
   }
   async function quickDispatch(panel, before, target, resource, action) {
+    const preexisting = new Set(facilityCostConfirmButtons(env));
+    const accepted = new Set();
+    function confirmCost() {
+      if (action !== 'BUILD') return false;
+      const buttons = facilityCostConfirmButtons(env).filter(n => !preexisting.has(n) && !accepted.has(n));
+      if (!buttons.length) return false;
+      if (buttons.length !== 1 || accepted.size) throw Error('시설 건설 확인창이 반복되거나 여러 개여서 중지');
+      const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents[0];
+      safe(); accepted.add(button); message = `${resource.name} · 건설 비용 확인`;
+      emitButton(button, event.handler, String(event.customEventData ?? ''));
+      return true;
+    }
     const quick = await until(() => {
       const buttons = sceneNodes(env, panel.node).filter(n => n.name === 'quickArmyNode' &&
         n.getComponent?.(env.cc.Button)?.clickEvents?.some(e => e.handler === 'onClick'));
@@ -144,17 +174,21 @@ export function createGatherFacility(env = globalThis) {
     message = `${resource.name} · 빠른 출정`;
     emitButton(quick, 'onClick');
     await wait(1000); safe();
+    const alreadyConfirmed = confirmCost();
     let id = newMarch(before, target);
-    if (!id && read('BattleEmPanel') === panel) {
+    if (!id && !alreadyConfirmed && read('BattleEmPanel') === panel) {
       await until(() => panel.getBattleParams?.()?.armyListNew?.some(unit => Number(unit.armyNum) > 0),
         '빠른 출정 병력 편성 확인 실패');
       emitButton(panel.fightNode, 'StartFight');
     }
-    id ||= await until(() => !read('BattleEmPanel') && newMarch(before, target),
+    id ||= await until(() => {
+      confirmCost();
+      return !read('BattleEmPanel') && newMarch(before, target);
+    },
       `${resource.name}: 파견 결과 미확인 · 재파견하지 않고 중지`, 15000);
     results.push({ name: resource.name, type: resource.type, x: target.x, y: target.y,
       marchId: String(id), status: 'DISPATCH_CONFIRMED', profession: profession?.role,
-      action, troopMode: 'GAME_QUICK_DEPLOY' });
+      action, troopMode: 'GAME_QUICK_DEPLOY', constructionCostConfirmed: accepted.size === 1 });
   }
   function labels(root) {
     return sceneNodes(env, root).flatMap(n => (n._components || []).filter(c =>

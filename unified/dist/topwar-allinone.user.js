@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.7
+// @version      0.3.8
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -72018,6 +72018,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const labels = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
     return labels.includes("예상건설시간:") && labels.includes("건설필요자원:");
   }
+  function facilityCostConfirmButtons(env) {
+    const text = (root) => sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
+    const buttons = /* @__PURE__ */ new Set();
+    for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => c?.ownerDialogFrame)) {
+      const message = text(dialog.node).join("");
+      if (!/시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?/.test(message)) continue;
+      for (const n of sceneNodes(env, dialog.node)) {
+        const b = n.getComponent?.(env.cc.Button);
+        if (b?.interactable !== false && b?.clickEvents?.length === 1 && text(n).includes("확인")) buttons.add(n);
+      }
+    }
+    return [...buttons];
+  }
   function createGatherFacility(env = globalThis) {
     let running = false, cancelled = false, message = "준비", results = [], job = null, profession = null;
     const now = () => env.Date?.now?.() ?? Date.now();
@@ -72116,6 +72129,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       await quickDispatch(panel, before, target, resource, "BUILD");
     }
     async function quickDispatch(panel, before, target, resource, action) {
+      const preexisting = new Set(facilityCostConfirmButtons(env));
+      const accepted = /* @__PURE__ */ new Set();
+      function confirmCost() {
+        if (action !== "BUILD") return false;
+        const buttons = facilityCostConfirmButtons(env).filter((n) => !preexisting.has(n) && !accepted.has(n));
+        if (!buttons.length) return false;
+        if (buttons.length !== 1 || accepted.size) throw Error("시설 건설 확인창이 반복되거나 여러 개여서 중지");
+        const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents[0];
+        safe();
+        accepted.add(button);
+        message = `${resource.name} · 건설 비용 확인`;
+        emitButton(button, event.handler, String(event.customEventData ?? ""));
+        return true;
+      }
       const quick = await until(() => {
         const buttons = sceneNodes(env, panel.node).filter((n) => n.name === "quickArmyNode" && n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onClick"));
         return buttons.length === 1 && buttons[0];
@@ -72124,8 +72151,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       emitButton(quick, "onClick");
       await wait(1e3);
       safe();
+      const alreadyConfirmed = confirmCost();
       let id = newMarch(before, target);
-      if (!id && read3("BattleEmPanel") === panel) {
+      if (!id && !alreadyConfirmed && read3("BattleEmPanel") === panel) {
         await until(
           () => panel.getBattleParams?.()?.armyListNew?.some((unit) => Number(unit.armyNum) > 0),
           "빠른 출정 병력 편성 확인 실패"
@@ -72133,7 +72161,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         emitButton(panel.fightNode, "StartFight");
       }
       id ||= await until(
-        () => !read3("BattleEmPanel") && newMarch(before, target),
+        () => {
+          confirmCost();
+          return !read3("BattleEmPanel") && newMarch(before, target);
+        },
         `${resource.name}: 파견 결과 미확인 · 재파견하지 않고 중지`,
         15e3
       );
@@ -72146,7 +72177,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         status: "DISPATCH_CONFIRMED",
         profession: profession?.role,
         action,
-        troopMode: "GAME_QUICK_DEPLOY"
+        troopMode: "GAME_QUICK_DEPLOY",
+        constructionCostConfirmed: accepted.size === 1
       });
     }
     function labels(root) {
@@ -72363,7 +72395,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.7)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.8)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -72376,7 +72408,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.7)" : "자동채집 시작 (0.3.7)";
+      button.textContent = s.running ? "중지 (0.3.8)" : "자동채집 시작 (0.3.8)";
       button.setAttribute("aria-pressed", String(s.running));
       status.textContent = s.message;
       status.hidden = !s.running && s.message === "준비";
