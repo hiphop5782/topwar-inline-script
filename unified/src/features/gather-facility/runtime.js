@@ -80,7 +80,7 @@ export function ownedResourceFacilities(items) {
 }
 
 export function createGatherFacility(env = globalThis) {
-  let running = false, cancelled = false, message = '준비', results = [], job = null, profession = null;
+  let running = false, cancelled = false, message = '준비', results = [], job = null, profession = null, facilityList = null;
   const now = () => env.Date?.now?.() ?? Date.now();
   const read = type => sceneNodes(env).flatMap(n => n._components || []).find(c => env.cc.js.getClassName(c) === type);
   const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
@@ -152,12 +152,27 @@ export function createGatherFacility(env = globalThis) {
   async function refreshOwnedFacilities() {
     safe(); message = '내 시설 목록 갱신';
     await closePopup();
+    facilityList = { checked: false, types: [], openMethod: 'ALREADY_OPEN' };
     if (!read('ProfessionTowerListPrefabNew')) {
       const world = read('NWorldMapUIComponent');
       if (typeof world?.onBtnTowerListClick !== 'function') throw Error('필드 건물 목록 입구 확인 실패');
-      safe(); world.onBtnTowerListClick();
+      const buttons = sceneNodes(env, world.node).filter(n => {
+        const b = n.getComponent?.(env.cc.Button);
+        return b?.interactable !== false && b?.clickEvents?.some(e => e.handler === 'onBtnTowerListClick');
+      });
+      safe();
+      if (buttons.length === 1) {
+        facilityList.openMethod = 'BUTTON';
+        emitButton(buttons[0], 'onBtnTowerListClick');
+      } else if (!buttons.length) {
+        // The game's button is hidden when its local facility cache is empty.
+        // Invoke the same verified entry handler so the server list is still refreshed.
+        facilityList.openMethod = 'HANDLER_WHEN_HIDDEN';
+        world.onBtnTowerListClick();
+      } else throw Error('시설 명단 버튼을 하나로 확인하지 못했습니다');
     }
     const list = await until(() => read('ProfessionTowerListPrefabNew'), '필드 건물 목록 열기 실패');
+    message = '시설 명단 열림 · 서버 목록 확인 중';
     const content = list.content;
     if (!content || typeof content.safetyDestroyAllChildren !== 'function' || typeof list.initData !== 'function' || typeof list.close !== 'function')
       throw Error('시설 목록 갱신 연결 확인 실패');
@@ -177,7 +192,9 @@ export function createGatherFacility(env = globalThis) {
       await wait(200); safe();
       const items = sceneNodes(env, content).flatMap(n => n._components || []).filter(c =>
         env.cc.js.getClassName(c) === 'ProfessionTowerItemNew');
-      return ownedResourceFacilities(items);
+      const actual = ownedResourceFacilities(items);
+      facilityList = { ...facilityList, checked: true, checkedAt: now(), types: [...actual.keys()] };
+      return actual;
     } finally {
       if (content.safetyDestroyAllChildren === observeRender) content.safetyDestroyAllChildren = original;
       if (!cancelled && typeof list.close === 'function') {
@@ -425,13 +442,13 @@ export function createGatherFacility(env = globalThis) {
   return {
     start() {
       if (running) return job;
-      running = true; cancelled = false; results = []; profession = null;
+      running = true; cancelled = false; results = []; profession = null; facilityList = null;
       job = run().catch(error => { message = `${error.message} · 확인 ${results.length}/${profession?.role === 'CE' ? 1 : 3}종`; })
         .finally(() => { running = false; });
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ running, message, profession, results: results.map(r => ({ ...r })) })
+    state: () => ({ running, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

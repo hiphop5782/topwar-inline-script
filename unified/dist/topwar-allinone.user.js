@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.11
+// @version      0.3.12
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -72051,7 +72051,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return found;
   }
   function createGatherFacility(env = globalThis) {
-    let running = false, cancelled = false, message = "준비", results = [], job = null, profession = null;
+    let running = false, cancelled = false, message = "준비", results = [], job = null, profession = null, facilityList = null;
     const now = () => env.Date?.now?.() ?? Date.now();
     const read3 = (type) => sceneNodes(env).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === type);
     const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled || env.TOPWAR_MARCH_LIVE_TEST?.running);
@@ -72132,13 +72132,25 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       safe();
       message = "내 시설 목록 갱신";
       await closePopup();
+      facilityList = { checked: false, types: [], openMethod: "ALREADY_OPEN" };
       if (!read3("ProfessionTowerListPrefabNew")) {
         const world = read3("NWorldMapUIComponent");
         if (typeof world?.onBtnTowerListClick !== "function") throw Error("필드 건물 목록 입구 확인 실패");
+        const buttons = sceneNodes(env, world.node).filter((n) => {
+          const b = n.getComponent?.(env.cc.Button);
+          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onBtnTowerListClick");
+        });
         safe();
-        world.onBtnTowerListClick();
+        if (buttons.length === 1) {
+          facilityList.openMethod = "BUTTON";
+          emitButton(buttons[0], "onBtnTowerListClick");
+        } else if (!buttons.length) {
+          facilityList.openMethod = "HANDLER_WHEN_HIDDEN";
+          world.onBtnTowerListClick();
+        } else throw Error("시설 명단 버튼을 하나로 확인하지 못했습니다");
       }
       const list = await until(() => read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 열기 실패");
+      message = "시설 명단 열림 · 서버 목록 확인 중";
       const content = list.content;
       if (!content || typeof content.safetyDestroyAllChildren !== "function" || typeof list.initData !== "function" || typeof list.close !== "function")
         throw Error("시설 목록 갱신 연결 확인 실패");
@@ -72157,7 +72169,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         await wait(200);
         safe();
         const items = sceneNodes(env, content).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ProfessionTowerItemNew");
-        return ownedResourceFacilities(items);
+        const actual = ownedResourceFacilities(items);
+        facilityList = { ...facilityList, checked: true, checkedAt: now(), types: [...actual.keys()] };
+        return actual;
       } finally {
         if (content.safetyDestroyAllChildren === observeRender) content.safetyDestroyAllChildren = original;
         if (!cancelled && typeof list.close === "function") {
@@ -72444,6 +72458,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = false;
         results = [];
         profession = null;
+        facilityList = null;
         job = run().catch((error) => {
           message = `${error.message} · 확인 ${results.length}/${profession?.role === "CE" ? 1 : 3}종`;
         }).finally(() => {
@@ -72455,7 +72470,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ running, message, profession, results: results.map((r) => ({ ...r })) })
+      state: () => ({ running, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -72479,10 +72494,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-run][aria-pressed=true]{background:#922e36;border-color:#c3565e}
     .tw-gather-facility [data-run][aria-pressed=true]:hover{background:#ab3740}
     .tw-gather-facility [data-run]:focus-visible{outline:2px solid #8ce7bd;outline-offset:2px}
-    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.11)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.12)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -72495,9 +72510,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.11)" : "자동채집 시작 (0.3.11)";
+      button.textContent = s.running ? "중지 (0.3.12)" : "자동채집 시작 (0.3.12)";
       button.setAttribute("aria-pressed", String(s.running));
-      status.textContent = s.message;
+      const names = { 5: "석유", 7: "식량", 20: "오딘" };
+      const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";
+      status.textContent = checked ? checked + "\n" + s.message : s.message;
       status.hidden = !s.running && s.message === "준비";
     }
     const timer = setInterval(() => {

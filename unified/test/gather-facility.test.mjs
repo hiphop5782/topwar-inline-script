@@ -69,7 +69,11 @@ for (const scenario of [
     }, close() { remove(list.node); } };
     list.node = node('facilities', [list], [content]); root.children.push(list.node);
   } };
-  root.children.push(node('worldUI', [worldUI]));
+  const listButton = node('facilityListButton', [{ type: 'Button', interactable: true,
+    clickEvents: [{ handler: 'onBtnTowerListClick', customEventData: '' }] }]);
+  listButton.activeInHierarchy = scenario.name !== 'empty';
+  worldUI.node = node('worldUI', [worldUI], [listButton]);
+  root.children.push(worldUI.node);
   const professionCell = { type: 'ProfessionTalentMainItem', titleLabel: { string: '기계 전문가' } };
   const building = { type: 'BuildingItem', GroupId: 7700, ProfessionTalentNewClick() {
     const academy = { type: 'ProfessionTalentMainNew',
@@ -78,7 +82,7 @@ for (const scenario of [
     academy.node = node('academy', [academy]); root.children.push(academy.node);
   } };
   root.children.push(node('school', [building]));
-  const resources = [5, 7, 20].map((type, index) => ({ type, x: 101 + index, y: 100, serverId: 123 }));
+  const resources = [{ type: 1, x: 100, y: 101, serverId: 123 }, ...[5, 7, 20].map((type, index) => ({ type, x: 101 + index, y: 100, serverId: 123 }))];
   const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
   const button = (name, handler, customEventData = '') => node(name, [{ type: 'Button',
     interactable: true, clickEvents: [{ handler, customEventData }] }]);
@@ -87,7 +91,8 @@ for (const scenario of [
     cc: { Button: 'Button', js: { getClassName: c => c.type }, director: { getScene: () => root },
       Component: { EventHandler: { emitEvents(events) {
         const e = events[0]; calls.push([e.handler, e.customEventData]);
-        if (e.handler === 'onAttackBtnClick') {
+        if (e.handler === 'onBtnTowerListClick') worldUI.onBtnTowerListClick();
+        else if (e.handler === 'onAttackBtnClick') {
           assert.equal(e.customEventData, '1'); remove(popupNode);
           panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'), getBattleParams: () => panel.params };
           battleNode = node('BattlePanel', [panel, { type: 'MarchCreatTowerTipsComponent' }],
@@ -143,6 +148,10 @@ for (const scenario of [
   assert.equal(calls.filter(c => c[0] === 'StartFight').length, expectedDispatches);
   assert.equal(api.state().results.filter(r => r.status === 'ALREADY_EXISTS').length, scenario.existing.length);
   assert.equal(refreshes, scenario.stale ? 2 : 1);
+  assert.equal(api.state().facilityList.checked, true);
+  assert.equal(api.state().facilityList.openMethod, scenario.name === 'empty' ? 'HANDLER_WHEN_HIDDEN' : 'BUTTON');
+  assert.equal(calls.filter(c => c[0] === 'onBtnTowerListClick').length, scenario.name === 'empty' ? 0 : refreshes);
+  assert.equal(api.state().results.some(r => r.type === 1), false, 'gold resource sites must never be dispatched');
   assert.equal(calls.filter(c => c[0] === 'onClick').length, expectedDispatches);
   assert.equal(calls.filter(c => c[0] === 'OnSureClick').length, requireConfirm ? expectedDispatches : 0);
   assert.equal(api.state().results.filter(r => r.status === 'DISPATCH_CONFIRMED').every(r => r.constructionCostConfirmed === requireConfirm), true);

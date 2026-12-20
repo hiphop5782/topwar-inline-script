@@ -10,10 +10,10 @@ export function createGatherFacilitySettings() {
     .tw-gather-facility [data-run][aria-pressed=true]{background:#922e36;border-color:#c3565e}
     .tw-gather-facility [data-run][aria-pressed=true]:hover{background:#ab3740}
     .tw-gather-facility [data-run]:focus-visible{outline:2px solid #8ce7bd;outline-offset:2px}
-    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.11)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.12)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
   const button = root.querySelector('[data-run]'), status = root.querySelector('[data-status]');
   button.addEventListener('click', () => {
@@ -23,10 +23,13 @@ export function createGatherFacilitySettings() {
   });
   function refresh() {
     const s = api.state();
-    button.textContent = s.running ? '중지 (0.3.11)' : '자동채집 시작 (0.3.11)';
+    button.textContent = s.running ? '중지 (0.3.12)' : '자동채집 시작 (0.3.12)';
     button.setAttribute('aria-pressed', String(s.running));
 
-    status.textContent = s.message;
+    const names = { 5: '석유', 7: '식량', 20: '오딘' };
+    const checked = s.facilityList?.checked
+      ? '시설 명단 확인 완료 · ' + (s.facilityList.types.length ? s.facilityList.types.map(type => names[type]).join('·') + ' 있음' : '기존 시설 없음') : '';
+    status.textContent = checked ? checked + '\n' + s.message : s.message;
     status.hidden = !s.running && s.message === '준비';
   }
   const timer = setInterval(() => { if (!root.isConnected) clearInterval(timer); else refresh(); }, 300);
