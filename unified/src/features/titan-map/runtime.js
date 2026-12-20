@@ -173,7 +173,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
     } catch (error) { off(`오류로 중지: ${error.message}`); }
   }
   return {
-    on() { if (enabled) return; enabled = true; generation++; worldPrepared = false; message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
+    on() { if (enabled) return; env.TOPWAR_GIFT_BOX_AUTO?.off?.('지도먹기 시작으로 OFF'); enabled = true; generation++; worldPrepared = false; message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
     off, tick,
     state: () => ({ version: 4, enabled, message, count, waiting: receipts.size, unconfirmed,
       stage: navigation ? 'world' : pending?.stage || 'idle' })

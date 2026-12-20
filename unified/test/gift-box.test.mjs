@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGiftBoxAutomation, inspectGiftScene, installGiftBoxAutomation } from '../src/features/gift-box/runtime.js';
+const flush = () => new Promise(resolve => setImmediate(resolve));
+function setup() {
+  let time = 100000, claims = 0, clicks = 0, moves = 0;
+  const scene = { sceneName: 'NWorldMap', boxes: [], panels: [], frames: [] };
+  const tile = { tileX: 1, tileY: 2, serverId: 3, extData: { marchIdStr: 'm', luckyBagNum: 0, endSecsTime: 9999 } };
+  const cfg = { worldPopIcon: 'image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding' };
+  const limit = { lastCount: 6, isHadReviced: false };
+  const panel = { _tileInfo: tile, _uiCfg: cfg, getInfoLimit: () => limit,
+    getBtn: { node: { activeInHierarchy: true }, interactable: true },
+    residueNumLab: { string: '남은 선물 보상 수량: 8' }, timeLab: { string: '00:20:00' },
+    close() { scene.panels = []; }, onClickGetReward() { claims++; scene.panels = []; } };
+  const box = { _tileInfo: tile, _uiCfg: cfg, receivedTip: { activeInHierarchy: false }, timeLab: panel.timeLab };
+  const env = { Date: { now: () => time }, setInterval: () => 1, clearInterval() {},
+    TOPWAR: { clickCanvasCenter() { clicks++; }, async moveMapToStableUnified() { moves++; return { ok: true }; } } };
+  const api = createGiftBoxAutomation(env, () => scene);
+  return { env, scene, panel, box, limit, api, claims: () => claims, clicks: () => clicks, moves: () => moves, advance: ms => time += ms };
+}
+test('moves, selects, claims once and counts only confirmed receipt', async () => {
+  const f = setup(); f.scene.boxes = [f.box]; f.api.tick(); assert.equal(f.moves(), 0);
+  f.api.on(); await flush(); assert.equal(f.moves(), 1);
+  f.advance(500); f.api.tick(); assert.equal(f.clicks(), 1);
+  f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 1); assert.equal(f.api.state().count, 0);
+  f.api.tick(); assert.equal(f.claims(), 1);
+  f.limit.isHadReviced = true; f.api.tick(); assert.equal(f.api.state().count, 1);
+});
+test('received, exhausted, expired and other event gifts are never claimed', () => {
+  for (const alter of [f => f.limit.isHadReviced = true, f => f.limit.lastCount = 0,
+    f => f.panel.residueNumLab.string = '남은 선물 보상 수량: 0',
+    f => f.panel.timeLab.string = '00:00:00', f => f.panel.getBtn.interactable = false,
+    f => f.panel._uiCfg.worldPopIcon = 'other']) {
+    const f = setup(); alter(f); f.scene.panels = [f.panel]; f.api.on(); assert.equal(f.claims(), 0);
+  }
+});
+test('different bag at the same location never receives a claim', async () => {
+  const f = setup(); f.scene.boxes = [f.box]; f.api.on(); await flush();
+  f.panel._tileInfo = { ...f.panel._tileInfo, extData: { ...f.panel._tileInfo.extData, luckyBagNum: 1 } };
+  f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 0); assert.equal(f.api.state().enabled, false);
+});
+test('OFF cancels queued movement and ignores completion of in-flight movement', async () => {
+  const f = setup(); f.scene.boxes = [f.box]; f.api.on(); f.api.off(); await flush(); assert.equal(f.moves(), 0);
+  let resolve;
+  f.env.TOPWAR.moveMapToStableUnified = () => new Promise(r => resolve = r);
+  f.api.on(); await flush(); f.api.off(); resolve({ ok: true }); await flush();
+  f.advance(1000); f.api.tick(); assert.equal(f.clicks(), 0);
+});
+test('unconfirmed receipt stops without resend, including after re-enable', () => {
+  const f = setup(); f.scene.panels = [f.panel]; f.api.on(); f.advance(16000); f.api.tick();
+  assert.equal(f.api.state().unconfirmed, 1); assert.equal(f.api.state().count, 0); assert.equal(f.api.state().enabled, false);
+  f.scene.panels = [f.panel]; f.api.on(); assert.equal(f.claims(), 1);
+});
+test('unrelated dialogs and other automation prevent requests', () => {
+  const f = setup(); f.scene.panels = [f.panel]; f.scene.frames = [{}]; f.api.on(); assert.equal(f.claims(), 0);
+  f.scene.frames = []; f.env.TOPWAR_RECOVERY = { hasActiveAutomation: () => true }; f.api.tick();
+  assert.equal(f.claims(), 0); assert.equal(f.api.state().enabled, false);
+});
+test('scene inspector selects only verified robot gifts', () => {
+  const f = setup(); const root = { children: [], _components: [f.box, f.panel] };
+  const result = inspectGiftScene({ cc: { director: { getScene: () => root }, js: { getClassName: c => c === f.box ? 'WIItemDrop' : 'WorldItemDropPop' } } });
+  assert.equal(result.boxes.length, 1); assert.equal(result.panels.length, 1);
+});
+test('trusted input stops automation but its toggle does not', () => {
+  const listeners = new Map();
+  const env = { setInterval: () => 1, clearInterval() {}, document: { addEventListener: (name, fn) => listeners.set(name, fn) },
+    cc: { director: { getScene: () => ({ name: 'NWorldMap', children: [] }) } } };
+  const api = installGiftBoxAutomation(env); assert.equal(installGiftBoxAutomation(env), api);
+  api.on(); listeners.get('pointerdown')({ isTrusted: true, target: { closest: s => s === '[data-gift-box-toggle]' } });
+  assert.equal(api.state().enabled, true);
+  listeners.get('wheel')({ isTrusted: false }); assert.equal(api.state().enabled, true);
+  listeners.get('wheel')({ isTrusted: true }); assert.equal(api.state().enabled, false);
+});

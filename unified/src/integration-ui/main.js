@@ -1,3 +1,4 @@
+import { createGiftBoxSettings } from "../features/gift-box/settings.js";
 import { createGatherFacilitySettings } from "../features/gather-facility/settings.js";
 import { createTitanMapSettings } from "../features/titan-map/settings.js";
 import { mountTruckScannerTool, mountTruckItemFinderTool } from "../features/trucks/scanner.js";
@@ -333,6 +334,7 @@ function integrate(panel) {
   map.className = "tw-all-page";
   map.dataset.page = "map";
   map.append(createTitanMapSettings());
+  map.append(settingsGroup("자동 상자먹기 · 검증 중", [createGiftBoxSettings()]));
   map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
 
   for (const child of originalChildren) {

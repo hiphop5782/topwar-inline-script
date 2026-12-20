@@ -1,0 +1,152 @@
+import { installUserInterruption } from '../rewards/user-interruption.js';
+
+const ICON = 'image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding';
+const visible = n => !!n && n.activeInHierarchy === true && n.isValid !== false;
+export const isRobotGift = c => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
+export function giftKey(tile) {
+  const e = tile?.extData;
+  if (!e?.marchIdStr || e.luckyBagNum == null || !Number.isInteger(Number(e.luckyBagNum))) return null;
+  return `${tile.serverId}:${tile.subMap ?? 0}:${e.marchIdStr}:${e.luckyBagNum}`;
+}
+export function inspectGiftScene(env) {
+  const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = new Set();
+  const boxes = [], panels = [], frames = [];
+  while (stack.length && seen.size < 60000) {
+    const n = stack.pop();
+    if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
+    seen.add(n); stack.push(...(n.children || []));
+    for (const c of n._components || []) {
+      const type = env.cc?.js?.getClassName?.(c);
+      if (type === 'WIItemDrop' && isRobotGift(c)) boxes.push(c);
+      if (type === 'WorldItemDropPop') panels.push(c);
+      if (type === 'DialogFrameComponent') frames.push(c);
+    }
+  }
+  return { sceneName: scene?.name, boxes, panels, frames };
+}
+
+export function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
+  let enabled = false, timer = null, generation = 0, task = null, pending = null;
+  let receipt = null, count = 0, unconfirmed = 0, message = '꺼짐';
+  const visited = new Set(), queue = new Map();
+  const now = () => env.Date?.now?.() ?? Date.now();
+  const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
+    env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
+    env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled);
+  function off(reason = '꺼짐') {
+    enabled = false; generation++; pending = null; task = null; queue.clear(); message = reason;
+    if (timer !== null) env.clearInterval(timer);
+    timer = null;
+  }
+  function remember(key) {
+    visited.add(key); queue.delete(key);
+    if (visited.size > 2000) visited.delete(visited.values().next().value);
+  }
+  function run(action, done) {
+    const gen = generation;
+    const job = Promise.resolve().then(() => {
+      if (enabled && gen === generation && !busy()) return action();
+    }).then(result => {
+      if (!enabled || gen !== generation) return;
+      if (busy()) return off('다른 조사 실행으로 중지');
+      if (!result?.ok) return off('지도 이동 확인 실패');
+      done();
+    }).catch(error => { if (enabled && gen === generation) off(`오류로 중지: ${error.message}`); })
+      .finally(() => { if (task === job) task = null; });
+    task = job;
+  }
+  const expired = c => /^0+(:0+)*$/.test(String(c.timeLab?.string || '').trim());
+  function tick() {
+    if (!enabled) return;
+    try {
+      if (busy()) return off('다른 조사 실행으로 중지');
+      const { sceneName, boxes, panels, frames = [] } = inspect();
+      if (receipt) {
+        const r = receipt;
+        const confirmed = r.panel.getInfoLimit?.()?.isHadReviced === true ||
+          boxes.some(c => giftKey(c._tileInfo) === r.key && visible(c.receivedTip));
+        if (confirmed) { count++; receipt = null; message = '상자 수령 확인'; }
+        else if (now() > r.deadline) { unconfirmed++; receipt = null; return off('수령 결과 미확인 · 중복 요청 없이 중지'); }
+        else { message = '상자 수령 결과 확인 중'; return; }
+      }
+      if (task) return;
+      if (panels.length > 1) return off('상자 창이 여러 개여서 중지');
+      const panel = panels[0];
+      if (frames.some(f => f !== panel?.ownerDialogFrame)) { message = '열린 창을 닫으면 계속합니다'; return; }
+      // Keep the loaded neighborhood while moving between its boxes.
+      for (const c of boxes) {
+        const tile = c._tileInfo, key = giftKey(tile);
+        if (!key || visited.has(key) || expired(c)) continue;
+        if (visible(c.receivedTip)) { remember(key); continue; }
+        if (![tile.tileX, tile.tileY, tile.serverId].every(v => v != null && v !== '' && Number.isFinite(Number(v)))) continue;
+        if (queue.size < 200) queue.set(key, { key, x: Number(tile.tileX), y: Number(tile.tileY),
+          serverId: Number(tile.serverId), subMap: Number(tile.subMap ?? 0), end: Number(tile.extData.endSecsTime) });
+      }
+      if (panel) {
+        if (!isRobotGift(panel)) return off('다른 종류의 상자 창 · 중지');
+        const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
+        if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off('상자 수령 정보 확인 실패');
+        if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
+          return off('이동한 상자와 수령창이 달라 중지');
+        if (Number(limit.lastCount) <= 0) return off('일일 수령 가능 횟수 소진');
+        if (typeof panel.close !== 'function') return off('상자 창 닫기 기능 확인 실패');
+        if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
+          remember(key); pending = null; panel.close(); message = '처리했거나 만료된 상자 건너뛰기'; return;
+        }
+        const remaining = String(panel.residueNumLab?.string || '').match(/(\d+)\s*$/);
+        if (!remaining) { message = '남은 상자 보상 수량 확인 중'; return; }
+        if (Number(remaining[1]) === 0) { remember(key); pending = null; panel.close(); return; }
+        if (!visible(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== 'function')
+          return off('상자 수령 버튼 확인 실패');
+        remember(key); pending = null;
+        receipt = { key, panel, deadline: now() + 15000 };
+        message = '상자 수령 요청'; panel.onClickGetReward(); return;
+      }
+      if (pending) {
+        if (now() > pending.deadline) return off('상자 수령창을 열지 못해 중지');
+        if (now() < pending.clickAt) return;
+        if (!boxes.some(c => giftKey(c._tileInfo) === pending.key)) { message = '대상 상자 로딩 대기'; return; }
+        if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return off('지도 선택 기능 준비 전');
+        pending.clickAt = now() + 700;
+        env.TOPWAR.clickCanvasCenter(); message = '상자 선택 · 수령창 대기'; return;
+      }
+      const state = env.TOPWAR_NAV?.detect?.()?.state;
+      if (state ? state !== 'WORLD' : sceneName !== 'NWorldMap') {
+        if (!env.TOPWAR_NAV?.goto) return off('월드맵 이동 기능 준비 전');
+        message = '월드맵으로 이동 중';
+        run(() => env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 }), () => {
+          if (env.TOPWAR_NAV?.detect?.()?.state && env.TOPWAR_NAV.detect().state !== 'WORLD') off('월드맵 진입 확인 실패');
+        }); return;
+      }
+      for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1000 <= now()) queue.delete(key);
+      const target = queue.values().next().value;
+      if (!target) { message = '주변 로봇 선물 상자 대기'; return; }
+      if (!env.TOPWAR?.moveMapToStableUnified) return off('지도 이동 기능 준비 전');
+      message = '상자 위치로 이동 중';
+      run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
+        serverId: target.serverId, subMap: target.subMap, scale: 1, collectCache: false
+      }), () => { pending = { ...target, clickAt: now() + 400, deadline: now() + 15000 }; });
+    } catch (error) { off(`오류로 중지: ${error.message}`); }
+  }
+  return {
+    on() {
+      if (enabled) return;
+      env.TOPWAR_TITAN_MAP_AUTO?.off?.('상자먹기 시작으로 OFF');
+      enabled = true; generation++; message = '월드맵·상자 확인 중';
+      timer = env.setInterval(tick, 200); tick();
+    }, off, tick,
+    state: () => ({ enabled, message, count, unconfirmed, waiting: receipt ? 1 : 0, queued: queue.size })
+  };
+}
+export function installGiftBoxAutomation(env = globalThis) {
+  if (env.TOPWAR_GIFT_BOX_AUTO) return env.TOPWAR_GIFT_BOX_AUTO;
+  const api = createGiftBoxAutomation(env);
+  if (env.document?.addEventListener) installUserInterruption(env.document, {
+    active: () => api.state().enabled,
+    stop: event => {
+      if (event.target?.closest?.('[data-gift-box-toggle]')) return;
+      api.off('사용자 조작으로 OFF');
+    }
+  });
+  return env.TOPWAR_GIFT_BOX_AUTO = api;
+}
