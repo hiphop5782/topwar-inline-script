@@ -72185,18 +72185,37 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/gift-box/settings.js
   function createGiftBoxSettings() {
-    const api = installGiftBoxAutomation(), root = document.createElement("section");
-    root.innerHTML = `<button type="button" data-gift-box-toggle>자동 상자먹기 OFF</button>
-    <p>현재 맵에 로딩된 로봇 선물 상자를 차례로 수령합니다. 직접 클릭·스크롤·키보드 조작 시 OFF됩니다. 일일 횟수 소진 시 중지하며 새로고침하면 OFF로 시작합니다.</p>
-    <div data-status aria-live="polite"></div>`;
-    const button = root.querySelector("button"), status = root.querySelector("[data-status]");
+    const api = installGiftBoxAutomation();
+    const root = document.createElement("section");
+    root.className = "tw-gift-box-card";
+    root.innerHTML = `<style>
+    .tw-gift-box-card{padding:10px;border:1px solid #3b4d64;border-radius:10px;background:#182331;color:#e4edf8}
+    .tw-gift-box-card .tw-map-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .tw-gift-box-card .tw-map-title{font-size:13px;font-weight:700}
+    .tw-gift-box-card [data-toggle]{display:flex;align-items:center;gap:8px;min-width:76px;justify-content:center;padding:8px 12px;border:1px solid #536174;border-radius:20px;background:#2b3646;color:#b6c2d1;font-size:12px;font-weight:700;cursor:pointer}
+    .tw-gift-box-card [data-toggle]::before{content:'';width:10px;height:10px;border-radius:50%;background:currentColor}
+    .tw-gift-box-card [data-toggle][aria-pressed=true]{background:#174e3f;border-color:#49c69a;color:#8ce7bd}
+    .tw-gift-box-card [data-toggle]:focus-visible{outline:2px solid #8ce7bd;outline-offset:3px}
+    .tw-gift-box-card [data-status]{margin-top:10px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    .tw-gift-box-card .tw-map-counts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:#b5c5d9}
+    .tw-gift-box-card .tw-map-counts span{padding:4px 8px;background:#233248;border-radius:5px}
+    .tw-gift-box-card .tw-map-counts b{color:#edf6ff;font-variant-numeric:tabular-nums}
+    .tw-gift-box-card [hidden]{display:none!important}
+  </style><div class="tw-map-top"><span class="tw-map-title">자동 상자먹기</span><button type="button" data-toggle data-gift-box-toggle aria-label="자동 상자먹기" aria-pressed="false">OFF</button></div>
+    <div data-status aria-live="polite"></div>
+    <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
+    const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
     const refresh = () => {
       const s = api.state();
-      button.textContent = `자동 상자먹기 ${s.enabled ? "ON" : "OFF"}`;
+      button.textContent = s.enabled ? "ON" : "OFF";
       button.setAttribute("aria-pressed", String(s.enabled));
-      button.style.background = s.enabled ? "#a53030" : "#285b49";
-      button.style.color = "#fff";
-      status.textContent = `${s.message} · 수령 확인 ${s.count}개 · 확인 중 ${s.waiting}개 · 미확인 ${s.unconfirmed}개`;
+      button.title = s.enabled ? "자동 상자먹기 중지" : "자동 상자먹기 시작";
+      status.textContent = s.message === "꺼짐" ? "대기" : s.message;
+      root.querySelector("[data-count]").textContent = String(s.count);
+      root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
+      root.querySelector("[data-unknown]").textContent = String(s.unconfirmed || 0);
+      root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
+      root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
     };
     button.addEventListener("click", () => {
       api.state().enabled ? api.off() : api.on();
@@ -77991,7 +78010,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     map.className = "tw-all-page";
     map.dataset.page = "map";
     map.append(createTitanMapSettings());
-    map.append(settingsGroup("자동 상자먹기 · 검증 중", [createGiftBoxSettings()]));
+    map.append(createGiftBoxSettings());
     map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {

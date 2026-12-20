@@ -334,7 +334,7 @@ function integrate(panel) {
   map.className = "tw-all-page";
   map.dataset.page = "map";
   map.append(createTitanMapSettings());
-  map.append(settingsGroup("자동 상자먹기 · 검증 중", [createGiftBoxSettings()]));
+  map.append(createGiftBoxSettings());
   map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
 
   for (const child of originalChildren) {
