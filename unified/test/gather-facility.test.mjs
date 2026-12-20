@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearbyCandidates, resourcePopupMatches, createGatherFacility, isFacilityDeployment, facilityCostConfirmButtons } from '../src/features/gather-facility/runtime.js';
+import { nearbyCandidates, resourcePopupMatches, createGatherFacility, isFacilityDeployment, facilityCostConfirmButtons, ownedResourceFacilities } from '../src/features/gather-facility/runtime.js';
 
 const now = Date.parse('2026-12-20T00:00:00Z');
 const home = { x: 100, y: 100, serverId: 123 };
@@ -44,13 +44,32 @@ test('another automation blocks all map actions', async () => {
   assert.equal(api.state().running, false);
 });
 
-for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]) test('dense candidates dispatch correctly; loaded=' + noNew901 + '; costConfirm=' + requireConfirm, async () => {
+for (const scenario of [
+  { name: 'empty', existing: [], stale: false }, { name: 'oil exists', existing: [5], stale: false },
+  { name: 'all exist', existing: [5, 7, 20], stale: false }, { name: 'stale block', existing: [], stale: true }
+]) for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]) test('facilities=' + scenario.name + '; loaded=' + noNew901 + '; confirm=' + requireConfirm, async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
   const data = { model: { myMarch: {} }, marches: {} };
   const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/4' }, cells: [] };
   const root = node('root', [], [node('marches', [ui])]);
-  let target, popupNode, battleNode, panel, calls = [];
+  let target, popupNode, battleNode, panel, calls = [], refreshes = 0;
+  const worldUI = { type: 'NWorldMapUIComponent', onBtnTowerListClick() {
+    const content = node('content');
+    content.safetyDestroyAllChildren = function() { this.children = []; };
+    const list = { type: 'ProfessionTowerListPrefabNew', content, initData() {
+      refreshes++;
+      content.safetyDestroyAllChildren();
+      for (const resourceType of scenario.existing) {
+        const item = { type: 'ProfessionTowerItemNew', _cfg: { produce_type: resourceType },
+          _data: { bid: 52006, id: 'existing-' + resourceType, pt: { x: 380, y: 464, pointType: 24 }, serverId: 123 },
+          timeLeftLabel: { string: '03:39:21' }, buildingNode: { activeInHierarchy: false } };
+        content.children.push(node('item', [item]));
+      }
+    }, close() { remove(list.node); } };
+    list.node = node('facilities', [list], [content]); root.children.push(list.node);
+  } };
+  root.children.push(node('worldUI', [worldUI]));
   const professionCell = { type: 'ProfessionTalentMainItem', titleLabel: { string: '기계 전문가' } };
   const building = { type: 'BuildingItem', GroupId: 7700, ProfessionTalentNewClick() {
     const academy = { type: 'ProfessionTalentMainNew',
@@ -106,11 +125,11 @@ for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]
             close() { remove(city.node); } };
           city.node = node('city', [city]); root.children.push(city.node); return;
         }
-        if (target.type === 7) assert.equal(calls.filter(c => c[0] === 'StartFight').length, 1, 'dispatch the first resource before probing the second');
+        if (target.type === 7) assert.equal(calls.filter(c => c[0] === 'StartFight').length, scenario.existing.includes(5) ? 0 : 1, 'dispatch the first resource before probing the second');
         const popup = { type: 'NWorldResourcePopup', nobodyPopNode: { activeInHierarchy: true },
           _tileInfo: { tileX: target.x, tileY: target.y, serverId: 123, extData: { ownerId: '0' } },
           _resInfo: { type: target.type, amount: '10000' }, close() { remove(popupNode); } };
-        popupNode = node('popup', [popup], [button('build', 'onAttackBtnClick', '1')]);
+        popupNode = node('popup', [popup], scenario.stale && refreshes < 2 ? [] : [button('build', 'onAttackBtnClick', '1')]);
         popup.node = popupNode; root.children.push(popupNode);
       }
     }
@@ -119,10 +138,13 @@ for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]
   await api.start(home);
   assert.equal(api.state().results.length, 3, api.state().message);
   assert.deepEqual(api.state().results.map(r => r.name), ['석유', '식량', '오딘']);
-  assert.equal(calls.filter(c => c[0] === 'StartFight').length, 3);
-  assert.equal(calls.filter(c => c[0] === 'onClick').length, 3);
-  assert.equal(calls.filter(c => c[0] === 'OnSureClick').length, requireConfirm ? 3 : 0);
-  assert.equal(api.state().results.every(r => r.constructionCostConfirmed === requireConfirm), true);
+  const expectedDispatches = 3 - scenario.existing.length;
+  assert.equal(calls.filter(c => c[0] === 'StartFight').length, expectedDispatches);
+  assert.equal(api.state().results.filter(r => r.status === 'ALREADY_EXISTS').length, scenario.existing.length);
+  assert.equal(refreshes, scenario.stale ? 2 : 1);
+  assert.equal(calls.filter(c => c[0] === 'onClick').length, expectedDispatches);
+  assert.equal(calls.filter(c => c[0] === 'OnSureClick').length, requireConfirm ? expectedDispatches : 0);
+  assert.equal(api.state().results.filter(r => r.status === 'DISPATCH_CONFIRMED').every(r => r.constructionCostConfirmed === requireConfirm), true);
   assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), ['BASE', 'WORLD']);
 });
 
@@ -156,4 +178,13 @@ test('recorded TipsLayer confirmation without ownerDialogFrame is handled precis
   assert.deepEqual(facilityCostConfirmButtons(env), []);
   event.handler = 'OnSureClick'; b.interactable = false;
   assert.deepEqual(facilityCostConfirmButtons(env), []);
+});
+
+test('server-listed facilities, including building and expired-but-still-listed entries, reserve their resource type', () => {
+  const item = (type, building) => ({ _cfg: { produce_type: type }, _data: { bid: 52006, id: 'abc', serverId: 123,
+    pt: { x: 380, y: 464, pointType: 24 } }, buildingNode: { activeInHierarchy: building }, timeLeftLabel: { string: '00:00:00' } });
+  const records = ownedResourceFacilities([item(5, false), item(7, true), item(1, false)]);
+  assert.deepEqual([...records.keys()], [5, 7]);
+  assert.equal(records.get(7).underConstruction, true);
+  assert.equal(ownedResourceFacilities([]).size, 0);
 });

@@ -11,7 +11,7 @@ const dist = path.join(unifiedRoot, "dist");
 const metadata = `// ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.9
+// @version      0.3.10
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -139,7 +139,7 @@ const earlySocket = await readFile(path.join(unifiedRoot, "src/loader/early-sock
 const remoteLoader = (await readFile(path.join(unifiedRoot, "src/loader/remote-loader.js"), "utf8"))
   .replace("__TOPWAR_RUNTIME_URL__", JSON.stringify(runtimeUrl));
 const loaderMetadata = metadata.replace("TopWar All-in-One UI", "TopWar All-in-One Loader")
-  .replace("// @version      0.3.9", "// @version      0.4.7")
+  .replace("// @version      0.3.10", "// @version      0.4.8")
   .replace("Existing TopWar tools connected through one component-based UI", "Early WebSocket hook with automatically loaded GitHub runtime");
 await writeFile(path.join(dist, "topwar-runtime.js"), runtime, "utf8");
 await writeFile(path.join(dist, "topwar-loader.user.js"), [loaderMetadata, earlySocket, remoteLoader].join("\n"), "utf8");

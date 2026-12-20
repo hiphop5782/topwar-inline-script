@@ -72033,6 +72033,25 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     return [...buttons];
   }
+  function ownedResourceFacilities(items) {
+    const found = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const type = Number(item?._cfg?.produce_type), data = item?._data;
+      if (!RESOURCE_TYPES.some((r) => r.type === type) || Number(data?.pt?.pointType) !== 24) continue;
+      if (data.bid == null || data.id == null || !Number.isInteger(data.pt.x) || !Number.isInteger(data.pt.y))
+        throw Error("기존 시설 상세 정보 확인 실패");
+      found.set(type, {
+        type,
+        x: data.pt.x,
+        y: data.pt.y,
+        serverId: Number(data.serverId),
+        facilityId: String(data.id),
+        remainingText: String(item.timeLeftLabel?.string || ""),
+        underConstruction: visible(item.buildingNode)
+      });
+    }
+    return found;
+  }
   function createGatherFacility(env = globalThis) {
     let running = false, cancelled = false, message = "준비", results = [], job = null, profession = null;
     const now = () => env.Date?.now?.() ?? Date.now();
@@ -72111,16 +72130,78 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       safe();
       env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
     }
+    async function refreshOwnedFacilities() {
+      safe();
+      message = "내 시설 목록 갱신";
+      await closePopup();
+      if (!read3("ProfessionTowerListPrefabNew")) {
+        const world = read3("NWorldMapUIComponent");
+        if (typeof world?.onBtnTowerListClick !== "function") throw Error("필드 건물 목록 입구 확인 실패");
+        safe();
+        world.onBtnTowerListClick();
+      }
+      const list = await until(() => read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 열기 실패");
+      const content = list.content;
+      if (!content || typeof content.safetyDestroyAllChildren !== "function" || typeof list.initData !== "function" || typeof list.close !== "function")
+        throw Error("시설 목록 갱신 연결 확인 실패");
+      const original = content.safetyDestroyAllChildren;
+      let rendered = false;
+      const observeRender = function(...args) {
+        const value = original.apply(this, args);
+        rendered = true;
+        return value;
+      };
+      content.safetyDestroyAllChildren = observeRender;
+      try {
+        safe();
+        list.initData();
+        await until(() => rendered, "서버 시설 목록 갱신 확인 실패");
+        await wait(200);
+        safe();
+        const items = sceneNodes(env, content).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ProfessionTowerItemNew");
+        return ownedResourceFacilities(items);
+      } finally {
+        if (content.safetyDestroyAllChildren === observeRender) content.safetyDestroyAllChildren = original;
+        if (!cancelled && typeof list.close === "function") {
+          safe();
+          list.close();
+          await until(() => !read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 닫기 실패");
+        }
+      }
+    }
+    function skipExisting(resource, facility) {
+      results.push({
+        name: resource.name,
+        type: resource.type,
+        status: "ALREADY_EXISTS",
+        x: facility.x,
+        y: facility.y,
+        facilityId: facility.facilityId,
+        underConstruction: facility.underConstruction,
+        profession: "MM"
+      });
+    }
     async function dispatch(target, resource, popup = null) {
       const before = marches();
       if (before.used >= before.max) throw Error("빈 대열이 없어 중지");
       popup ||= await open(target);
       if (!resourcePopupMatches(popup, target, resource.type)) throw Error(`${resource.name}: 점유·자원 정보가 변경되어 중지`);
-      const build = sceneNodes(env, popup.node).find((n) => {
+      const findBuild = (current) => sceneNodes(env, current.node).find((n) => {
         const b = n.getComponent?.(env.cc.Button);
         return b?.clickEvents?.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
       });
-      if (!build) throw Error("시설 건설 버튼이 없습니다 · MM 전용 기능입니다");
+      let build = findBuild(popup);
+      if (!build) {
+        const actual = await refreshOwnedFacilities();
+        if (actual.has(resource.type)) {
+          skipExisting(resource, actual.get(resource.type));
+          return;
+        }
+        popup = await open(target);
+        if (!resourcePopupMatches(popup, target, resource.type)) throw Error(`${resource.name}: 목록 갱신 후 자원지 정보가 변경되어 중지`);
+        build = findBuild(popup);
+        if (!build) throw Error(`${resource.name}: 서버 목록에는 시설이 없지만 건설 버튼이 없어 중지`);
+      }
       emitButton(build, "onAttackBtnClick", "1");
       const panel = await until(() => read3("BattleEmPanel"), "시설 병력 설정 화면 확인 실패");
       await until(
@@ -72331,10 +72412,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       const since = now() - 1e3;
       const home = await locateHome(true);
+      const existing = await refreshOwnedFacilities();
+      const completed = new Set(existing.keys());
+      for (const resource of RESOURCE_TYPES) if (existing.has(resource.type)) skipExisting(resource, existing.get(resource.type));
+      if (completed.size === 3) {
+        message = "기존 시설 3종 확인 · 새 파견 없음";
+        return;
+      }
       message = "기지 주변 최신 자원지 확인";
       await move(home, 0.27);
       const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now());
-      const completed = /* @__PURE__ */ new Set();
       for (let index = 0; index < targets.length; index++) {
         const target = targets[index];
         safe();
@@ -72350,7 +72437,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (completed.size === 3) break;
       }
       if (completed.size !== 3) throw Error(`기지 주변 미점유 자원 부족: ${RESOURCE_TYPES.filter((r) => !completed.has(r.type)).map((r) => r.name).join("·")}`);
-      message = "3종 시설 파견 확인 완료 · 건설 완료는 게임에서 진행됩니다";
+      message = `시설 3종 확인 · 새 파견 ${results.filter((r) => r.status === "DISPATCH_CONFIRMED").length} · 기존 ${results.filter((r) => r.status === "ALREADY_EXISTS").length}`;
     }
     return {
       start() {
@@ -72397,7 +72484,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.9)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.10)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -72410,7 +72497,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.9)" : "자동채집 시작 (0.3.9)";
+      button.textContent = s.running ? "중지 (0.3.10)" : "자동채집 시작 (0.3.10)";
       button.setAttribute("aria-pressed", String(s.running));
       status.textContent = s.message;
       status.hidden = !s.running && s.message === "준비";
