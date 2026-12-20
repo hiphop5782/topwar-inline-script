@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One Loader
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.4.8
+// @version      0.4.9
 // @description  Early WebSocket hook with automatically loaded GitHub runtime
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*

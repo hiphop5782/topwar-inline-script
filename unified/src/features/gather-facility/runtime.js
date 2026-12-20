@@ -56,7 +56,7 @@ export function facilityCostConfirmButtons(env) {
     env.cc.js.getClassName(c) === 'ConfirmPanel')) {
     const content = visible(dialog.richTextContent?.node)
       ? dialog.richTextContent.string : dialog.LabContent?.string;
-    if (!/^시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?$/.test(normalize(content))) continue;
+    if (!/^시설을건설하려면(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[KMBT])?(?:식량|석유|골드)(?:이|가)필요합니다[.!。]?건설하시겠습니까[?？]?$/i.test(normalize(content))) continue;
     const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
     const events = button?.clickEvents?.filter(e => e.handler === 'OnSureClick' && e.target === dialog.node);
     if (visible(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === '확인' && events?.length === 1)

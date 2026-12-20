@@ -13,7 +13,7 @@ export function createGatherFacilitySettings() {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.10)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.11)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
   const button = root.querySelector('[data-run]'), status = root.querySelector('[data-status]');
   button.addEventListener('click', () => {
@@ -23,7 +23,7 @@ export function createGatherFacilitySettings() {
   });
   function refresh() {
     const s = api.state();
-    button.textContent = s.running ? '중지 (0.3.10)' : '자동채집 시작 (0.3.10)';
+    button.textContent = s.running ? '중지 (0.3.11)' : '자동채집 시작 (0.3.11)';
     button.setAttribute('aria-pressed', String(s.running));
 
     status.textContent = s.message;

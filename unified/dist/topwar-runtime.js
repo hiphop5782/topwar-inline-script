@@ -72025,7 +72025,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const buttons = /* @__PURE__ */ new Set();
     for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ConfirmPanel")) {
       const content = visible(dialog.richTextContent?.node) ? dialog.richTextContent.string : dialog.LabContent?.string;
-      if (!/^시설을건설하려면(?:50[Kk]|50,?000)식량이필요합니다[.!。]?건설하시겠습니까[?？]?$/.test(normalize(content))) continue;
+      if (!/^시설을건설하려면(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[KMBT])?(?:식량|석유|골드)(?:이|가)필요합니다[.!。]?건설하시겠습니까[?？]?$/i.test(normalize(content))) continue;
       const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
       const events = button?.clickEvents?.filter((e) => e.handler === "OnSureClick" && e.target === dialog.node);
       if (visible(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
@@ -72484,7 +72484,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.10)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.11)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -72497,7 +72497,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.10)" : "자동채집 시작 (0.3.10)";
+      button.textContent = s.running ? "중지 (0.3.11)" : "자동채집 시작 (0.3.11)";
       button.setAttribute("aria-pressed", String(s.running));
       status.textContent = s.message;
       status.hidden = !s.running && s.message === "준비";

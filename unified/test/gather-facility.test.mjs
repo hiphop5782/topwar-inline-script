@@ -95,7 +95,8 @@ for (const scenario of [
           panel.node = battleNode; root.children.push(battleNode);
         } else if (e.handler === 'onClick') panel.params = { armyListNew: [{ armyNum: 20 }] };
         else if (e.handler === 'StartFight' && requireConfirm) {
-          const dialog = { type: 'ConfirmPanel', LabContent: { string: '시설을 건설하려면 50K 식량이 필요합니다. 건설 하시겠습니까?' }, LabBtnSure: { string: '확인' } };
+          const costText = target.type === 5 ? '50K 골드가' : target.type === 7 ? '50K 석유가' : '50K 식량이';
+          const dialog = { type: 'ConfirmPanel', LabContent: { string: `시설을 건설하려면 ${costText} 필요합니다. 건설 하시겠습니까?` }, LabBtnSure: { string: '확인' } };
           dialog.node = node('costDialog', [dialog], [
             node('text', [{ type: 'cc.Label', string: '시설을 건설하려면 50K 식량이 필요합니다. 건설하시겠습니까?' }]),
             node('confirm', [{ type: 'Button', interactable: true, clickEvents: [{ handler: 'OnSureClick', customEventData: '' }] }],
@@ -171,9 +172,13 @@ test('recorded TipsLayer confirmation without ownerDialogFrame is handled precis
   assert.deepEqual(facilityCostConfirmButtons(env), [button]);
   dialog.LabContent.string = '다이아 50K를 구매하시겠습니까?';
   assert.deepEqual(facilityCostConfirmButtons(env), []);
-  dialog.LabContent.string = '시설을 건설하려면 100K 식량이 필요합니다. 건설 하시겠습니까?';
+  dialog.LabContent.string = '시설을 건설하려면 50K 다이아가 필요합니다. 건설 하시겠습니까?';
   assert.deepEqual(facilityCostConfirmButtons(env), []);
   dialog.LabContent.string = '시설을 건설하려면 50K 식량이 필요합니다. 건설 하시겠습니까?';
+  for (const cost of ['50K 골드가', '50K 석유가', '50,000 식량이', '1.5M 골드가']) {
+    dialog.LabContent.string = `시설을 건설하려면 ${cost} 필요합니다. 건설 하시겠습니까?`;
+    assert.deepEqual(facilityCostConfirmButtons(env), [button], cost);
+  }
   event.handler = 'OnCloseClick';
   assert.deepEqual(facilityCostConfirmButtons(env), []);
   event.handler = 'OnSureClick'; b.interactable = false;
