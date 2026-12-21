@@ -71951,6 +71951,38 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 /* Unified UI integration layer */
 
 (() => {
+  // src/features/world-window-cleanup.js
+  function createWindowCleanup(env = globalThis) {
+    let deadline = 0, retryAt = 0;
+    const now = () => env.Date?.now?.() ?? Date.now();
+    return {
+      reset() {
+        deadline = 0;
+        retryAt = 0;
+      },
+      step({ panels = [], closers = [], frames = [], popups = [] }, keep = null) {
+        const active2 = (c) => c && c.isValid !== false && c.node?.activeInHierarchy !== false;
+        const candidates = [.../* @__PURE__ */ new Set([...panels, ...closers])].filter((c) => active2(c) && c !== keep && !(keep?.ownerDialogFrame && c.ownerDialogFrame === keep.ownerDialogFrame));
+        const otherFrames = frames.filter((f) => active2(f) && f !== keep?.ownerDialogFrame);
+        const blocked = candidates.length || otherFrames.length || popups.length > (keep ? 1 : 0);
+        if (!blocked) {
+          deadline = 0;
+          retryAt = 0;
+          return true;
+        }
+        if (!deadline) deadline = now() + 15e3;
+        if (now() >= deadline) throw new Error("열린 창을 닫지 못해 중지");
+        if (now() < retryAt) return false;
+        retryAt = now() + 500;
+        const frame = otherFrames[0];
+        const panel = frame ? candidates.find((c) => c.ownerDialogFrame === frame) : candidates[0];
+        if (typeof panel?.close === "function") panel.close();
+        else if (typeof frame?.onMaskNodeClick === "function") frame.onMaskNodeClick();
+        return false;
+      }
+    };
+  }
+
   // src/features/rewards/user-interruption.js
   function installUserInterruption(target, { active: active2, stop }) {
     const interrupt = (event) => {
@@ -71978,7 +72010,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function inspectGiftScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const boxes = [], panels = [], frames = [];
+    const boxes = [], panels = [], frames = [], closers = [];
     while (stack.length && seen.size < 6e4) {
       const n = stack.pop();
       if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
@@ -71986,15 +72018,18 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       stack.push(...n.children || []);
       for (const c of n._components || []) {
         const type = env.cc?.js?.getClassName?.(c);
+        if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
         if (type === "WIItemDrop" && isRobotGift(c)) boxes.push(c);
         if (type === "WorldItemDropPop") panels.push(c);
         if (type === "DialogFrameComponent") frames.push(c);
       }
     }
-    return { sceneName: scene?.name, boxes, panels, frames };
+    return { sceneName: scene?.name, boxes, panels, frames, closers };
   }
   function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
     let enabled = false, timer = null, generation = 0, task = null, pending = null;
+    let worldPrepared = false;
+    const cleanup = createWindowCleanup(env);
     let receipt = null, count = 0, unconfirmed = 0, message = "꺼짐";
     const visited = /* @__PURE__ */ new Set(), queue = /* @__PURE__ */ new Map();
     const now = () => env.Date?.now?.() ?? Date.now();
@@ -72035,7 +72070,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!enabled) return;
       try {
         if (busy()) return off("다른 조사 실행으로 중지");
-        const { sceneName, boxes, panels, frames = [] } = inspect();
+        const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
         if (receipt) {
           const r = receipt;
           const confirmed = r.panel.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === r.key && visible(c.receivedTip));
@@ -72053,12 +72088,30 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
         }
         if (task) return;
-        if (panels.length > 1) return off("상자 창이 여러 개여서 중지");
         const panel = panels[0];
-        if (frames.some((f) => f !== panel?.ownerDialogFrame)) {
-          message = "열린 창을 닫으면 계속합니다";
+        if (!cleanup.step({ panels, frames, closers }, worldPrepared ? panel : null)) {
+          message = "열린 창 닫고 월드맵 준비 중";
           return;
         }
+        const state = env.TOPWAR_NAV?.detect?.()?.state;
+        const inWorld = state ? state === "WORLD" : sceneName === "NWorldMap";
+        if (!worldPrepared || !inWorld) {
+          pending = null;
+          if (!env.TOPWAR_NAV?.goto) {
+            if (!inWorld) return off("월드맵 이동 기능 준비 전");
+            worldPrepared = true;
+          } else {
+            message = "월드맵으로 이동 중";
+            run(() => env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 }), () => {
+              const arrived = env.TOPWAR_NAV?.detect?.()?.state;
+              if (arrived ? arrived !== "WORLD" : inspect().sceneName !== "NWorldMap") return off("월드맵 진입 확인 실패");
+              worldPrepared = true;
+              message = "월드맵 진입 완료 · 상자 대기";
+            });
+            return;
+          }
+        }
+        if (panels.length > 1) return off("상자 창이 여러 개여서 중지");
         for (const c of boxes) {
           const tile = c._tileInfo, key = giftKey(tile);
           if (!key || visited.has(key) || expired(c)) continue;
@@ -72124,15 +72177,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           message = "상자 선택 · 수령창 대기";
           return;
         }
-        const state = env.TOPWAR_NAV?.detect?.()?.state;
-        if (state ? state !== "WORLD" : sceneName !== "NWorldMap") {
-          if (!env.TOPWAR_NAV?.goto) return off("월드맵 이동 기능 준비 전");
-          message = "월드맵으로 이동 중";
-          run(() => env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 }), () => {
-            if (env.TOPWAR_NAV?.detect?.()?.state && env.TOPWAR_NAV.detect().state !== "WORLD") off("월드맵 진입 확인 실패");
-          });
-          return;
-        }
         for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1e3 <= now()) queue.delete(key);
         const target = queue.values().next().value;
         if (!target) {
@@ -72159,6 +72203,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         env.TOPWAR_TITAN_MAP_AUTO?.off?.("상자먹기 시작으로 OFF");
         enabled = true;
         generation++;
+        worldPrepared = false;
+        cleanup.reset();
         message = "월드맵·상자 확인 중";
         timer = env.setInterval(tick, 200);
         tick();
@@ -72791,7 +72837,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible3(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
   function inspectTitanScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const components3 = [], popups = [], closers = [];
+    const components3 = [], popups = [], closers = [], frames = [];
     while (stack.length && seen.size < 6e4) {
       const n = stack.pop();
       if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
@@ -72800,18 +72846,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       for (const c of n._components || []) {
         if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
         const type = env.cc?.js?.getClassName?.(c);
+        if (type === "DialogFrameComponent") frames.push(c);
         if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) || type === "NWorldUIActBtn" && isTitanMapIcon(c)))
           components3.push({ type, c });
       }
       stack.push(...n.children || []);
     }
-    return { components: components3, popups, closers, sceneName: scene?.name || "" };
+    return { components: components3, popups, closers, frames, sceneName: scene?.name || "" };
   }
   function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
     let enabled = false, timer = null, pending = null, count = 0, message = "꺼짐";
     let nextSearchAt = 0;
     let navigation = null, generation = 0, unconfirmed = 0;
     let worldPrepared = false;
+    const cleanup = createWindowCleanup(env);
     const receipts = /* @__PURE__ */ new Map();
     const visited = /* @__PURE__ */ new Set();
     const now = () => env.Date?.now?.() ?? Date.now();
@@ -72837,9 +72885,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           else message = "다른 조사 종료 대기";
           return;
         }
-        const { components: components3, popups, closers = [], sceneName } = inspect();
+        const { components: components3, popups, closers = [], frames = [], sceneName } = inspect();
         const panels = components3.filter((v) => v.type === POPUP).map((v) => v.c);
-        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
         const panel = panels[0];
         const units = components3.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
         for (const [uuid, receipt] of receipts) {
@@ -72858,16 +72905,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           off("월드 화면에서 ON을 눌러주세요");
           return;
         }
-        if (!env.titanMapWorldOnly && popups.length && (!panel || popups.length > 1) && closers.length) {
-          const closer = closers.find((c) => c !== panel);
-          if (closer) {
-            message = "열린 화면 닫고 월드맵 준비 중";
-            closer.close();
-            return;
-          }
-        }
         const navState = env.TOPWAR_NAV?.detect?.()?.state;
         const hasSceneContext = sceneName !== void 0 || !!env.TOPWAR_NAV;
+        if (!env.titanMapWorldOnly && hasSceneContext && !cleanup.step({ panels, closers, frames, popups }, worldPrepared ? panel : null)) {
+          message = "열린 창 닫고 월드맵 준비 중";
+          return;
+        }
+        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
         if (hasSceneContext && (!worldPrepared || (navState ? navState !== "WORLD" : sceneName !== "NWorldMap"))) {
           if (typeof env.TOPWAR_NAV?.goto !== "function") return off("월드맵 이동 도구 준비 전");
           const run = generation;
@@ -73005,6 +73049,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         enabled = true;
         generation++;
         worldPrepared = false;
+        cleanup.reset();
         message = "월드맵·지도 확인 중";
         timer = env.setInterval(tick, 200);
         tick();

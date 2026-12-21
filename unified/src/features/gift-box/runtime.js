@@ -1,3 +1,4 @@
+import { createWindowCleanup } from '../world-window-cleanup.js';
 import { installUserInterruption } from '../rewards/user-interruption.js';
 
 const ICON = 'image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding';
@@ -10,23 +11,26 @@ export function giftKey(tile) {
 }
 export function inspectGiftScene(env) {
   const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = new Set();
-  const boxes = [], panels = [], frames = [];
+  const boxes = [], panels = [], frames = [], closers = [];
   while (stack.length && seen.size < 60000) {
     const n = stack.pop();
     if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
     seen.add(n); stack.push(...(n.children || []));
     for (const c of n._components || []) {
       const type = env.cc?.js?.getClassName?.(c);
+      if (c?.ownerDialogFrame && typeof c.close === 'function') closers.push(c);
       if (type === 'WIItemDrop' && isRobotGift(c)) boxes.push(c);
       if (type === 'WorldItemDropPop') panels.push(c);
       if (type === 'DialogFrameComponent') frames.push(c);
     }
   }
-  return { sceneName: scene?.name, boxes, panels, frames };
+  return { sceneName: scene?.name, boxes, panels, frames, closers };
 }
 
 export function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
   let enabled = false, timer = null, generation = 0, task = null, pending = null;
+  let worldPrepared = false;
+  const cleanup = createWindowCleanup(env);
   let receipt = null, count = 0, unconfirmed = 0, message = '꺼짐';
   const visited = new Set(), queue = new Map();
   const now = () => env.Date?.now?.() ?? Date.now();
@@ -60,7 +64,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
     if (!enabled) return;
     try {
       if (busy()) return off('다른 조사 실행으로 중지');
-      const { sceneName, boxes, panels, frames = [] } = inspect();
+      const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
       if (receipt) {
         const r = receipt;
         const confirmed = r.panel.getInfoLimit?.()?.isHadReviced === true ||
@@ -70,9 +74,27 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
         else { message = '상자 수령 결과 확인 중'; return; }
       }
       if (task) return;
-      if (panels.length > 1) return off('상자 창이 여러 개여서 중지');
       const panel = panels[0];
-      if (frames.some(f => f !== panel?.ownerDialogFrame)) { message = '열린 창을 닫으면 계속합니다'; return; }
+      if (!cleanup.step({ panels, frames, closers }, worldPrepared ? panel : null)) {
+        message = '열린 창 닫고 월드맵 준비 중'; return;
+      }
+      const state = env.TOPWAR_NAV?.detect?.()?.state;
+      const inWorld = state ? state === 'WORLD' : sceneName === 'NWorldMap';
+      if (!worldPrepared || !inWorld) {
+        pending = null;
+        if (!env.TOPWAR_NAV?.goto) {
+          if (!inWorld) return off('월드맵 이동 기능 준비 전');
+          worldPrepared = true;
+        } else {
+          message = '월드맵으로 이동 중';
+          run(() => env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 }), () => {
+            const arrived = env.TOPWAR_NAV?.detect?.()?.state;
+            if (arrived ? arrived !== 'WORLD' : inspect().sceneName !== 'NWorldMap') return off('월드맵 진입 확인 실패');
+            worldPrepared = true; message = '월드맵 진입 완료 · 상자 대기';
+          }); return;
+        }
+      }
+      if (panels.length > 1) return off('상자 창이 여러 개여서 중지');
       // Keep the loaded neighborhood while moving between its boxes.
       for (const c of boxes) {
         const tile = c._tileInfo, key = giftKey(tile);
@@ -110,14 +132,6 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
         pending.clickAt = now() + 700;
         env.TOPWAR.clickCanvasCenter(); message = '상자 선택 · 수령창 대기'; return;
       }
-      const state = env.TOPWAR_NAV?.detect?.()?.state;
-      if (state ? state !== 'WORLD' : sceneName !== 'NWorldMap') {
-        if (!env.TOPWAR_NAV?.goto) return off('월드맵 이동 기능 준비 전');
-        message = '월드맵으로 이동 중';
-        run(() => env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 }), () => {
-          if (env.TOPWAR_NAV?.detect?.()?.state && env.TOPWAR_NAV.detect().state !== 'WORLD') off('월드맵 진입 확인 실패');
-        }); return;
-      }
       for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1000 <= now()) queue.delete(key);
       const target = queue.values().next().value;
       if (!target) { message = '주변 로봇 선물 상자 대기'; return; }
@@ -132,7 +146,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
     on() {
       if (enabled) return;
       env.TOPWAR_TITAN_MAP_AUTO?.off?.('상자먹기 시작으로 OFF');
-      enabled = true; generation++; message = '월드맵·상자 확인 중';
+      enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·상자 확인 중';
       timer = env.setInterval(tick, 200); tick();
     }, off, tick,
     state: () => ({ enabled, message, count, unconfirmed, waiting: receipt ? 1 : 0, queued: queue.size })

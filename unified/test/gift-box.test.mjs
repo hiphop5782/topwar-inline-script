@@ -31,7 +31,7 @@ test('received, exhausted, expired and other event gifts are never claimed', () 
     f => f.panel.residueNumLab.string = '남은 선물 보상 수량: 0',
     f => f.panel.timeLab.string = '00:00:00', f => f.panel.getBtn.interactable = false,
     f => f.panel._uiCfg.worldPopIcon = 'other']) {
-    const f = setup(); alter(f); f.scene.panels = [f.panel]; f.api.on(); assert.equal(f.claims(), 0);
+    const f = setup(); alter(f); f.api.on(); f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 0);
   }
 });
 test('different bag at the same location never receives a claim', async () => {
@@ -47,7 +47,7 @@ test('OFF cancels queued movement and ignores completion of in-flight movement',
   f.advance(1000); f.api.tick(); assert.equal(f.clicks(), 0);
 });
 test('unconfirmed receipt stops without resend, including after re-enable', () => {
-  const f = setup(); f.scene.panels = [f.panel]; f.api.on(); f.advance(16000); f.api.tick();
+  const f = setup(); f.api.on(); f.scene.panels = [f.panel]; f.api.tick(); f.advance(16000); f.api.tick();
   assert.equal(f.api.state().unconfirmed, 1); assert.equal(f.api.state().count, 0); assert.equal(f.api.state().enabled, false);
   f.scene.panels = [f.panel]; f.api.on(); assert.equal(f.claims(), 1);
 });

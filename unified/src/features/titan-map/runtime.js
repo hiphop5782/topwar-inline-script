@@ -1,3 +1,4 @@
+import { createWindowCleanup } from '../world-window-cleanup.js';
 import { installUserInterruption } from '../rewards/user-interruption.js';
 
 const POPUP = 'WorldTiTanBlessingTreasurePop';
@@ -8,7 +9,7 @@ export const isTitanMapIcon = c => c?._data?.showUIType === 'ActivityTitanBlessi
 
 export function inspectTitanScene(env) {
   const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = new Set();
-  const components = [], popups = [], closers = [];
+  const components = [], popups = [], closers = [], frames = [];
   while (stack.length && seen.size < 60000) {
     const n = stack.pop();
     if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
@@ -17,13 +18,14 @@ export function inspectTitanScene(env) {
     for (const c of n._components || []) {
       if (c?.ownerDialogFrame && typeof c.close === 'function') closers.push(c);
       const type = env.cc?.js?.getClassName?.(c);
+      if (type === 'DialogFrameComponent') frames.push(c);
       if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) ||
         (type === 'NWorldUIActBtn' && isTitanMapIcon(c))))
         components.push({ type, c });
     }
     stack.push(...(n.children || []));
   }
-  return { components, popups, closers, sceneName: scene?.name || '' };
+  return { components, popups, closers, frames, sceneName: scene?.name || '' };
 }
 
 export function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
@@ -31,6 +33,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   let nextSearchAt = 0;
   let navigation = null, generation = 0, unconfirmed = 0;
   let worldPrepared = false;
+  const cleanup = createWindowCleanup(env);
   const receipts = new Map();
   const visited = new Set();
   const now = () => env.Date?.now?.() ?? Date.now();
@@ -54,9 +57,8 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         else message = '다른 조사 종료 대기';
         return;
       }
-      const { components, popups, closers = [], sceneName } = inspect();
+      const { components, popups, closers = [], frames = [], sceneName } = inspect();
       const panels = components.filter(v => v.type === POPUP).map(v => v.c);
-      if (panels.length > 1) return off('수령창이 여러 개여서 중지');
       const panel = panels[0];
       const units = components.filter(v => v.type === 'NTitanBlessing').map(v => v.c);
       for (const [uuid, receipt] of receipts) {
@@ -71,12 +73,13 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
       if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== 'WORLD') {
         off('월드 화면에서 ON을 눌러주세요'); return;
       }
-      if (!env.titanMapWorldOnly && popups.length && (!panel || popups.length > 1) && closers.length) {
-        const closer = closers.find(c => c !== panel);
-        if (closer) { message = '열린 화면 닫고 월드맵 준비 중'; closer.close(); return; }
-      }
       const navState = env.TOPWAR_NAV?.detect?.()?.state;
       const hasSceneContext = sceneName !== undefined || !!env.TOPWAR_NAV;
+      if (!env.titanMapWorldOnly && hasSceneContext &&
+          !cleanup.step({ panels, closers, frames, popups }, worldPrepared ? panel : null)) {
+        message = '열린 창 닫고 월드맵 준비 중'; return;
+      }
+      if (panels.length > 1) return off('수령창이 여러 개여서 중지');
       if (hasSceneContext && (!worldPrepared || (navState ? navState !== 'WORLD' : sceneName !== 'NWorldMap'))) {
         if (typeof env.TOPWAR_NAV?.goto !== 'function') return off('월드맵 이동 도구 준비 전');
         const run = generation;
@@ -173,7 +176,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
     } catch (error) { off(`오류로 중지: ${error.message}`); }
   }
   return {
-    on() { if (enabled) return; env.TOPWAR_GIFT_BOX_AUTO?.off?.('지도먹기 시작으로 OFF'); enabled = true; generation++; worldPrepared = false; message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
+    on() { if (enabled) return; env.TOPWAR_GIFT_BOX_AUTO?.off?.('지도먹기 시작으로 OFF'); enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
     off, tick,
     state: () => ({ version: 4, enabled, message, count, waiting: receipts.size, unconfirmed,
       stage: navigation ? 'world' : pending?.stage || 'idle' })
