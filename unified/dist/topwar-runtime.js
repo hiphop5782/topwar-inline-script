@@ -72032,7 +72032,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     let enabled = false, timer = null, generation = 0, task = null, pending = null;
     let worldPrepared = false;
     const cleanup = createWindowCleanup(env);
-    let receipt = null, count = 0, unconfirmed = 0, message = "꺼짐";
+    let count = 0, unconfirmed = 0, message = "꺼짐";
+    const receipts = /* @__PURE__ */ new Map();
     const visited = /* @__PURE__ */ new Set(), queue = /* @__PURE__ */ new Map();
     const now = () => env.Date?.now?.() ?? Date.now();
     const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled);
@@ -72073,20 +72074,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       try {
         if (busy()) return off("다른 조사 실행으로 중지");
         const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
-        if (receipt) {
-          const r = receipt;
-          const confirmed = r.panel.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === r.key && visible(c.receivedTip));
+        for (const [key, r] of receipts) {
+          const current = panels.find((c) => giftKey(c._tileInfo) === key);
+          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible(c.receivedTip));
           if (confirmed) {
             count++;
-            receipt = null;
-            message = "상자 수령 확인";
+            receipts.delete(key);
           } else if (now() > r.deadline) {
             unconfirmed++;
-            receipt = null;
-            return off("수령 결과 미확인 · 중복 요청 없이 중지");
-          } else {
-            message = "상자 수령 결과 확인 중";
-            return;
+            receipts.delete(key);
           }
         }
         if (task) return;
@@ -72161,8 +72157,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             return off("상자 수령 버튼 확인 실패");
           remember(key);
           pending = null;
-          receipt = { key, panel, deadline: now() + 15e3 };
-          message = "상자 수령 요청";
+          receipts.set(key, { deadline: now() + 12e4 });
+          message = "상자 수령 요청 · 부대 도착 후 획득 확인";
           panel.onClickGetReward();
           return;
         }
@@ -72182,7 +72178,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1e3 <= now()) queue.delete(key);
         const target = queue.values().next().value;
         if (!target) {
-          message = "주변 로봇 선물 상자 대기";
+          message = receipts.size ? "부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색" : "다음 상자 대기 · 약 30초 간격으로 등장";
           return;
         }
         if (!env.TOPWAR?.moveMapToStableUnified) return off("지도 이동 기능 준비 전");
@@ -72213,7 +72209,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       },
       off,
       tick,
-      state: () => ({ enabled, message, count, unconfirmed, waiting: receipt ? 1 : 0, queued: queue.size })
+      state: () => ({ enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
     };
   }
   function installGiftBoxAutomation(env = globalThis) {

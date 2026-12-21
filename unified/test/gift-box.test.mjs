@@ -24,7 +24,7 @@ test('moves, selects, claims once and counts only confirmed receipt', async () =
   f.advance(500); f.api.tick(); assert.equal(f.clicks(), 1);
   f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 1); assert.equal(f.api.state().count, 0);
   f.api.tick(); assert.equal(f.claims(), 1);
-  f.limit.isHadReviced = true; f.api.tick(); assert.equal(f.api.state().count, 1);
+  f.limit.isHadReviced = true; f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.api.state().count, 1);
 });
 test('received, exhausted, expired and other event gifts are never claimed', () => {
   for (const alter of [f => f.limit.isHadReviced = true, f => f.limit.lastCount = 0,
@@ -46,11 +46,30 @@ test('OFF cancels queued movement and ignores completion of in-flight movement',
   f.api.on(); await flush(); f.api.off(); resolve({ ok: true }); await flush();
   f.advance(1000); f.api.tick(); assert.equal(f.clicks(), 0);
 });
-test('unconfirmed receipt stops without resend, including after re-enable', () => {
-  const f = setup(); f.api.on(); f.scene.panels = [f.panel]; f.api.tick(); f.advance(16000); f.api.tick();
-  assert.equal(f.api.state().unconfirmed, 1); assert.equal(f.api.state().count, 0); assert.equal(f.api.state().enabled, false);
-  f.scene.panels = [f.panel]; f.api.on(); assert.equal(f.claims(), 1);
+test('travel beyond 15 seconds keeps searching without resending; unconfirmed does not stop polling', () => {
+  const f = setup(); f.api.on(); f.scene.panels = [f.panel]; f.api.tick();
+  f.advance(31000); f.api.tick();
+  assert.equal(f.api.state().waiting, 1); assert.equal(f.api.state().enabled, true);
+  assert.equal(f.claims(), 1); assert.equal(f.api.state().count, 0);
+  f.advance(90001); f.api.tick();
+  assert.equal(f.api.state().unconfirmed, 1); assert.equal(f.api.state().enabled, true);
+  f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 1);
 });
+test('next box can be requested while troops are still collecting the previous box', async () => {
+  const f = setup(); f.api.on(); f.scene.panels = [f.panel]; f.api.tick();
+  f.advance(30000);
+  const next = { ...f.box, _tileInfo: { ...f.box._tileInfo, extData: { ...f.box._tileInfo.extData, luckyBagNum: 1 } } };
+  f.scene.boxes = [next]; f.api.tick(); await flush();
+  assert.equal(f.moves(), 1); assert.equal(f.api.state().waiting, 1);
+  f.advance(500); f.api.tick(); assert.equal(f.clicks(), 1);
+});
+test('a pooled popup reused for another gift cannot confirm the earlier gift', () => {
+  const f = setup(); f.api.on(); f.scene.panels = [f.panel]; f.api.tick();
+  f.panel._tileInfo = { ...f.panel._tileInfo, extData: { ...f.panel._tileInfo.extData, luckyBagNum: 2 } };
+  f.limit.isHadReviced = true; f.scene.panels = [f.panel]; f.api.tick();
+  assert.equal(f.api.state().count, 0); assert.equal(f.api.state().waiting, 1);
+});
+
 test('unrelated dialogs and other automation prevent requests', () => {
   const f = setup(); f.scene.panels = [f.panel]; f.scene.frames = [{}]; f.api.on(); assert.equal(f.claims(), 0);
   f.scene.frames = []; f.env.TOPWAR_RECOVERY = { hasActiveAutomation: () => true }; f.api.tick();

@@ -31,7 +31,8 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
   let enabled = false, timer = null, generation = 0, task = null, pending = null;
   let worldPrepared = false;
   const cleanup = createWindowCleanup(env);
-  let receipt = null, count = 0, unconfirmed = 0, message = '꺼짐';
+  let count = 0, unconfirmed = 0, message = '꺼짐';
+  const receipts = new Map();
   const visited = new Set(), queue = new Map();
   const now = () => env.Date?.now?.() ?? Date.now();
   const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
@@ -65,13 +66,14 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
     try {
       if (busy()) return off('다른 조사 실행으로 중지');
       const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
-      if (receipt) {
-        const r = receipt;
-        const confirmed = r.panel.getInfoLimit?.()?.isHadReviced === true ||
-          boxes.some(c => giftKey(c._tileInfo) === r.key && visible(c.receivedTip));
-        if (confirmed) { count++; receipt = null; message = '상자 수령 확인'; }
-        else if (now() > r.deadline) { unconfirmed++; receipt = null; return off('수령 결과 미확인 · 중복 요청 없이 중지'); }
-        else { message = '상자 수령 결과 확인 중'; return; }
+      for (const [key, r] of receipts) {
+        // Request dispatch/closing the popup is not collection: troops must arrive.
+        // Check the current matching popup, not a pooled popup reused for another box.
+        const current = panels.find(c => giftKey(c._tileInfo) === key);
+        const confirmed = current?.getInfoLimit?.()?.isHadReviced === true ||
+          boxes.some(c => giftKey(c._tileInfo) === key && visible(c.receivedTip));
+        if (confirmed) { count++; receipts.delete(key); }
+        else if (now() > r.deadline) { unconfirmed++; receipts.delete(key); }
       }
       if (task) return;
       const panel = panels[0];
@@ -121,8 +123,8 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
         if (!visible(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== 'function')
           return off('상자 수령 버튼 확인 실패');
         remember(key); pending = null;
-        receipt = { key, panel, deadline: now() + 15000 };
-        message = '상자 수령 요청'; panel.onClickGetReward(); return;
+        receipts.set(key, { deadline: now() + 120000 });
+        message = '상자 수령 요청 · 부대 도착 후 획득 확인'; panel.onClickGetReward(); return;
       }
       if (pending) {
         if (now() > pending.deadline) return off('상자 수령창을 열지 못해 중지');
@@ -134,7 +136,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
       }
       for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1000 <= now()) queue.delete(key);
       const target = queue.values().next().value;
-      if (!target) { message = '주변 로봇 선물 상자 대기'; return; }
+      if (!target) { message = receipts.size ? '부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색' : '다음 상자 대기 · 약 30초 간격으로 등장'; return; }
       if (!env.TOPWAR?.moveMapToStableUnified) return off('지도 이동 기능 준비 전');
       message = '상자 위치로 이동 중';
       run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
@@ -149,7 +151,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
       enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·상자 확인 중';
       timer = env.setInterval(tick, 200); tick();
     }, off, tick,
-    state: () => ({ enabled, message, count, unconfirmed, waiting: receipt ? 1 : 0, queued: queue.size })
+    state: () => ({ enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
   };
 }
 export function installGiftBoxAutomation(env = globalThis) {
