@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearbyCandidates, resourcePopupMatches, createGatherFacility, isFacilityDeployment, facilityCostConfirmButtons, ownedResourceFacilities } from '../src/features/gather-facility/runtime.js';
+import { nearbyCandidates, resourcePopupMatches, createGatherFacility, isFacilityDeployment, facilityCostConfirmButtons, ownedResourceFacilities, resourceTypeIndex } from '../src/features/gather-facility/runtime.js';
 
 const now = Date.parse('2026-12-20T00:00:00Z');
 const home = { x: 100, y: 100, serverId: 123 };
@@ -34,19 +34,30 @@ test('resource confirmation requires the correct free target and rejects an exis
   assert.equal(resourcePopupMatches(popup, target, 5), false);
 });
 
-test('another automation blocks all map actions', async () => {
-  let moved = false;
-  const api = createGatherFacility({ TOPWAR_RECOVERY: { hasActiveAutomation: () => true },
-    TOPWAR_NAV: { goto: () => { moved = true; } } });
-  await api.start(home);
+test('another automation waits until explicitly stopped', async () => {
+  let moved = false, api, ticks = 0;
+  api = createGatherFacility({ TOPWAR_RECOVERY: { hasActiveAutomation: () => true },
+    TOPWAR_NAV: { goto: () => { moved = true; } },
+    setTimeout: callback => queueMicrotask(() => { if (++ticks === 3) { assert.equal(api.state().running, true); api.stop(); } callback(); }) });
+  await api.start();
   assert.equal(moved, false);
-  assert.match(api.state().message, /다른 자동화/);
+  assert.equal(ticks, 3);
   assert.equal(api.state().running, false);
 });
 
+test('resource table classifies exact IDs across levels without guessing ranges', () => {
+  const index = resourceTypeIndex({ cc: { loader: { _cache: { resource: { content: { json: {
+    '512': { resource_type: 5, gather_speed: 1 }, '712': { resource_type: 7, gather_speed: 1 },
+    '1401': { resource_type: 1, gather_speed: 1 }, '1608': { resource_type: 20, gather_speed: 1 }
+  } } } } } } });
+  assert.equal(index.get('512'), 5); assert.equal(index.get('712'), 7);
+  assert.equal(index.get('1401'), 1); assert.equal(index.get('1608'), 20);
+  assert.equal(index.has('599'), false);
+});
+
 for (const scenario of [
-  { name: 'empty', existing: [], stale: false }, { name: 'oil exists', existing: [5], stale: false },
-  { name: 'all exist', existing: [5, 7, 20], stale: false }, { name: 'stale block', existing: [], stale: true }
+  { name: 'empty', existing: [], stale: false }, { name: 'oil exists', existing: [5], stale: false }, { name: 'food exists', existing: [7], stale: false }, { name: 'Odin exists', existing: [20], stale: false },
+  { name: 'all exist', existing: [5, 7, 20], stale: false }, { name: 'delayed screens', existing: [5], stale: false, delayed: true }, { name: 'stale block', existing: [], stale: true }
 ]) for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]) test('facilities=' + scenario.name + '; loaded=' + noNew901 + '; confirm=' + requireConfirm, async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
@@ -54,20 +65,24 @@ for (const scenario of [
   const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/4' }, cells: [] };
   const root = node('root', [], [node('marches', [ui])]);
   let target, popupNode, battleNode, panel, calls = [], refreshes = 0;
+  const built = new Set(scenario.existing);
+  let api; const started = Date.now(); let clock = started; const scheduled = [], openedTypes = [];
+  const later = callback => scheduled.push({ at: clock + 20000, callback });
+  const show = n => { if (scenario.delayed) { n.activeInHierarchy = false; later(() => { n.activeInHierarchy = true; }); } root.children.push(n); };
   const worldUI = { type: 'NWorldMapUIComponent', onBtnTowerListClick() {
     const content = node('content');
     content.safetyDestroyAllChildren = function() { this.children = []; };
     const list = { type: 'ProfessionTowerListPrefabNew', content, initData() {
       refreshes++;
       content.safetyDestroyAllChildren();
-      for (const resourceType of scenario.existing) {
+      for (const resourceType of built) {
         const item = { type: 'ProfessionTowerItemNew', _cfg: { produce_type: resourceType },
           _data: { bid: 52006, id: 'existing-' + resourceType, pt: { x: 380, y: 464, pointType: 24 }, serverId: 123 },
           timeLeftLabel: { string: '03:39:21' }, buildingNode: { activeInHierarchy: false } };
         content.children.push(node('item', [item]));
       }
     }, close() { remove(list.node); } };
-    list.node = node('facilities', [list], [content]); root.children.push(list.node);
+    list.node = node('facilities', [list], [content]); show(list.node);
   } };
   const listButton = node('facilityListButton', [{ type: 'Button', interactable: true,
     clickEvents: [{ handler: 'onBtnTowerListClick', customEventData: '' }] }]);
@@ -87,8 +102,9 @@ for (const scenario of [
   const button = (name, handler, customEventData = '') => node(name, [{ type: 'Button',
     interactable: true, clickEvents: [{ handler, customEventData }] }]);
   const env = {
-    setTimeout: callback => queueMicrotask(callback),
-    cc: { Button: 'Button', js: { getClassName: c => c.type }, director: { getScene: () => root },
+    Date: { now: () => clock },
+    setTimeout: (callback, ms) => { clock += ms; if (clock - started > 1000000) api.stop('test watchdog: ' + api.state().message); for (const task of scheduled.splice(0)) { if (task.at <= clock) task.callback(); else scheduled.push(task); } queueMicrotask(callback); },
+    cc: { loader: { _cache: { resource: { json: { '1401': { resource_type: 1, gather_speed: 1 } } } } }, Button: 'Button', js: { getClassName: c => c.type }, director: { getScene: () => root },
       Component: { EventHandler: { emitEvents(events) {
         const e = events[0]; calls.push([e.handler, e.customEventData]);
         if (e.handler === 'onBtnTowerListClick') worldUI.onBtnTowerListClick();
@@ -97,7 +113,7 @@ for (const scenario of [
           panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'), getBattleParams: () => panel.params };
           battleNode = node('BattlePanel', [panel, { type: 'MarchCreatTowerTipsComponent' }],
             [button('quickArmyNode', 'onClick'), panel.fightNode]);
-          panel.node = battleNode; root.children.push(battleNode);
+          panel.node = battleNode; show(battleNode);
         } else if (e.handler === 'onClick') panel.params = { armyListNew: [{ armyNum: 20 }] };
         else if (e.handler === 'StartFight' && requireConfirm) {
           const costText = target.type === 5 ? '50K 골드가' : target.type === 7 ? '50K 석유가' : '50K 식량이';
@@ -112,17 +128,21 @@ for (const scenario of [
           root.children.push(dialog.node);
         } else if (e.handler === 'StartFight' || e.handler === 'OnSureClick') {
           if (e.handler === 'OnSureClick') remove(root.children.find(n => n.name === 'costDialog'));
+          built.add(target.type);
+          const recordMarch = () => {
           const id = String(Object.keys(data.marches).length + 1);
           data.model.myMarch[id] = true; data.marches[id] = { target_tx: target.x, target_ty: target.y };
           ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id] });
           ui.myMarchLabel.string = `${id}/4`; remove(battleNode);
+          };
+          if (scenario.delayed) later(recordMarch); else recordMarch();
         }
       } } } },
     TOPWAR_NAV: { goto: async state => { calls.push(['goto', state]); return { ok: true }; } },
     TOPWAR: {
       mapCtrl: () => ({ getWorldMapDataInstance: () => ({ status: {} }) }),
-      objects: () => [...resources, ...Array.from({ length: 130 }, (_, index) => ({ x: 110 + index, y: 110 }))].map(r => row(r.x, r.y, { time: new Date().toISOString(),
-        r: { ownerId: '0', amount: '10000', expireTime: Date.now() / 1000 + 60 } })),
+      objects: () => [...resources, ...Array.from({ length: 130 }, (_, index) => ({ x: 110 + index, y: 110 }))].map(r => row(r.x, r.y, { time: new Date(clock).toISOString(),
+        r: { itemId: ({ 1: '1401', 5: '506', 7: '706', 20: '1603' })[r.type] ?? '1401', ownerId: '0', amount: '10000', expireTime: clock / 1000 + 60 } })),
       moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return noNew901 ? { ok: false, actualServerId: 123, reason: 'no network 901 and no cache objects' } : { ok: true, source: 'network901' }; },
       clickCanvasCenter() {
         if (!target) {
@@ -132,22 +152,25 @@ for (const scenario of [
           city.node = node('city', [city]); root.children.push(city.node); return;
         }
         if (target.type === 7) assert.equal(calls.filter(c => c[0] === 'StartFight').length, scenario.existing.includes(5) ? 0 : 1, 'dispatch the first resource before probing the second');
+        openedTypes.push(target.type);
         const popup = { type: 'NWorldResourcePopup', nobodyPopNode: { activeInHierarchy: true },
           _tileInfo: { tileX: target.x, tileY: target.y, serverId: 123, extData: { ownerId: '0' } },
           _resInfo: { type: target.type, amount: '10000' }, close() { remove(popupNode); } };
         popupNode = node('popup', [popup], scenario.stale && refreshes < 2 ? [] : [button('build', 'onAttackBtnClick', '1')]);
-        popup.node = popupNode; root.children.push(popupNode);
+        popup.node = popupNode; show(popupNode);
       }
     }
   };
-  const api = createGatherFacility(env);
+  api = createGatherFacility(env);
   await api.start(home);
   assert.equal(api.state().results.length, 3, api.state().message);
-  assert.deepEqual(api.state().results.map(r => r.name), ['석유', '식량', '오딘']);
+  assert.deepEqual(api.state().results.slice().sort((a,b)=>a.type-b.type).map(r => r.name), ['석유', '식량', '오딘']);
+  assert.equal(openedTypes.includes(1), false, 'gold is filtered before any click');
+  for (const type of scenario.existing) assert.equal(openedTypes.includes(type), false, 'existing types are filtered before any click');
   const expectedDispatches = 3 - scenario.existing.length;
   assert.equal(calls.filter(c => c[0] === 'StartFight').length, expectedDispatches);
   assert.equal(api.state().results.filter(r => r.status === 'ALREADY_EXISTS').length, scenario.existing.length);
-  assert.equal(refreshes, scenario.stale ? 2 : 1);
+  assert.equal(refreshes, scenario.name === 'all exist' ? 1 : scenario.stale ? 3 : 2);
   assert.equal(api.state().facilityList.checked, true);
   assert.equal(api.state().facilityList.openMethod, scenario.name === 'empty' ? 'HANDLER_WHEN_HIDDEN' : 'BUTTON');
   assert.equal(calls.filter(c => c[0] === 'onBtnTowerListClick').length, scenario.name === 'empty' ? 0 : refreshes);
@@ -155,7 +178,7 @@ for (const scenario of [
   assert.equal(calls.filter(c => c[0] === 'onClick').length, expectedDispatches);
   assert.equal(calls.filter(c => c[0] === 'OnSureClick').length, requireConfirm ? expectedDispatches : 0);
   assert.equal(api.state().results.filter(r => r.status === 'DISPATCH_CONFIRMED').every(r => r.constructionCostConfirmed === requireConfirm), true);
-  assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), ['BASE', 'WORLD']);
+  assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), ['BASE', 'BASE', 'WORLD']);
 });
 
 test('facility detection accepts recorded build labels but rejects an ordinary gathering screen', () => {

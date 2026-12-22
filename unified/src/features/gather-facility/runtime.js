@@ -1,5 +1,4 @@
 import { readProfessionCell } from './planning.js';
-import { installUserInterruption } from '../rewards/user-interruption.js';
 
 export const RESOURCE_TYPES = [{ type: 5, name: '석유' }, { type: 7, name: '식량' }, { type: 20, name: '오딘' }];
 const visible = n => n?.activeInHierarchy === true && n.isValid !== false;
@@ -17,8 +16,33 @@ export function nearbyCandidates(rows, home, since, now = Date.now()) {
   return [...byPosition.values()].filter(row => zero(row.r?.ownerId) && Number(row.r?.amount) > 0 &&
       Number(row.r?.expireTime) * 1000 > now)
     .map(row => ({ x: Number(row.x), y: Number(row.y), serverId: home.serverId,
+      itemId: String(row.r?.itemId ?? ''),
       distance2: (Number(row.x) - home.x) ** 2 + (Number(row.y) - home.y) ** 2 }))
     .sort((a, b) => a.distance2 - b.distance2 || a.x - b.x || a.y - b.y);
+}
+
+// Exact IDs verified in captured resource popups; never infer type from ID ranges.
+export function resourceTypeIndex(env, learned = new Map()) {
+  const types = new Map([['506', 5], ['706', 7], ['1603', 20], ...learned]);
+  const cache = env.cc?.loader?._cache;
+  const roots = cache?._map ? Object.values(cache._map) : Object.values(cache || {});
+  const stack = roots, seen = new Set();
+  while (stack.length && seen.size < 60000) {
+    const value = stack.pop();
+    if (!value || typeof value !== 'object' || seen.has(value)) continue;
+    seen.add(value);
+    for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
+      if (!('value' in descriptor)) continue;
+      const row = descriptor.value;
+      if (!row || typeof row !== 'object') continue;
+      if (row.resource_type != null && row.gather_speed != null) {
+        const id = String(row.id ?? key), type = Number(row.resource_type);
+        if (/^\d+$/.test(id) && Number.isFinite(type)) types.set(id, type);
+      }
+      if (!row.node && !row._components) stack.push(row);
+    }
+  }
+  return types;
 }
 
 export function resourcePopupMatches(popup, target, type) {
@@ -87,12 +111,22 @@ export function createGatherFacility(env = globalThis) {
     env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
     env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled ||
     env.TOPWAR_MARCH_LIVE_TEST?.running);
-  const safe = () => { if (cancelled) throw Error('사용자 중지'); if (busy()) throw Error('다른 자동화 실행으로 중지'); };
+  const safe = () => { if (cancelled) throw Error('사용자 중지'); if (busy()) throw Error('다른 자동화 대기 중'); };
   const wait = ms => new Promise(resolve => env.setTimeout(resolve, ms));
-  async function until(check, reason, timeout = 10000) {
-    const end = now() + timeout;
-    while (now() < end) { safe(); const value = check(); if (value) return value; await wait(150); }
-    throw Error(reason);
+  async function until(check, reason, timeout = 10000, retry = null) {
+    let nextNotice = now() + timeout;
+    for (;;) {
+      safe();
+      let value;
+      try { value = check(); } catch (error) { message = error.message + ' · 다시 확인 중'; }
+      if (value) return value;
+      if (now() >= nextNotice) {
+        message = reason + ' · 계속 대기 중';
+        if (retry) { safe(); await retry(); }
+        nextNotice = now() + timeout;
+      }
+      await wait(150);
+    }
   }
   function marches() {
     const ui = read('NWorldMapUIMyMarchComponent');
@@ -104,7 +138,8 @@ export function createGatherFacility(env = globalThis) {
     return { used: Number(match[1]), max: Number(match[2]), ids, cells };
   }
   function newMarch(before, target) {
-    const current = marches();
+    let current;
+    try { current = marches(); } catch { return null; }
     if (current.used <= before.used) return null;
     const fresh = current.cells.filter(c => !before.ids.has(String(c._marchId)));
     for (const cell of fresh) {
@@ -188,7 +223,7 @@ export function createGatherFacility(env = globalThis) {
       // initData requests GET_TOWER_LIST; initUI rebuilds content after the
       // game's UpdateMyProfessionalTowers response, including an empty list.
       safe(); list.initData();
-      await until(() => rendered, '서버 시설 목록 갱신 확인 실패');
+      await until(() => rendered, '서버 시설 목록 갱신 확인 실패', 10000, () => list.initData());
       await wait(200); safe();
       const items = sceneNodes(env, content).flatMap(n => n._components || []).filter(c =>
         env.cc.js.getClassName(c) === 'ProfessionTowerItemNew');
@@ -204,15 +239,20 @@ export function createGatherFacility(env = globalThis) {
     }
   }
   function skipExisting(resource, facility) {
+    if (results.some(r => r.type === resource.type)) return;
     results.push({ name: resource.name, type: resource.type, status: 'ALREADY_EXISTS',
       x: facility.x, y: facility.y, facilityId: facility.facilityId,
       underConstruction: facility.underConstruction, profession: 'MM' });
   }
   async function dispatch(target, resource, popup = null) {
     const before = marches();
-    if (before.used >= before.max) throw Error('빈 대열이 없어 중지');
+    if (before.used >= before.max) {
+      message = '빈 대열 대기 중';
+      await until(() => { const q = marches(); return q.used < q.max; }, '빈 대열 대기');
+      return dispatch(target, resource, popup);
+    }
     popup ||= await open(target);
-    if (!resourcePopupMatches(popup, target, resource.type)) throw Error(`${resource.name}: 점유·자원 정보가 변경되어 중지`);
+    if (!resourcePopupMatches(popup, target, resource.type)) throw Error(`${resource.name}: 점유·자원 정보가 변경되어 재확인 필요`);
     const findBuild = current => sceneNodes(env, current.node).find(n => {
       const b = n.getComponent?.(env.cc.Button);
       return b?.clickEvents?.some(e => e.handler === 'onAttackBtnClick' && String(e.customEventData) === '1');
@@ -222,9 +262,9 @@ export function createGatherFacility(env = globalThis) {
       const actual = await refreshOwnedFacilities();
       if (actual.has(resource.type)) { skipExisting(resource, actual.get(resource.type)); return; }
       popup = await open(target);
-      if (!resourcePopupMatches(popup, target, resource.type)) throw Error(`${resource.name}: 목록 갱신 후 자원지 정보가 변경되어 중지`);
+      if (!resourcePopupMatches(popup, target, resource.type)) throw Error(`${resource.name}: 목록 갱신 후 자원지 정보가 변경되어 재확인 필요`);
       build = findBuild(popup);
-      if (!build) throw Error(`${resource.name}: 서버 목록에는 시설이 없지만 건설 버튼이 없어 중지`);
+      if (!build) throw Error(`${resource.name}: 서버 목록에는 시설이 없지만 건설 버튼 재확인 필요`);
     }
     // customEventData=1 is the recorded facility button; 0 is ordinary gathering.
     emitButton(build, 'onAttackBtnClick', '1');
@@ -240,7 +280,7 @@ export function createGatherFacility(env = globalThis) {
       if (action !== 'BUILD') return false;
       const buttons = facilityCostConfirmButtons(env).filter(n => !preexisting.has(n) && !accepted.has(n));
       if (!buttons.length) return false;
-      if (buttons.length !== 1 || accepted.size) throw Error('시설 건설 확인창이 반복되거나 여러 개여서 중지');
+      if (buttons.length !== 1 || accepted.size) throw Error('시설 건설 확인창이 반복되거나 여러 개여서 재확인 필요');
       const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents.find(e => e.handler === 'OnSureClick');
       safe(); accepted.add(button); message = `${resource.name} · 건설 비용 확인`;
       emitButton(button, event.handler, String(event.customEventData ?? ''));
@@ -259,13 +299,15 @@ export function createGatherFacility(env = globalThis) {
     if (!id && !alreadyConfirmed && read('BattleEmPanel') === panel) {
       await until(() => panel.getBattleParams?.()?.armyListNew?.some(unit => Number(unit.armyNum) > 0),
         '빠른 출정 병력 편성 확인 실패');
+      await until(() => visible(panel.fightNode) && panel.fightNode.getComponent?.(env.cc.Button)?.interactable !== false,
+        '출정 버튼 준비 대기');
       emitButton(panel.fightNode, 'StartFight');
     }
     id ||= await until(() => {
       confirmCost();
       return !read('BattleEmPanel') && newMarch(before, target);
     },
-      `${resource.name}: 파견 결과 미확인 · 재파견하지 않고 중지`, 15000);
+      `${resource.name}: 파견 결과 미확인 · 중복 파견 없이 결과 대기`, 15000);
     results.push({ name: resource.name, type: resource.type, x: target.x, y: target.y,
       marchId: String(id), status: 'DISPATCH_CONFIRMED', profession: profession?.role,
       action, troopMode: 'GAME_QUICK_DEPLOY', constructionCostConfirmed: accepted.size === 1 });
@@ -279,7 +321,7 @@ export function createGatherFacility(env = globalThis) {
     const world = await env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 }); safe();
     if (!world?.ok) throw Error('CE 월드맵 진입 실패');
     const initial = marches();
-    if (initial.used >= initial.max) throw Error('빈 대열이 없어 중지');
+    if (initial.used >= initial.max) throw Error('빈 대열 대기');
     message = 'CE · 시스템 건물 메시지 확인';
     if (!read('TLChatMainPrefab')) {
       const chat = read('MainUIChatCompent');
@@ -346,7 +388,7 @@ export function createGatherFacility(env = globalThis) {
     });
     if (gather.length !== 1) throw Error('해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다');
     const before = marches();
-    if (before.used >= before.max) throw Error('빈 대열이 없어 중지');
+    if (before.used >= before.max) throw Error('빈 대열 대기');
     const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
     emitButton(gather[0], event.handler, String(event.customEventData ?? ''));
     const panel = await until(() => read('BattleEmPanel'), '오딘 채집 병력 설정 화면 확인 실패');
@@ -405,27 +447,35 @@ export function createGatherFacility(env = globalThis) {
     await until(() => !visible(found.component.node), '기지 팝업 닫기 실패');
     return home;
   }
+  const learnedTypes = new Map();
   async function run() {
     safe();
     if (!env.TOPWAR?.moveMapToStableUnified || !env.TOPWAR?.clickCanvasCenter || !env.TOPWAR_NAV?.goto)
       throw Error('지도 이동 도구 준비 전');
     if (read('BattleEmPanel')) throw Error('열린 병력 설정 화면을 먼저 닫아 주세요');
     await closePopup();
-    profession = await detectProfession();
+    profession ||= await detectProfession();
     if (profession.role === 'CE') { await runCE(); return; }
     const since = now() - 1000;
-    const home = await locateHome(true);
+    const home = await locateHome(false);
     const existing = await refreshOwnedFacilities();
-    const completed = new Set(existing.keys());
+    const completed = new Set([...existing.keys(), ...results.filter(r => r.status === 'DISPATCH_CONFIRMED').map(r => r.type)]);
     for (const resource of RESOURCE_TYPES) if (existing.has(resource.type)) skipExisting(resource, existing.get(resource.type));
-    if (completed.size === 3) { message = '기존 시설 3종 확인 · 새 파견 없음'; return; }
+    if (existing.size === 3) { message = '시설 3종 확인 완료'; return; }
     message = '기지 주변 최신 자원지 확인'; await move(home, 0.27);
-    const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now());
+    const types = resourceTypeIndex(env, learnedTypes);
+    const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter(target => {
+      const type = types.get(target.itemId);
+      return type == null || (RESOURCE_TYPES.some(r => r.type === type) && !completed.has(type));
+    });
     for (let index = 0; index < targets.length; index++) {
       const target = targets[index];
+      const knownType = types.get(target.itemId);
+      if (knownType != null && (!RESOURCE_TYPES.some(r => r.type === knownType) || completed.has(knownType))) continue;
       safe(); message = `주변 자원 확인 ${index + 1}/${targets.length} · 파견 ${completed.size}/3종`;
       const popup = await open(target);
       const type = Number(popup?._resInfo?.type);
+      if (popup && target.itemId && Number.isFinite(type)) { learnedTypes.set(target.itemId, type); types.set(target.itemId, type); }
       const resource = RESOURCE_TYPES.find(r => r.type === type);
       if (popup && resource && !completed.has(type)) {
         // Sorted by distance: the first free popup for each resource is nearest.
@@ -437,14 +487,28 @@ export function createGatherFacility(env = globalThis) {
       if (completed.size === 3) break;
     }
     if (completed.size !== 3) throw Error(`기지 주변 미점유 자원 부족: ${RESOURCE_TYPES.filter(r => !completed.has(r.type)).map(r => r.name).join('·')}`);
+    for (;;) {
+      const actual = await refreshOwnedFacilities();
+      if (RESOURCE_TYPES.every(r => actual.has(r.type))) break;
+      message = '건설 파견 완료 · 실제 시설 명단 반영 대기 중';
+      await wait(3000); safe();
+    }
     message = `시설 3종 확인 · 새 파견 ${results.filter(r => r.status === 'DISPATCH_CONFIRMED').length} · 기존 ${results.filter(r => r.status === 'ALREADY_EXISTS').length}`;
   }
   return {
     start() {
       if (running) return job;
       running = true; cancelled = false; results = []; profession = null; facilityList = null;
-      job = run().catch(error => { message = `${error.message} · 확인 ${results.length}/${profession?.role === 'CE' ? 1 : 3}종`; })
-        .finally(() => { running = false; });
+      job = (async () => {
+        while (!cancelled) {
+          try { await run(); return; }
+          catch (error) {
+            if (cancelled) return;
+            message = error.message + ' · 재확인 대기 중';
+            await wait(3000);
+          }
+        }
+      })().finally(() => { running = false; });
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
@@ -455,9 +519,5 @@ export function createGatherFacility(env = globalThis) {
 export function installGatherFacility(env = globalThis) {
   if (env.TOPWAR_GATHER_FACILITY) return env.TOPWAR_GATHER_FACILITY;
   const api = createGatherFacility(env);
-  if (env.document?.addEventListener) installUserInterruption(env.document, {
-    active: () => api.state().running,
-    stop: () => api.stop('사용자 조작으로 중지')
-  });
   return env.TOPWAR_GATHER_FACILITY = api;
 }

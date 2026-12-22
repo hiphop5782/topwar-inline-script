@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
 function fixture({ ambiguous = false, full = false } = {}) {
-  let clock = Date.now(), jumped = false, panel, dispatched = 0, chat;
+  let api; const started = Date.now();
+  let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return components.find(c => c.type === type); } });
@@ -73,7 +74,9 @@ function fixture({ ambiguous = false, full = false } = {}) {
       }
     }
   };
-  return { api: createGatherFacility(env), actions, dispatched: () => dispatched };
+  api = createGatherFacility(env);
+  if (ambiguous || full) { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if (clock - started > 30000) api.stop(); cb(); }, ms); }
+  return { api, actions, dispatched: () => dispatched };
 }
 
 test('CE opens system chat and gathers one Odin facility using unmodified quick deployment', async () => {
@@ -90,12 +93,13 @@ test('CE opens system chat and gathers one Odin facility using unmodified quick 
 test('ambiguous system-message coordinates cannot trigger a dispatch', async () => {
   const f = fixture({ ambiguous: true }); await f.api.start();
   assert.equal(f.dispatched(), 0);
-  assert.match(f.api.state().message, /좌표가 하나로/);
+  assert.equal(f.api.state().running, false);
+  assert.match(f.api.state().message, /사용자 중지/);
 });
 
 test('CE does not open chat or recall a march when the queue is full', async () => {
   const f = fixture({ full: true }); await f.api.start();
   assert.equal(f.dispatched(), 0);
   assert.equal(f.actions.includes('onOpenChat'), false);
-  assert.match(f.api.state().message, /빈 대열/);
+  assert.match(f.api.state().message, /사용자 중지/);
 });
