@@ -33,7 +33,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
   const cleanup = createWindowCleanup(env);
   let count = 0, unconfirmed = 0, message = '꺼짐';
   const receipts = new Map();
-  const visited = new Set(), queue = new Map();
+  const visited = new Set(), queue = new Map(), retries = new Map(), cooldowns = new Map();
   const now = () => env.Date?.now?.() ?? Date.now();
   const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
     env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
@@ -46,6 +46,19 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
   function remember(key) {
     visited.add(key); queue.delete(key);
     if (visited.size > 2000) visited.delete(visited.values().next().value);
+  }
+  function recover(reason) {
+    if (!pending) return;
+    const target = pending;
+    const attempts = (retries.get(target.key) || 0) + 1;
+    retries.set(target.key, attempts);
+    pending = null;
+    cleanup.reset();
+    if (attempts >= 3) {
+      cooldowns.set(target.key, now() + 30000);
+      retries.delete(target.key);
+      message = `${reason} · 다른 상자 탐색 후 30초 뒤 재시도`;
+    } else message = `${reason} · 위치 재정렬 후 재시도 ${attempts}/3`;
   }
   function run(action, done) {
     const gen = generation;
@@ -77,7 +90,12 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
       }
       if (task) return;
       const panel = panels[0];
-      if (!cleanup.step({ panels, frames, closers }, worldPrepared ? panel : null)) {
+      const matchesTarget = panel && isRobotGift(panel) && (!pending ||
+        (giftKey(panel._tileInfo) === pending.key && Number(panel._tileInfo.tileX) === pending.x && Number(panel._tileInfo.tileY) === pending.y));
+      const wrongSelection = pending && (panel && !matchesTarget ||
+        frames.some(f => f !== panel?.ownerDialogFrame) || closers.some(c => c !== panel && c.ownerDialogFrame !== panel?.ownerDialogFrame));
+      if (wrongSelection) recover('장애물 또는 다른 대상 선택 감지');
+      if (!cleanup.step({ panels, frames, closers }, worldPrepared && matchesTarget ? panel : null)) {
         message = '열린 창 닫고 월드맵 준비 중'; return;
       }
       const state = env.TOPWAR_NAV?.detect?.()?.state;
@@ -122,12 +140,12 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
         if (Number(remaining[1]) === 0) { remember(key); pending = null; panel.close(); return; }
         if (!visible(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== 'function')
           return off('상자 수령 버튼 확인 실패');
-        remember(key); pending = null;
+        remember(key); retries.delete(key); cooldowns.delete(key); pending = null;
         receipts.set(key, { deadline: now() + 120000 });
         message = '상자 수령 요청 · 부대 도착 후 획득 확인'; panel.onClickGetReward(); return;
       }
       if (pending) {
-        if (now() > pending.deadline) return off('상자 수령창을 열지 못해 중지');
+        if (now() > pending.deadline) { recover('상자 선택 시간 초과'); return; }
         if (now() < pending.clickAt) return;
         if (!boxes.some(c => giftKey(c._tileInfo) === pending.key)) { message = '대상 상자 로딩 대기'; return; }
         if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return off('지도 선택 기능 준비 전');
@@ -135,7 +153,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
         env.TOPWAR.clickCanvasCenter(); message = '상자 선택 · 수령창 대기'; return;
       }
       for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1000 <= now()) queue.delete(key);
-      const target = queue.values().next().value;
+      const target = [...queue.values()].find(row => (cooldowns.get(row.key) || 0) <= now());
       if (!target) { message = receipts.size ? '부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색' : '다음 상자 대기 · 약 30초 간격으로 등장'; return; }
       if (!env.TOPWAR?.moveMapToStableUnified) return off('지도 이동 기능 준비 전');
       message = '상자 위치로 이동 중';

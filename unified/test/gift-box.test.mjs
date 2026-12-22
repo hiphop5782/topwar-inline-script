@@ -37,7 +37,9 @@ test('received, exhausted, expired and other event gifts are never claimed', () 
 test('different bag at the same location never receives a claim', async () => {
   const f = setup(); f.scene.boxes = [f.box]; f.api.on(); await flush();
   f.panel._tileInfo = { ...f.panel._tileInfo, extData: { ...f.panel._tileInfo.extData, luckyBagNum: 1 } };
-  f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 0); assert.equal(f.api.state().enabled, false);
+  f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 0); assert.equal(f.api.state().enabled, true);
+  assert.equal(f.scene.panels.length, 0);
+  f.api.tick(); await flush(); assert.equal(f.moves(), 2);
 });
 test('OFF cancels queued movement and ignores completion of in-flight movement', async () => {
   const f = setup(); f.scene.boxes = [f.box]; f.api.on(); f.api.off(); await flush(); assert.equal(f.moves(), 0);
@@ -89,4 +91,31 @@ test('trusted input stops automation but its toggle does not', () => {
   assert.equal(api.state().enabled, true);
   listeners.get('wheel')({ isTrusted: false }); assert.equal(api.state().enabled, true);
   listeners.get('wheel')({ isTrusted: true }); assert.equal(api.state().enabled, false);
+});
+
+test('obstacle popup is closed and target is recentered before another click', async () => {
+  const f = setup(); f.scene.boxes = [f.box]; f.api.on(); await flush();
+  f.advance(500); f.api.tick(); assert.equal(f.clicks(), 1);
+  const frame = {}; let closed = 0;
+  f.scene.frames = [frame]; f.scene.closers = [{ ownerDialogFrame: frame, close() {
+    closed++; f.scene.frames = []; f.scene.closers = [];
+  } }];
+  f.api.tick(); assert.equal(closed, 1); assert.equal(f.clicks(), 1);
+  f.api.tick(); await flush(); assert.equal(f.moves(), 2);
+  f.advance(500); f.api.tick(); assert.equal(f.clicks(), 2);
+  f.scene.panels = [f.panel]; f.api.tick(); assert.equal(f.claims(), 1);
+});
+test('persistent obstruction cools down without stopping and retries after 30 seconds', async () => {
+  const f = setup(); f.scene.boxes = [f.box]; f.api.on(); await flush();
+  for (let i = 0; i < 3; i++) {
+    f.advance(16000); f.api.tick(); f.api.tick(); await flush();
+  }
+  assert.equal(f.api.state().enabled, true); assert.equal(f.moves(), 3);
+  assert.equal(f.claims(), 0);
+  f.advance(30001); f.api.tick(); await flush(); assert.equal(f.moves(), 4);
+});
+test('OFF after a bad selection cancels recovery movement', async () => {
+  const f = setup(); f.scene.boxes = [f.box]; f.api.on(); await flush();
+  f.advance(16000); f.api.tick(); f.api.tick(); f.api.off(); await flush();
+  assert.equal(f.moves(), 1); assert.equal(f.clicks(), 0);
 });
