@@ -56,7 +56,7 @@ test('resource table classifies exact IDs across levels without guessing ranges'
 });
 
 for (const scenario of [
-  { name: 'empty', existing: [], stale: false }, { name: 'oil exists', existing: [5], stale: false }, { name: 'food exists', existing: [7], stale: false }, { name: 'Odin exists', existing: [20], stale: false },
+  { name: 'empty', existing: [], stale: false }, { name: 'loses simultaneous construction', existing: [], stale: false, race: true }, { name: 'slow active construction', existing: [], stale: false, pending: true }, { name: 'oil exists', existing: [5], stale: false }, { name: 'food exists', existing: [7], stale: false }, { name: 'Odin exists', existing: [20], stale: false },
   { name: 'all exist', existing: [5, 7, 20], stale: false }, { name: 'delayed screens', existing: [5], stale: false, delayed: true }, { name: 'stale block', existing: [], stale: true }
 ]) for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]) test('facilities=' + scenario.name + '; loaded=' + noNew901 + '; confirm=' + requireConfirm, async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
@@ -66,7 +66,7 @@ for (const scenario of [
   const root = node('root', [], [node('marches', [ui])]);
   let target, popupNode, battleNode, panel, calls = [], refreshes = 0;
   const built = new Set(scenario.existing);
-  let api; const started = Date.now(); let clock = started; const scheduled = [], openedTypes = [];
+  let api; const started = Date.now(); let clock = started; const scheduled = [], openedTypes = [], openedPositions = [];
   const later = callback => scheduled.push({ at: clock + 20000, callback });
   const show = n => { if (scenario.delayed) { n.activeInHierarchy = false; later(() => { n.activeInHierarchy = true; }); } root.children.push(n); };
   const worldUI = { type: 'NWorldMapUIComponent', onBtnTowerListClick() {
@@ -98,6 +98,7 @@ for (const scenario of [
   } };
   root.children.push(node('school', [building]));
   const resources = [{ type: 1, x: 100, y: 101, serverId: 123 }, ...[5, 7, 20].map((type, index) => ({ type, x: 101 + index, y: 100, serverId: 123 }))];
+  if (scenario.race) resources.push({ type: 5, x: 104, y: 100, serverId: 123 });
   const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
   const button = (name, handler, customEventData = '') => node(name, [{ type: 'Button',
     interactable: true, clickEvents: [{ handler, customEventData }] }]);
@@ -128,12 +129,18 @@ for (const scenario of [
           root.children.push(dialog.node);
         } else if (e.handler === 'StartFight' || e.handler === 'OnSureClick') {
           if (e.handler === 'OnSureClick') remove(root.children.find(n => n.name === 'costDialog'));
-          built.add(target.type);
+          const losesRace = scenario.race && target.x === 101;
+          if (!losesRace) {
+            const buildingType = target.type;
+            if (scenario.pending) scheduled.push({ at: clock + 60000, callback: () => built.add(buildingType) });
+            else built.add(buildingType);
+          }
           const recordMarch = () => {
           const id = String(Object.keys(data.marches).length + 1);
           data.model.myMarch[id] = true; data.marches[id] = { target_tx: target.x, target_ty: target.y };
           ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id] });
-          ui.myMarchLabel.string = `${id}/4`; remove(battleNode);
+          ui.myMarchLabel.string = `${ui.cells.length}/4`; remove(battleNode);
+          if (losesRace) later(() => { ui.cells = ui.cells.filter(c => String(c._marchId) !== id); ui.myMarchLabel.string = `${ui.cells.length}/4`; });
           };
           if (scenario.delayed) later(recordMarch); else recordMarch();
         }
@@ -142,7 +149,7 @@ for (const scenario of [
     TOPWAR: {
       mapCtrl: () => ({ getWorldMapDataInstance: () => ({ status: {} }) }),
       objects: () => [...resources, ...Array.from({ length: 130 }, (_, index) => ({ x: 110 + index, y: 110 }))].map(r => row(r.x, r.y, { time: new Date(clock).toISOString(),
-        r: { itemId: ({ 1: '1401', 5: '506', 7: '706', 20: '1603' })[r.type] ?? '1401', ownerId: '0', amount: '10000', expireTime: clock / 1000 + 60 } })),
+        r: { itemId: ({ 1: '1401', 5: '506', 7: '706', 20: '1603' })[r.type] ?? '1401', ownerId: '0', amount: '10000', expireTime: started / 1000 + 10000 } })),
       moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return noNew901 ? { ok: false, actualServerId: 123, reason: 'no network 901 and no cache objects' } : { ok: true, source: 'network901' }; },
       clickCanvasCenter() {
         if (!target) {
@@ -152,7 +159,7 @@ for (const scenario of [
           city.node = node('city', [city]); root.children.push(city.node); return;
         }
         if (target.type === 7) assert.equal(calls.filter(c => c[0] === 'StartFight').length, scenario.existing.includes(5) ? 0 : 1, 'dispatch the first resource before probing the second');
-        openedTypes.push(target.type);
+        openedTypes.push(target.type); openedPositions.push(target.x);
         const popup = { type: 'NWorldResourcePopup', nobodyPopNode: { activeInHierarchy: true },
           _tileInfo: { tileX: target.x, tileY: target.y, serverId: 123, extData: { ownerId: '0' } },
           _resInfo: { type: target.type, amount: '10000' }, close() { remove(popupNode); } };
@@ -167,10 +174,15 @@ for (const scenario of [
   assert.deepEqual(api.state().results.slice().sort((a,b)=>a.type-b.type).map(r => r.name), ['석유', '식량', '오딘']);
   assert.equal(openedTypes.includes(1), false, 'gold is filtered before any click');
   for (const type of scenario.existing) assert.equal(openedTypes.includes(type), false, 'existing types are filtered before any click');
-  const expectedDispatches = 3 - scenario.existing.length;
+  if (scenario.race) {
+    assert.equal(openedPositions.filter(x => x === 101).length, 1, 'never return to the lost construction target');
+    assert.equal(api.state().results.find(r => r.type === 5).x, 104, 'replace the failed oil facility at another resource');
+    assert.ok(refreshes <= 8, 'do not spin on the facility list');
+  }
+  const expectedDispatches = 3 - scenario.existing.length + (scenario.race ? 1 : 0);
   assert.equal(calls.filter(c => c[0] === 'StartFight').length, expectedDispatches);
   assert.equal(api.state().results.filter(r => r.status === 'ALREADY_EXISTS').length, scenario.existing.length);
-  assert.equal(refreshes, scenario.name === 'all exist' ? 1 : scenario.stale ? 3 : 2);
+  if (!scenario.race && !scenario.pending) assert.equal(refreshes, scenario.name === 'all exist' ? 1 : scenario.stale ? 3 : 2);
   assert.equal(api.state().facilityList.checked, true);
   assert.equal(api.state().facilityList.openMethod, scenario.name === 'empty' ? 'HANDLER_WHEN_HIDDEN' : 'BUTTON');
   assert.equal(calls.filter(c => c[0] === 'onBtnTowerListClick').length, scenario.name === 'empty' ? 0 : refreshes);
