@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.14
+// @version      0.3.15
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -72493,7 +72493,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       safe();
       env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
     }
-    async function refreshOwnedFacilities() {
+    async function closeFacilityList() {
+      const list = read3("ProfessionTowerListPrefabNew");
+      if (!list) return;
+      if (typeof list.close !== "function") throw Error("시설 목록 닫기 연결 확인 실패");
+      safe();
+      list.close();
+      await until(() => !read3("ProfessionTowerListPrefabNew"), "시설 목록 닫기 대기");
+    }
+    async function refreshOwnedFacilities(keepOpen = false) {
       safe();
       message = "내 시설 목록 갱신";
       await closePopup();
@@ -72539,7 +72547,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         return actual;
       } finally {
         if (content.safetyDestroyAllChildren === observeRender) content.safetyDestroyAllChildren = original;
-        if (!cancelled && typeof list.close === "function") {
+        if (!cancelled && !keepOpen && typeof list.close === "function") {
           safe();
           list.close();
           await until(() => !read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 닫기 실패");
@@ -72784,11 +72792,33 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const coordinates = new Set(entries.map(({ tile }) => `${tile.serverId}:${tile.tileX}:${tile.tileY}`));
         return coordinates.size === 1 && entries[0];
       }, "월드 중심의 내 기지 좌표를 확인하지 못했습니다");
-      const home = { x: found.tile.tileX, y: found.tile.tileY, serverId: Number(found.tile.serverId) };
+      const home = {
+        x: found.tile.tileX,
+        y: found.tile.tileY,
+        serverId: Number(found.tile.serverId),
+        playerId: found.tile.extData?.pid == null ? null : String(found.tile.extData.pid)
+      };
       safe();
       found.component.close();
       await until(() => !visible2(found.component.node), "기지 팝업 닫기 실패");
       return home;
+    }
+    async function targetBuildEvidence(result, home, current) {
+      const cell = current.cells.find((c) => String(c._marchId) === result.marchId);
+      const march = cell?.getMarchInfo?.(cell._marchId);
+      if (march && typeof cell.checkMarchGathering === "function" && cell.checkMarchGathering(march))
+        return "GATHERING_WITHOUT_OWN_FACILITY";
+      await move({ x: result.x, y: result.y, serverId: home.serverId });
+      const towers = sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "NWorldModelTower");
+      for (const tower of towers) {
+        const tile = tower._tileInfo;
+        if (Number(tile?.type) !== 24 || Number(tile.serverId) !== home.serverId || Number(tile.tileX) !== result.x || Number(tile.tileY) !== result.y || !tile.extData?.id) continue;
+        const owner = tile.extData.pid;
+        if (home.playerId && owner != null && !zero(owner))
+          return String(owner) === home.playerId ? null : "OTHER_PLAYER_FACILITY";
+        return "TOWER_WITHOUT_OWN_LIST_ENTRY";
+      }
+      return null;
     }
     const learnedTypes = /* @__PURE__ */ new Map();
     async function run() {
@@ -72815,6 +72845,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const missingObserved = /* @__PURE__ */ new Map();
       for (; ; ) {
         safe();
+        await closeFacilityList();
         message = "기지 주변 미보유 자원 확인";
         await move(home, 0.27);
         const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter((target) => {
@@ -72850,15 +72881,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         if (completed.size === 3) {
           for (; ; ) {
-            const actual = await refreshOwnedFacilities();
+            const actual = await refreshOwnedFacilities(true);
             if (RESOURCE_TYPES.every((r) => actual.has(r.type))) {
+              await closeFacilityList();
               message = "시설 3종 명단 확인 완료";
               return;
             }
             const current = marches();
             let lost = false;
             for (const result of results.filter((r) => r.status === "DISPATCH_CONFIRMED")) {
-              if (actual.has(result.type) || current.ids.has(result.marchId)) {
+              if (actual.has(result.type)) {
                 missingObserved.delete(result.type);
                 continue;
               }
@@ -72867,14 +72899,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
                 continue;
               }
               if (now() - missingObserved.get(result.type) < 2e4) continue;
+              const evidence = current.ids.has(result.marchId) ? await targetBuildEvidence(result, home, current) : "MARCH_ENDED_WITHOUT_FACILITY";
+              if (!evidence) continue;
               rejected.add(result.resourceKey);
               results = results.filter((r) => r !== result);
               completed.delete(result.type);
               missingObserved.delete(result.type);
-              message = result.name + " · 파견 종료 후 시설 없음, 다른 자원지 선택";
+              message = result.name + " · 내 시설 건설 실패 확인, 다른 자원지 선택";
               lost = true;
             }
-            if (lost) break;
+            if (lost) {
+              await closeFacilityList();
+              break;
+            }
             message = "파견 진행 중 · 실제 시설 명단 반영 대기";
             await wait(1e4);
             safe();
@@ -72939,7 +72976,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.14)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.15)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -72952,7 +72989,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.14)" : "자동채집 시작 (0.3.14)";
+      button.textContent = s.running ? "중지 (0.3.15)" : "자동채집 시작 (0.3.15)";
       button.setAttribute("aria-pressed", String(s.running));
       const names = { 5: "석유", 7: "식량", 20: "오딘" };
       const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";

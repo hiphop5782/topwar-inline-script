@@ -56,7 +56,9 @@ test('resource table classifies exact IDs across levels without guessing ranges'
 });
 
 for (const scenario of [
-  { name: 'empty', existing: [], stale: false }, { name: 'loses simultaneous construction', existing: [], stale: false, race: true }, { name: 'slow active construction', existing: [], stale: false, pending: true }, { name: 'oil exists', existing: [5], stale: false }, { name: 'food exists', existing: [7], stale: false }, { name: 'Odin exists', existing: [20], stale: false },
+  { name: 'empty', existing: [], stale: false }, { name: 'loses simultaneous construction', existing: [], stale: false, race: true },
+  { name: 'loses construction but march keeps gathering', existing: [], stale: false, race: true, activeRace: 'gathering' },
+  { name: 'loses construction with active march at foreign tower', existing: [], stale: false, race: true, activeRace: 'tower' }, { name: 'slow active construction', existing: [], stale: false, pending: true }, { name: 'oil exists', existing: [5], stale: false }, { name: 'food exists', existing: [7], stale: false }, { name: 'Odin exists', existing: [20], stale: false },
   { name: 'all exist', existing: [5, 7, 20], stale: false }, { name: 'delayed screens', existing: [5], stale: false, delayed: true }, { name: 'stale block', existing: [], stale: true }
 ]) for (const noNew901 of [false, true]) for (const requireConfirm of [false, true]) test('facilities=' + scenario.name + '; loaded=' + noNew901 + '; confirm=' + requireConfirm, async () => {
   const node = (name, components = [], children = []) => ({ name, _components: components,
@@ -64,12 +66,13 @@ for (const scenario of [
   const data = { model: { myMarch: {} }, marches: {} };
   const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/4' }, cells: [] };
   const root = node('root', [], [node('marches', [ui])]);
-  let target, popupNode, battleNode, panel, calls = [], refreshes = 0;
+  let target, popupNode, battleNode, panel, calls = [], refreshes = 0, listOpens = 0, listCloses = 0;
   const built = new Set(scenario.existing);
   let api; const started = Date.now(); let clock = started; const scheduled = [], openedTypes = [], openedPositions = [];
   const later = callback => scheduled.push({ at: clock + 20000, callback });
   const show = n => { if (scenario.delayed) { n.activeInHierarchy = false; later(() => { n.activeInHierarchy = true; }); } root.children.push(n); };
   const worldUI = { type: 'NWorldMapUIComponent', onBtnTowerListClick() {
+    listOpens++;
     const content = node('content');
     content.safetyDestroyAllChildren = function() { this.children = []; };
     const list = { type: 'ProfessionTowerListPrefabNew', content, initData() {
@@ -81,7 +84,7 @@ for (const scenario of [
           timeLeftLabel: { string: '03:39:21' }, buildingNode: { activeInHierarchy: false } };
         content.children.push(node('item', [item]));
       }
-    }, close() { remove(list.node); } };
+    }, close() { listCloses++; remove(list.node); } };
     list.node = node('facilities', [list], [content]); show(list.node);
   } };
   const listButton = node('facilityListButton', [{ type: 'Button', interactable: true,
@@ -138,9 +141,11 @@ for (const scenario of [
           const recordMarch = () => {
           const id = String(Object.keys(data.marches).length + 1);
           data.model.myMarch[id] = true; data.marches[id] = { target_tx: target.x, target_ty: target.y };
-          ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id] });
+          ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id], checkMarchGathering: () => losesRace && scenario.activeRace === 'gathering' });
+          if (losesRace && scenario.activeRace === 'tower') root.children.push(node('foreignTower', [{ type: 'NWorldModelTower',
+            _tileInfo: { type: 24, tileX: 101, tileY: 100, serverId: 123, extData: { id: 'foreign-facility', pid: 'other-player', st: 3 } } }]));
           ui.myMarchLabel.string = `${ui.cells.length}/4`; remove(battleNode);
-          if (losesRace) later(() => { ui.cells = ui.cells.filter(c => String(c._marchId) !== id); ui.myMarchLabel.string = `${ui.cells.length}/4`; });
+          if (losesRace && !scenario.activeRace) later(() => { ui.cells = ui.cells.filter(c => String(c._marchId) !== id); ui.myMarchLabel.string = `${ui.cells.length}/4`; });
           };
           if (scenario.delayed) later(recordMarch); else recordMarch();
         }
@@ -154,7 +159,7 @@ for (const scenario of [
       clickCanvasCenter() {
         if (!target) {
           const city = { type: 'NWorldCityPopup', ownerDialogFrame: {},
-            tileInfo: { type: 1, tileX: 100, tileY: 100, serverId: 123 },
+            tileInfo: { type: 1, tileX: 100, tileY: 100, serverId: 123, extData: { pid: 'self-player' } },
             close() { remove(city.node); } };
           city.node = node('city', [city]); root.children.push(city.node); return;
         }
@@ -184,8 +189,10 @@ for (const scenario of [
   assert.equal(api.state().results.filter(r => r.status === 'ALREADY_EXISTS').length, scenario.existing.length);
   if (!scenario.race && !scenario.pending) assert.equal(refreshes, scenario.name === 'all exist' ? 1 : scenario.stale ? 3 : 2);
   assert.equal(api.state().facilityList.checked, true);
-  assert.equal(api.state().facilityList.openMethod, scenario.name === 'empty' ? 'HANDLER_WHEN_HIDDEN' : 'BUTTON');
-  assert.equal(calls.filter(c => c[0] === 'onBtnTowerListClick').length, scenario.name === 'empty' ? 0 : refreshes);
+  assert.equal(api.state().facilityList.openMethod, scenario.name === 'empty' ? 'HANDLER_WHEN_HIDDEN' : scenario.pending ? 'ALREADY_OPEN' : 'BUTTON');
+  assert.equal(listCloses, listOpens, 'close the held list after completion');
+  if (scenario.pending) assert.equal(listOpens, 2, 'hold the same list open during a slow construction');
+  assert.equal(calls.filter(c => c[0] === 'onBtnTowerListClick').length, scenario.name === 'empty' ? 0 : listOpens);
   assert.equal(api.state().results.some(r => r.type === 1), false, 'gold resource sites must never be dispatched');
   assert.equal(calls.filter(c => c[0] === 'onClick').length, expectedDispatches);
   assert.equal(calls.filter(c => c[0] === 'OnSureClick').length, requireConfirm ? expectedDispatches : 0);

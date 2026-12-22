@@ -186,7 +186,14 @@ export function createGatherFacility(env = globalThis) {
       throw Error(`${handler}: 활성 버튼 연결 확인 실패`);
     safe(); env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
   }
-  async function refreshOwnedFacilities() {
+  async function closeFacilityList() {
+    const list = read('ProfessionTowerListPrefabNew');
+    if (!list) return;
+    if (typeof list.close !== 'function') throw Error('시설 목록 닫기 연결 확인 실패');
+    safe(); list.close();
+    await until(() => !read('ProfessionTowerListPrefabNew'), '시설 목록 닫기 대기');
+  }
+  async function refreshOwnedFacilities(keepOpen = false) {
     safe(); message = '내 시설 목록 갱신';
     await closePopup();
     facilityList = { checked: false, types: [], openMethod: 'ALREADY_OPEN' };
@@ -234,7 +241,7 @@ export function createGatherFacility(env = globalThis) {
       return actual;
     } finally {
       if (content.safetyDestroyAllChildren === observeRender) content.safetyDestroyAllChildren = original;
-      if (!cancelled && typeof list.close === 'function') {
+      if (!cancelled && !keepOpen && typeof list.close === 'function') {
         safe(); list.close();
         await until(() => !read('ProfessionTowerListPrefabNew'), '필드 건물 목록 닫기 실패');
       }
@@ -446,10 +453,31 @@ export function createGatherFacility(env = globalThis) {
       const coordinates = new Set(entries.map(({ tile }) => `${tile.serverId}:${tile.tileX}:${tile.tileY}`));
       return coordinates.size === 1 && entries[0];
     }, '월드 중심의 내 기지 좌표를 확인하지 못했습니다');
-    const home = { x: found.tile.tileX, y: found.tile.tileY, serverId: Number(found.tile.serverId) };
+    const home = { x: found.tile.tileX, y: found.tile.tileY, serverId: Number(found.tile.serverId),
+      playerId: found.tile.extData?.pid == null ? null : String(found.tile.extData.pid) };
     safe(); found.component.close();
     await until(() => !visible(found.component.node), '기지 팝업 닫기 실패');
     return home;
+  }
+  async function targetBuildEvidence(result, home, current) {
+    const cell = current.cells.find(c => String(c._marchId) === result.marchId);
+    const march = cell?.getMarchInfo?.(cell._marchId);
+    if (march && typeof cell.checkMarchGathering === 'function' && cell.checkMarchGathering(march))
+      return 'GATHERING_WITHOUT_OWN_FACILITY';
+    await move({ x: result.x, y: result.y, serverId: home.serverId });
+    const towers = sceneNodes(env).flatMap(n => n._components || []).filter(c =>
+      env.cc.js.getClassName(c) === 'NWorldModelTower');
+    for (const tower of towers) {
+      const tile = tower._tileInfo;
+      if (Number(tile?.type) !== 24 || Number(tile.serverId) !== home.serverId ||
+          Number(tile.tileX) !== result.x || Number(tile.tileY) !== result.y || !tile.extData?.id) continue;
+      const owner = tile.extData.pid;
+      if (home.playerId && owner != null && !zero(owner))
+        return String(owner) === home.playerId ? null : 'OTHER_PLAYER_FACILITY';
+      // Both server-list checks lack this type while a real tower exists at its destination.
+      return 'TOWER_WITHOUT_OWN_LIST_ENTRY';
+    }
+    return null;
   }
   const learnedTypes = new Map();
   async function run() {
@@ -470,6 +498,7 @@ export function createGatherFacility(env = globalThis) {
     const missingObserved = new Map();
     for (;;) {
       safe();
+      await closeFacilityList();
       message = '기지 주변 미보유 자원 확인'; await move(home, 0.27);
       const targets = nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter(target => {
         const type = types.get(target.itemId);
@@ -497,25 +526,29 @@ export function createGatherFacility(env = globalThis) {
       }
       if (completed.size === 3) {
         for (;;) {
-          const actual = await refreshOwnedFacilities();
+          const actual = await refreshOwnedFacilities(true);
           if (RESOURCE_TYPES.every(r => actual.has(r.type))) {
+            await closeFacilityList();
             message = '시설 3종 명단 확인 완료'; return;
           }
           const current = marches();
           let lost = false;
           for (const result of results.filter(r => r.status === 'DISPATCH_CONFIRMED')) {
-            if (actual.has(result.type) || current.ids.has(result.marchId)) { missingObserved.delete(result.type); continue; }
-            // Recheck a missing facility after its own march has disappeared.
-            // Never infer rejection from elapsed UI time or an active march.
+            if (actual.has(result.type)) { missingObserved.delete(result.type); continue; }
+            // A march may keep gathering after losing a simultaneous build.
+            // Reconcile the real destination and two server-list responses, not just march existence.
             if (!missingObserved.has(result.type)) { missingObserved.set(result.type, now()); continue; }
             if (now() - missingObserved.get(result.type) < 20000) continue;
+            const evidence = current.ids.has(result.marchId)
+              ? await targetBuildEvidence(result, home, current) : 'MARCH_ENDED_WITHOUT_FACILITY';
+            if (!evidence) continue;
             rejected.add(result.resourceKey);
             results = results.filter(r => r !== result);
             completed.delete(result.type); missingObserved.delete(result.type);
-            message = result.name + ' · 파견 종료 후 시설 없음, 다른 자원지 선택';
+            message = result.name + ' · 내 시설 건설 실패 확인, 다른 자원지 선택';
             lost = true;
           }
-          if (lost) break;
+          if (lost) { await closeFacilityList(); break; }
           message = '파견 진행 중 · 실제 시설 명단 반영 대기';
           await wait(10000); safe();
         }
