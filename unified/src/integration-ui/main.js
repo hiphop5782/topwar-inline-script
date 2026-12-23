@@ -1,3 +1,4 @@
+import { mountAppearanceImages } from "./appearance-images.js";
 import { createGiftBoxSettings } from "../features/gift-box/settings.js";
 import { createGatherFacilitySettings } from "../features/gather-facility/settings.js";
 import { createTitanMapSettings } from "../features/titan-map/settings.js";
@@ -29,6 +30,7 @@ const MODULES = [
   { id: "train", label: "CQ26 설원 열차", panelIds: ["CQ26_AUTO_V6_PANEL"] },
   { id: "kartz", label: "Kartz 랭킹", panelIds: ["kartz-collector-panel"] },
   { id: "htChip", label: "HT Chip", panelIds: ["htc-root"] },
+  { id: "appearanceImages", label: "외관 이미지 수집", nativeMount: mountAppearanceImages },
   { id: "heroImages", label: "영웅 이미지 추출", oneShot: true },
   {
     id: "energyDefense",
