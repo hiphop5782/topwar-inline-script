@@ -57,6 +57,7 @@ test('resource table classifies exact IDs across levels without guessing ranges'
 
 for (const scenario of [
   { name: 'empty', existing: [], stale: false }, { name: 'loses simultaneous construction', existing: [], stale: false, race: true },
+  ...['hidden', 'return', 'instant', 'swap'].map(activeRace => ({ name: 'race ' + activeRace, existing: [], stale: false, race: true, activeRace })),
   { name: 'loses construction but march keeps gathering', existing: [], stale: false, race: true, activeRace: 'gathering' },
   { name: 'loses construction with active march at foreign tower', existing: [], stale: false, race: true, activeRace: 'tower' }, { name: 'slow active construction', existing: [], stale: false, pending: true }, { name: 'oil exists', existing: [5], stale: false }, { name: 'food exists', existing: [7], stale: false }, { name: 'Odin exists', existing: [20], stale: false },
   { name: 'all exist', existing: [5, 7, 20], stale: false }, { name: 'delayed screens', existing: [5], stale: false, delayed: true }, { name: 'stale block', existing: [], stale: true }
@@ -67,6 +68,10 @@ for (const scenario of [
   const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/4' }, cells: [] };
   const root = node('root', [], [node('marches', [ui])]);
   let target, popupNode, battleNode, panel, calls = [], refreshes = 0, listOpens = 0, listCloses = 0;
+  if (scenario.activeRace === 'swap') {
+    ui.cells.push({ _marchId: 'old' });
+    ui.myMarchLabel.string = '1/4';
+  }
   const built = new Set(scenario.existing);
   let api; const started = Date.now(); let clock = started; const scheduled = [], openedTypes = [], openedPositions = [];
   const later = callback => scheduled.push({ at: clock + 20000, callback });
@@ -138,13 +143,20 @@ for (const scenario of [
             if (scenario.pending) scheduled.push({ at: clock + 60000, callback: () => built.add(buildingType) });
             else built.add(buildingType);
           }
+          if (losesRace && scenario.activeRace === 'swap') ui.cells = [];
+          if (losesRace && scenario.activeRace === 'instant') { remove(battleNode); return; }
           const recordMarch = () => {
           const id = String(Object.keys(data.marches).length + 1);
           data.model.myMarch[id] = true; data.marches[id] = { target_tx: target.x, target_ty: target.y };
           ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id], checkMarchGathering: () => losesRace && scenario.activeRace === 'gathering' });
           if (losesRace && scenario.activeRace === 'tower') root.children.push(node('foreignTower', [{ type: 'NWorldModelTower',
             _tileInfo: { type: 24, tileX: 101, tileY: 100, serverId: 123, extData: { id: 'foreign-facility', pid: 'other-player', st: 3 } } }]));
-          ui.myMarchLabel.string = `${ui.cells.length}/4`; remove(battleNode);
+          ui.myMarchLabel.string = `${ui.cells.filter(c => c.node?.active !== false).length}/4`; remove(battleNode);
+          if (losesRace && ['return', 'swap'].includes(scenario.activeRace)) data.marches[id].returnStartTime = clock / 1000;
+          if (losesRace && scenario.activeRace === 'hidden') {
+            const cell = ui.cells.at(-1);
+            later(() => { cell.node = { active: false }; ui.myMarchLabel.string = (ui.cells.length - 1) + '/4'; });
+          }
           if (losesRace && !scenario.activeRace) later(() => { ui.cells = ui.cells.filter(c => String(c._marchId) !== id); ui.myMarchLabel.string = `${ui.cells.length}/4`; });
           };
           if (scenario.delayed) later(recordMarch); else recordMarch();
