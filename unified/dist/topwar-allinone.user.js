@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.17
+// @version      0.3.18
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -68257,13 +68257,13 @@ log(`S${sid} 세부 사항 클릭`);
 },
 "appearanceImages": function install_appearanceImages() {
 // Headless adapter of TopWar Appearance Manager v0.4.8. Profile tabs are loaded by TOPWAR_NAV.
-window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = () => {}, counts = {}, cancelled = () => false} = {}) {
+window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = () => {}, activate, onFiles, counts = {}, cancelled = () => false} = {}) {
     function checkpoint() {
         if (cancelled()) throw new Error('이미지 조사 중지');
     }
     function setStatus(message) { checkpoint(); progress(message); }
     const priorCastleCatalog = [];
-    const VERSION = '0.4.8';
+    const VERSION = '0.5.0';
 
     const CATEGORY = {
         castle: {
@@ -68308,6 +68308,9 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
             ]
         },
 
+        transport: {key:'transport', folder:'transport-effect', name:'이동 효과', rootNames:['TransportEffectNode'], basic:true},
+        march: {key:'march', folder:'march-enigma', name:'행군 참여', rootNames:['MarchEnigmaNode'], basic:true},
+        guard: {key:'guard', folder:'castle-enigma', name:'수호 효과', rootNames:['CastleEnigmaNode'], basic:true},
         castleHalo: {
             key: 'castleHalo',
             folder: 'castle-halo',
@@ -68818,14 +68821,22 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
                 const cached = bundle.get?.(path, cc.SpriteFrame);
                 if (frameReady(cached)) return retainFrame(cached);
             }
-            const namedFrame = findCachedFrame(path);
+            for (const bundle of bundles) {
+                const candidate = bundle.get?.(path + '/spriteFrame', cc.SpriteFrame);
+                if (frameReady(candidate)) return retainFrame(candidate);
+            }
+            // Numeric names also exist in unrelated atlases. Require the full path for those.
+            const namedFrame = /\/\d+$/.test(path) ? null : findCachedFrame(path);
             if (namedFrame) return namedFrame;
-            const owners = bundles.filter(bundle => {
-                try { return Boolean(bundle.getInfoWithPath?.(path, cc.SpriteFrame)); }
-                catch { return false; }
-            });
-            // Use registered bundles; resources/loadRes is the compatibility fallback.
-            const loaders = owners.map(bundle => done => bundle.load(path, cc.SpriteFrame, done));
+            const loaders = [];
+            for (const bundle of bundles) {
+                for (const candidate of [path, path + '/spriteFrame']) {
+                    try {
+                        if (bundle.getInfoWithPath?.(candidate, cc.SpriteFrame))
+                            loaders.push(done => bundle.load(candidate, cc.SpriteFrame, done));
+                    } catch { /* Some bundles expose only cached resources. */ }
+                }
+            }
             if (!loaders.length && cc.resources?.load) loaders.push(done => cc.resources.load(path, cc.SpriteFrame, done));
             if (!loaders.length && cc.loader?.loadRes) loaders.push(done => cc.loader.loadRes(path, cc.SpriteFrame, done));
             let error = new Error(`리소스 로더 또는 경로를 찾지 못함: ${path}`);
@@ -68854,16 +68865,20 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
         const current = getSpriteFrame(item.node);
         let frame = frameReady(item.sf) ? retainFrame(item.sf) : frameReady(current) ? retainFrame(current) : null;
         if (!frame) {
-            const cfg = item.config || findConfig(item.category, item.id, item.itemRoot,
-                findController(item.category, findCategoryRoot(item.category)));
+            const cfg = item.config || (!CATEGORY[item.category].basic && findConfig(item.category, item.id, item.itemRoot,
+                findController(item.category, findCategoryRoot(item.category))));
             const paths = [...new Set((item.category === 'castle'
                 ? [cfg?.pic, cfg?.pic_new]
-                : item.category === 'armyLine' ? [cfg?.icon] : [cfg?.pic])
+                : item.category === 'armyLine'
+                    ? [cfg?.icon, cfg?.pic, cfg?.pic_new,
+                        /^\d+$/.test(String(item.id)) ? 'image/armyLineSkin/' + item.id : null]
+                    : [cfg?.icon, cfg?.pic, cfg?.pic_new, item.spriteFrame])
                 .filter(value => typeof value === 'string' && value.trim())
                 .map(value => value.trim()))];
             item.imageLoadPaths = paths;
             const failures = [];
             for (const path of paths) {
+                checkpoint();
                 try { frame = await loadFrameResource(path); item.imageSourcePath = path; break; }
                 catch (error) { failures.push(`${path}: ${error.message || error}`); }
             }
@@ -70078,6 +70093,75 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
         }
     }
 
+    // Capture lazy icons while this tab is still active. Never use a badge or lock as an icon.
+    async function collectVisibleRows(key, rows) {
+        const cfg = CATEGORY[key];
+        const root = findCategoryRoot(key);
+        let content = root;
+        for (const name of ['allTowerNode','view','content'])
+            content = content?.children?.find(child => child.name === name);
+        if (!content) return;
+        const scroll = cc.ScrollView && content.parent?.parent?.getComponent?.(cc.ScrollView);
+        const initial = scroll?.getScrollOffset?.();
+        const children = (content.children || []).filter(child => child.active !== false);
+        const byId = new Map(state.items[key].map(item => [String(item.id),item]));
+        const rowItems = new Map();
+        for (const item of byId.values()) {
+            let parent = item.node;
+            while (parent && parent.parent !== content) parent = parent.parent;
+            if (parent) rowItems.set(parent,item);
+        }
+        function sample() {
+            for (const [index,row] of children.entries()) {
+                let icon, score = -1;
+                walk(row,(node,path)=>{
+                    const sf = getSpriteFrame(node);
+                    if (!sf || /lock|badge|redpoint|select|background|checkmark/i.test(path)) return;
+                    const rank = /^(icon|iconSp|spIcon|itemIcon|imgIcon)$/i.test(node.name) ? 4 :
+                        /icon|preview|picture/i.test(node.name) ? 3 :
+                        /maskNode\//i.test(path) && !/^(bg|mask|frame)$/i.test(node.name) ? 2 : 0;
+                    if (rank && rank > score) { icon=node; score=rank; }
+                });
+                const frame = getSpriteFrame(icon);
+                const match = rowItems.get(row);
+                const id = String(match?.id || detectItemId(key,icon,frame) ||
+                    (/^\d+$/.test(row.name) ? row.name : '') || frame?.name?.match(/_(\d+)(?:_pic)?$/i)?.[1] || 'row-'+index);
+                const item = match || byId.get(id) || {id,category:key,categoryName:cfg.name,
+                    folder:cfg.folder,itemRoot:row,name:rows[index]?.name || row.name,image:'images/'+id+'.png'};
+                if (frameReady(frame) && !frameReady(item.sf)) {
+                    item.node=icon;
+                    item.sf=retainFrame(frame);
+                    item.spriteFrame=frame.name;
+                }
+                if (!item.node && icon) item.node=icon;
+                rowItems.set(row,item);
+                byId.set(id,item);
+            }
+        }
+        sample();
+        const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
+        const unresolved = () => [...byId.values()].some(item => !frameReady(item.sf));
+        try {
+            if (unresolved() && scroll?.scrollToPercentVertical && initial && scroll.getMaxScrollOffset?.().y > 0) {
+                const steps = Math.min(100,Math.ceil(scroll.getMaxScrollOffset().y / Math.max(1,content.parent.height * 0.7)));
+                for (let i=0;i<=steps && unresolved();i++) {
+                    checkpoint();
+                    scroll.scrollToPercentVertical(1-i/steps,0);
+                    await delay(240);
+                    sample();
+                }
+            }
+            for (let i=0;i<5 && unresolved();i++) {
+                checkpoint();
+                await delay(200);
+                sample();
+            }
+        } finally {
+            if (initial && scroll.scrollToOffset) scroll.scrollToOffset(initial,0);
+        }
+        state.items[key]=[...byId.values()];
+    }
+
     function scanCategory(key) {
 
         const cfg =
@@ -70356,18 +70440,31 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
     return new Blob(chunks,{type:'application/zip'});
   }
     setStatus('외관 목록 확인 중');
-    await settleCastleCatalog();
-    for (const key of Object.keys(CATEGORY)) if (key !== 'castle') scanCategory(key);
+
     const files = new Map();
     const index = {version:1, generatedAt:new Date().toISOString(), categories:{}, total:0};
-    const report = {exporterVersion:VERSION, generatedAt:index.generatedAt, castleCatalog:diagnoseCatalog(),
+    const report = {exporterVersion:VERSION, generatedAt:index.generatedAt, castleCatalog:{missingFromExport:[]}, tabFailures:[],
         missingCategories:[], shortfalls:[], imageFailures:[], metadataFailures:[], unresolvedEffects:[]};
     const json = (path, value) => files.set('apperance/'+path, JSON.stringify(value,null,2));
     for (const {key,folder,name} of Object.values(CATEGORY)) {
+        const toggle = {castle:'toggle1',armyLine:'toggle3',cityEffect:'toggle4',transport:'toggle5',march:'toggle6',guard:'toggle7',castleHalo:'toggle10'}[key];
+        setStatus(name+' 목록 확인 중');
+        let data;
+        state.items[key] = [];
+        try {
+            data = await activate?.(toggle, name);
+            checkpoint();
+            if (key === 'castle') await settleCastleCatalog();
+            else if (!CATEGORY[key].basic || !activate) scanCategory(key);
+            if (activate) await collectVisibleRows(key, data.items || []);
+            if (key === 'castle') report.castleCatalog = diagnoseCatalog();
+        } catch (error) {
+            checkpoint();
+            report.tabFailures.push({name,reason:error.message});
+        }
         const items = state.items[key], records = [];
         if (!items.length) report.missingCategories.push(name);
-        const toggle = {castle:'toggle1',armyLine:'toggle3',cityEffect:'toggle4',castleHalo:'toggle10'}[key];
-        const expected = counts[toggle] || 0;
+        const expected = data?.items?.length ?? data?.count ?? counts[toggle] ?? 0;
         if (expected > items.length) report.shortfalls.push({name,expected,found:items.length});
         let saved = 0;
         for (const item of items) {
@@ -70376,7 +70473,9 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
             const info = {category:folder, id:item.id, name:item.name};
             let record;
             try {
-                record = await buildExportRecord(item);
+                record = CATEGORY[key].basic
+                    ? {id:item.id,name:item.name,spriteFrame:item.spriteFrame,ownBuff:[],equipBuff:[]}
+                    : await buildExportRecord(item);
                 for (const field of ['ownBuff','equipBuff']) {
                     for (const buff of record[field]) if (buff.resolved === false)
                         report.unresolvedEffects.push({...info,field,buff});
@@ -70389,7 +70488,12 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
             const path = 'images/'+encodeURIComponent(item.id)+'.png';
             record.image = path;
             try {
-                const png = await canvasToBlob(await itemToCanvas(item));
+                const canvas = await itemToCanvas(item);
+                const ctx = canvas.getContext?.('2d');
+                if (ctx && !ctx.getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=> i%4===3 && v))
+                    throw new Error('완전히 투명한 이미지');
+                const png = await canvasToBlob(canvas);
+                record.spriteFrame = item.spriteFrame;
                 if (!png?.size) throw new Error('빈 PNG');
                 files.set('apperance/'+folder+'/'+path,png);
                 saved++;
@@ -70409,15 +70513,16 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
     const saved = index.total-index.imageFailureCount;
     if (!saved) throw new Error('저장 가능한 이미지 없음 · '+(report.imageFailures[0]?.reason || report.missingCategories.join(', ')));
     const missing = report.castleCatalog.missingFromExport.length;
-    const ok = !report.shortfalls.length && !index.imageFailureCount && !missing && !report.missingCategories.length;
+    const ok = !report.tabFailures.length && !report.shortfalls.length && !index.imageFailureCount && !missing && !report.missingCategories.length;
     const qualityOk = ok && !report.metadataFailures.length && !index.unresolvedEffectCount;
-    const reason = [report.missingCategories.join(', '),
+    const reason = [...report.tabFailures.map(row => row.reason),report.missingCategories.join(', '),
         ...report.shortfalls.map(row => row.name+' '+row.found+'/'+row.expected), missing && '기지 누락 '+missing,
         index.imageFailureCount && '이미지 실패 '+index.imageFailureCount,
         report.metadataFailures.length && '정보 실패 '+report.metadataFailures.length,
         index.unresolvedEffectCount && '효과 미해석 '+index.unresolvedEffectCount].filter(Boolean).join(' · ');
     json('index.json',index);
     json('export-report.json',{...report,ok,qualityOk,reason,imageFailureCount:index.imageFailureCount,unresolvedEffectCount:index.unresolvedEffectCount});
+    onFiles?.(files);
     setStatus('ZIP 생성 중');
     const blob = await makeZip(files);
     checkpoint();
@@ -74131,17 +74236,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
 (() => {
   // src/integration-ui/appearance-images.js
-  var tabs = [
-    ["toggle1", "기지 외관"],
-    ["toggle3", "대열 외관"],
-    ["toggle4", "기지 효과"],
-    ["toggle10", "기지 오라"]
-  ];
-  async function collectAppearanceImages(nav, exporter, progress, cancelled) {
+  async function collectAppearanceImages(nav, exporter, progress, cancelled, onFiles) {
     const check = () => {
       if (cancelled()) throw new Error("사용자 중지");
     };
-    const counts = {};
     let opened = false;
     try {
       check();
@@ -74151,7 +74249,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (!result?.ok) throw new Error(result?.reason || "프로필 열기 실패");
         opened = !result.alreadyOpen;
       }
-      for (const [key, name] of tabs) {
+      async function activate(key, name) {
+        check();
         let data;
         for (let attempt = 0; attempt < 3; attempt++) {
           check();
@@ -74162,13 +74261,126 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         check();
         if (!data?.ok) throw new Error(name + " · " + (data?.reason || "목록 로딩 실패"));
-        counts[key] = data.items?.length ?? data.count ?? 0;
+        return data;
       }
       check();
-      return await exporter({ counts, progress, cancelled });
+      return await exporter({ activate, progress, cancelled, onFiles });
     } finally {
       if (opened && nav.findProfileRoot()) await nav.closeOwnProfile();
     }
+  }
+  async function uploadAppearance(files, progress, signal) {
+    async function post(route, payload) {
+      const res = await fetch("https://assets.progamer.info/assets/" + route, {
+        credentials: "omit",
+        method: "POST",
+        redirect: "error",
+        signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(res.status === 403 ? "허용되지 않은 업로드 IP" : res.status === 503 ? "Worker 업로드 설정 확인 필요" : route + " HTTP " + res.status);
+      return res.json();
+    }
+    async function validate(blob) {
+      if (!(blob instanceof Blob) || blob.size > 45e4 || blob.type !== "image/png") return null;
+      const img = await createImageBitmap(blob);
+      try {
+        if (Math.min(img.width, img.height) < 8 || Math.max(img.width, img.height) > 4096) return null;
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const pixels = new Uint32Array(ctx.getImageData(0, 0, img.width, img.height).data.buffer);
+        if (!pixels.some((pixel) => pixel !== pixels[0])) return null;
+      } finally {
+        img.close();
+      }
+      const bytes = await blob.arrayBuffer();
+      const git = await new Blob(["blob " + blob.size + "\0", bytes]).arrayBuffer();
+      return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", git)), (v) => v.toString(16).padStart(2, "0")).join("");
+    }
+    function stable(v) {
+      return Array.isArray(v) ? v.map(stable) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v;
+    }
+    async function sync() {
+      const read3 = (name) => JSON.parse(files.get("apperance/" + name));
+      const index = read3("index.json"), report = read3("export-report.json");
+      const rejected = new Set(["metadataFailures", "unresolvedEffects", "imageFailures"].flatMap(
+        (field) => (report[field] || []).map((item) => item.category + "/" + item.id)
+      ));
+      const plan = [];
+      const totals = { accepted: 0, unchanged: 0, invalid: 0, older: 0, conflicts: 0 };
+      for (const [category, meta] of Object.entries(index.categories)) {
+        if (report.tabFailures?.some((row) => row.name === meta.name)) {
+          totals.invalid++;
+          continue;
+        }
+        const data = read3(category + "/data.json");
+        if (data.category !== category || data.count !== data.items.length || data.count !== meta.count || !Number.isFinite(Date.parse(data.generatedAt))) throw new Error("목록 불일치 " + category);
+        progress(meta.name + " · 저장소 대조 중");
+        const snapshot = await post("inspect", { category });
+        const old = new Map(snapshot.items.map((row) => [String(row.id), row]));
+        const ids = data.items.map((r) => String(r.id));
+        const pending = [];
+        for (const row of data.items) {
+          if (signal.aborted) throw new Error("중지");
+          const id = String(row.id);
+          if (!/^\d{1,15}$/.test(id) || ids.indexOf(id) !== ids.lastIndexOf(id) || !row.name || row.image !== "images/" + id + ".png" || row.metadataError || rejected.has(category + "/" + id)) {
+            totals.invalid++;
+            continue;
+          }
+          const before = { ...old.get(id) };
+          if (old.has(id) && Date.parse(before.surveyedAt || snapshot.generatedAt) > Date.parse(data.generatedAt)) {
+            totals.older++;
+            continue;
+          }
+          delete before.surveyedAt;
+          const next = { ...before, ...row };
+          if (["transport-effect", "march-enigma", "castle-enigma"].includes(category)) {
+            for (const field of ["ownBuff", "equipBuff"]) if (before[field]) next[field] = before[field];
+          }
+          const blob = files.get("apperance/" + category + "/" + row.image);
+          const hash = await validate(blob).catch(() => null);
+          if (!hash) {
+            totals.invalid++;
+            continue;
+          }
+          const previous = snapshot.hashes[row.image] || null;
+          if (hash === previous && JSON.stringify(stable(before)) === JSON.stringify(stable(next))) {
+            totals.unchanged++;
+            continue;
+          }
+          pending.push({ record: row, previous, blob });
+        }
+        plan.push({ category, generatedAt: data.generatedAt, pending });
+      }
+      for (const { category, generatedAt, pending } of plan) {
+        while (pending.length) {
+          const items = [];
+          let size = 0;
+          while (pending.length && items.length < 10) {
+            const { record, previous, blob } = pending[0];
+            const cost = blob.size * 1.4 + JSON.stringify(record).length * 3;
+            if (size + cost > 35e5) break;
+            size += cost;
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            let raw = "";
+            for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+            items.push({ record, previous, png: btoa(raw), ok: true });
+            pending.shift();
+          }
+          if (!items.length) throw new Error("항목 용량 초과");
+          progress(category + " · 업로드 중 · 반영 " + totals.accepted + "개");
+          const result = await post("upload", { category, generatedAt, items });
+          totals.accepted += result.accepted;
+          totals.conflicts += result.skipped.length;
+        }
+      }
+      return { ...totals, ok: !totals.invalid && !totals.conflicts, message: "반영 " + totals.accepted + " · 동일 " + totals.unchanged + " · 오류 " + totals.invalid + " · 구버전 " + totals.older + " · 충돌 " + totals.conflicts };
+    }
+    return sync();
   }
   var card;
   function mountAppearanceImages(host, status) {
@@ -74177,7 +74389,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     card = document.createElement("section");
     card.className = "tw-all-embedded-tool";
     const help = document.createElement("p");
-    help.textContent = "기지 또는 월드에서 시작하세요. 기지 외관, 대열 외관, 기지 효과, 기지 오라의 PNG와 JSON을 ZIP으로 저장합니다.";
+    help.textContent = "기지 또는 월드에서 시작하세요. 기지 외관, 대열 외관, 기지 효과, 이동 효과, 행군 참여, 수호 효과, 기지 오라의 PNG와 JSON을 ZIP으로 저장하고 변경분만 자동 업로드합니다.";
+    const label = document.createElement("label");
+    const auto = document.createElement("input");
+    auto.type = "checkbox";
+    auto.checked = true;
+    label.append(auto, " 조사 후 검증·자동 업로드");
     const action = document.createElement("button");
     action.textContent = "외관 이미지 수집";
     const output = document.createElement("div");
@@ -74185,10 +74402,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const progress = (text) => {
       output.textContent = text;
     };
-    let running = false, stopped = false;
+    let running = false, stopped = false, controller;
     action.onclick = async () => {
       if (running) {
         stopped = true;
+        controller?.abort();
         action.disabled = true;
         progress("중지 요청됨");
         return;
@@ -74198,26 +74416,48 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       action.textContent = "중지";
       action.style.background = "#c62828";
       try {
+        auto.disabled = true;
+        let files;
+        controller = auto.checked ? new AbortController() : null;
         window.__TOPWAR_ALLINONE_INSTALLERS__.appearanceImages();
         const result = await collectAppearanceImages(
           window.TOPWAR_NAV,
           window.TOPWAR_EXPORT_APPEARANCE,
           progress,
-          () => stopped
+          () => stopped,
+          (value) => {
+            if (controller) files = value;
+          }
         );
+        if (controller && !stopped) {
+          progress("ZIP 저장 완료 · 저장소 확인 중");
+          try {
+            result.upload = await uploadAppearance(files, progress, controller.signal);
+          } catch (error) {
+            result.upload = { ok: false, message: "업로드 실패 · ZIP 보존 · " + error.message };
+          }
+          if (!result.upload.ok) {
+            result.qualityOk = false;
+            result.ok = false;
+          }
+          if (stopped) throw new Error("사용자 중지");
+        }
         window.TOPWAR_APPEARANCE_RESULT = result;
-        progress((result.qualityOk ? "완료" : "일부 누락") + " · " + result.saved + "/" + result.total + "장 · " + result.filename + (result.reason ? "\n" + result.reason : ""));
+        progress((result.qualityOk ? "완료" : "일부 누락") + " · " + result.saved + "/" + result.total + "장 · " + result.filename + (result.reason ? "\n" + result.reason : "") + (result.upload ? "\n" + result.upload.message : ""));
       } catch (error) {
         window.TOPWAR_APPEARANCE_RESULT = { ok: false, qualityOk: false, cancelled: stopped, reason: error.message };
         progress(stopped ? "사용자 중지" : "실패 · " + error.message);
       } finally {
+        controller?.abort();
+        controller = null;
+        auto.disabled = false;
         running = false;
         action.disabled = false;
         action.textContent = "외관 이미지 수집";
         action.style.background = "";
       }
     };
-    card.append(help, action, output);
+    card.append(help, label, action, output);
     host.replaceChildren(card);
   }
 
@@ -80524,14 +80764,14 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     installPanelPosition(panel);
     installMemoryBadge(panel);
     const originalChildren = [...body.children];
-    const tabs2 = document.createElement("nav");
-    tabs2.id = "tw-all-tabs";
+    const tabs = document.createElement("nav");
+    tabs.id = "tw-all-tabs";
     for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
       const button = document.createElement("button");
       button.dataset.tab = name;
       button.textContent = label;
       button.addEventListener("click", () => setTab(name));
-      tabs2.append(button);
+      tabs.append(button);
     }
     const survey = document.createElement("section");
     survey.className = "tw-all-page";
@@ -80577,7 +80817,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       advanced.open = false;
       settings.append(advanced);
     }
-    body.replaceChildren(tabs2, survey, createRewardsPage(), map, tools, settings);
+    body.replaceChildren(tabs, survey, createRewardsPage(), map, tools, settings);
     setTab(localStorage.getItem(TAB_KEY) || "survey");
     console.info("[TopWar All-in-One] existing components connected to unified UI");
     return true;
