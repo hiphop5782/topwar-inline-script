@@ -225,7 +225,7 @@ function runModule(module, host, status) {
   }
   try {
     const previousNavigation = module.id === "characterTools" ? window.TOPWAR_NAV : null;
-    const result = installer();
+    const result = module.id === "titanCanyonRegister" ? installer(host) : installer();
     // 캐릭터 도구 원본은 자체 Navigation API를 설치한다. 도구 UI는 클로저의 API를
     // 계속 사용하므로 메인 조사기의 TOPWAR_NAV만 원상복구해 두 런타임 충돌을 막는다.
     if (module.id === "characterTools" && previousNavigation) {

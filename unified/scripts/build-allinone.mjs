@@ -86,7 +86,8 @@ for (const [id, relativePath] of modules) {
       .replace(/^\s*\/\*[\s\S]*?\*\//, "").trim().replace(/;$/, "");
     source = `window.TOPWAR_BEAST_METADATA = ${JSON.stringify(beastMetadata)};\n${beasts}\nwindow.TOPWAR_BEAST_COLLECTION.captureFields = function() { return (${fieldReader}); };\n${source}`;
   }
-  installerEntries.push(`${JSON.stringify(id)}: function install_${id}() {\n${source}\n}`);
+  const args = id === "titanCanyonRegister" ? "canyonToolHost" : "";
+  installerEntries.push(`${JSON.stringify(id)}: function install_${id}(${args}) {\n${source}\n}`);
 }
 
 const installerRegistry = `

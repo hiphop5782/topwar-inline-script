@@ -36062,11 +36062,13 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
 
 ;(() => {
   "use strict";
-  const installers = {"titanCanyonRegister": function install_titanCanyonRegister() {
+  const installers = {"titanCanyonRegister": function install_titanCanyonRegister(canyonToolHost) {
 // Titan Canyon Standalone v1.2.2 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
 (() => {
   const G = globalThis;
-  const previous = document.getElementById('tc-standalone-register');
+  const host = typeof canyonToolHost !== 'undefined' ? canyonToolHost : null;
+  const panelId = host ? 'tc-inline-register' : 'tc-standalone-register';
+  const previous = document.getElementById(panelId);
   if (previous && [...previous.querySelectorAll('button')].some(b => b.textContent === '참가자 화면 열기' && b.disabled)) throw Error('화면 이동이 끝난 뒤 다시 실행해주세요.');
   const drafts = previous ? [...previous.querySelectorAll('textarea')].map(el => el.value) : [];
   previous?.remove();
@@ -36310,6 +36312,16 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     finally { open.disabled = false; register.disabled = submitted; legionSelect.disabled = false; }
   };
   box.append(output);
+  if (host) {
+    box.id = panelId;
+    style.textContent = style.textContent.replaceAll('#tc-standalone-register', '#' + panelId);
+    box.className = 'tw-all-embedded-tool';
+    box.style.cssText = 'min-width:0;color:#eee;font:12px sans-serif';
+    title.textContent = '거인의협곡 참가자 등록';
+    output.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font:12px sans-serif';
+    host.replaceChildren(box);
+    return;
+  }
   const content = document.createElement('div');
   content.id = 'tc-standalone-content';
   for (const child of [...box.children]) if (child !== title && child !== style) content.append(child);
@@ -74277,7 +74289,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   });
 })();
 (() => {
-  // src/integration-ui/appearance-images.js
+  // unified/src/integration-ui/appearance-images.js
   async function collectAppearanceImages(nav, exporter, progress, cancelled, onFiles) {
     const check = () => {
       if (cancelled()) throw new Error("사용자 중지");
@@ -74507,7 +74519,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     host.replaceChildren(card);
   }
 
-  // src/features/world-window-cleanup.js
+  // unified/src/features/world-window-cleanup.js
   function createWindowCleanup(env = globalThis) {
     let deadline = 0, retryAt = 0;
     const now = () => env.Date?.now?.() ?? Date.now();
@@ -74539,7 +74551,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     };
   }
 
-  // src/features/rewards/user-interruption.js
+  // unified/src/features/rewards/user-interruption.js
   function installUserInterruption(target, { active: active2, stop }) {
     const interrupt = (event) => {
       if (!event.isTrusted || !active2()) return;
@@ -74555,7 +74567,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     };
   }
 
-  // src/features/gift-box/runtime.js
+  // unified/src/features/gift-box/runtime.js
   var ICON = "image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding";
   var visible = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
   var isRobotGift = (c) => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
@@ -74800,7 +74812,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return env.TOPWAR_GIFT_BOX_AUTO = api;
   }
 
-  // src/features/gift-box/settings.js
+  // unified/src/features/gift-box/settings.js
   function createGiftBoxSettings() {
     const api = installGiftBoxAutomation();
     const root = document.createElement("section");
@@ -74846,7 +74858,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return root;
   }
 
-  // src/features/gather-facility/planning.js
+  // unified/src/features/gather-facility/planning.js
   var FACILITY_LIFETIME_SECONDS = 10 * 60 * 60;
   function readProfessionCell(cell) {
     const label = String(cell?.titleLabel?.string || "").replace(/<[^>]*>/g, "").trim();
@@ -74857,7 +74869,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return null;
   }
 
-  // src/features/gather-facility/runtime.js
+  // unified/src/features/gather-facility/runtime.js
   var RESOURCE_TYPES = [{ type: 5, name: "석유" }, { type: 7, name: "식량" }, { type: 20, name: "오딘" }];
   var visible2 = (n) => n?.activeInHierarchy === true && n.isValid !== false;
   var zero = (value) => value != null && /^0+$/.test(String(value));
@@ -75567,7 +75579,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return env.TOPWAR_GATHER_FACILITY = api;
   }
 
-  // src/features/gather-facility/settings.js
+  // unified/src/features/gather-facility/settings.js
   function createGatherFacilitySettings() {
     const api = installGatherFacility();
     const root = document.createElement("section");
@@ -75609,7 +75621,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return root;
   }
 
-  // src/features/titan-map/runtime.js
+  // unified/src/features/titan-map/runtime.js
   var POPUP = "WorldTiTanBlessingTreasurePop";
   var visible3 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
   var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible3(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
@@ -75860,7 +75872,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return env.TOPWAR_TITAN_MAP_AUTO = api;
   }
 
-  // src/features/titan-map/settings.js
+  // unified/src/features/titan-map/settings.js
   function createTitanMapSettings() {
     const api = installTitanMapAutomation();
     const root = document.createElement("section");
@@ -75906,7 +75918,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return root;
   }
 
-  // src/features/trucks/hero-filter.js
+  // unified/src/features/trucks/hero-filter.js
   var normalizeName = (value) => String(value || "").normalize("NFKC").replace(/[\s·ㆍ._-]/g, "").toLowerCase();
   var EXCLUDED_HERO_NAMES = Object.freeze([
     "겐조",
@@ -76014,7 +76026,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { allowed: true };
   }
 
-  // src/features/trucks/navigation.js
+  // unified/src/features/trucks/navigation.js
   var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var className = (cc2, c) => cc2.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name || "";
   function nodes(cc2) {
@@ -76105,7 +76117,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return main;
   }
 
-  // src/features/trucks/item-finder-ui.js
+  // unified/src/features/trucks/item-finder-ui.js
   function styleItemFinder(card2, explanation) {
     card2.classList.add("tw-item-finder");
     const style = document.createElement("style");
@@ -76182,7 +76194,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     result.replaceChildren(message, metrics);
   }
 
-  // src/features/trucks/item-share.js
+  // unified/src/features/trucks/item-share.js
   var TRUCK_ITEM_IDS = Object.freeze({
     highCatalystId: 820016,
     mediumCatalystId: 820015,
@@ -76274,7 +76286,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { dispatched: true, key };
   }
 
-  // src/features/trucks/scanner.js
+  // unified/src/features/trucks/scanner.js
   var API_NAME = "TOPWAR_TRUCK_SCANNER";
   var SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
   var MAIN_PANEL = "TruckMainPanel";
@@ -77373,7 +77385,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return api;
   }
 
-  // src/features/server-war/ranking.js
+  // unified/src/features/server-war/ranking.js
   var ACTIVITY_ID = 20200326;
   var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   async function selectGameToggle(cc2, toggle, selected, label) {
@@ -77675,7 +77687,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     status.textContent = "서버전 개인랭킹 도구 연결 완료";
   }
 
-  // src/features/quick-reward/client.js
+  // unified/src/features/quick-reward/client.js
   var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var newWorkerId = () => globalThis.crypto?.randomUUID?.() || `qr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   function createDispatchClient(settings, {
@@ -77737,7 +77749,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
   }
 
-  // src/features/quick-reward/runner.js
+  // unified/src/features/quick-reward/runner.js
   function successfullyScanned(result) {
     if (result?.ok !== true || result.completed !== true || result.stopped || Number(result.failCount || 0) > 0) return false;
     if (result.skipped === true && result.scanMode === "fort-fast-empty") return true;
@@ -78004,7 +78016,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
   }
 
-  // src/features/quick-reward/index.js
+  // unified/src/features/quick-reward/index.js
   var KEY = "TOPWAR_QUICK_REWARD_DISPATCH_SETTINGS_V1";
   function read() {
     let saved;
@@ -78119,7 +78131,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
-  // src/features/quick-reward/progress.js
+  // unified/src/features/quick-reward/progress.js
   function serverProgressItems(detail = {}) {
     const completed = new Set(detail.completedServerIds || []);
     const failed = new Set(detail.failedServerIds || []);
@@ -78191,7 +78203,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
-  // src/features/full-scan/index.js
+  // unified/src/features/full-scan/index.js
   var KEY2 = "TOPWAR_FULL_SCAN_DISPATCH_SETTINGS_V1";
   function read2() {
     let saved;
@@ -78390,7 +78402,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     getProgress: () => window.TOPWAR_FULL_SCAN_DISPATCH?.progress?.()
   });
 
-  // src/features/thief/progress.js
+  // unified/src/features/thief/progress.js
   var finite = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
   var bounded = (value, max) => Math.min(max, Math.max(0, finite(value)));
   function thiefProgressSnapshot(state) {
@@ -78495,7 +78507,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
-  // src/features/rewards/collect.js
+  // unified/src/features/rewards/collect.js
   var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   function components2() {
     const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
@@ -78600,7 +78612,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     status(`수령 완료 · ${channel} 공유 요청 완료`);
   }
 
-  // src/features/rewards/index.js
+  // unified/src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
   var rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
   var SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
@@ -78976,7 +78988,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return page;
   }
 
-  // src/integration-ui/panel-position.js
+  // unified/src/integration-ui/panel-position.js
   function edgePlacement(side, ratio, height, panelHeight) {
     const handleTop = Math.max(8, Math.min(Math.max(8, height - 80), ratio * height));
     return {
@@ -79088,7 +79100,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     syncOpen();
   }
 
-  // src/features/auto-translate/runtime.js
+  // unified/src/features/auto-translate/runtime.js
   var TRANSLATOR_LANGUAGES = [
     { value: "en", label: "English", code: "EN" },
     { value: "de", label: "Deutsch", code: "DE" },
@@ -80450,7 +80462,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return state;
   }
 
-  // src/features/auto-translate/settings.js
+  // unified/src/features/auto-translate/settings.js
   function createAutoTranslateSettings() {
     const root = document.createElement("section");
     root.style.cssText = "padding:10px;border:1px solid #38485d;border-radius:8px;background:#182331;color:#dce8f7";
@@ -80502,7 +80514,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return root;
   }
 
-  // src/integration-ui/memory-badge.js
+  // unified/src/integration-ui/memory-badge.js
   function installMemoryBadge(panel) {
     document.getElementById("tw-all-memory-badge")?.remove();
     const gauge = panel.querySelector("#tw26-memory-gauge");
@@ -80524,7 +80536,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
   }
 
-  // src/integration-ui/main.js
+  // unified/src/integration-ui/main.js
   installQuickRewardDispatch();
   installFullScanDispatch();
   var PANEL_ID = "topwar-unified-control-panel-v26";
@@ -80730,7 +80742,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
     try {
       const previousNavigation = module.id === "characterTools" ? window.TOPWAR_NAV : null;
-      const result = installer();
+      const result = module.id === "titanCanyonRegister" ? installer(host) : installer();
       if (module.id === "characterTools" && previousNavigation) {
         window.TOPWAR_CHARACTER_NAV = window.TOPWAR_NAV;
         window.TOPWAR_NAV = previousNavigation;
