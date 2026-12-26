@@ -38,7 +38,11 @@ export async function uploadAppearance(files,progress,signal) {
             headers:{"Content-Type":"application/json",},
             body:JSON.stringify(payload)
         });
-        if(!res.ok) throw new Error(res.status===403?"허용되지 않은 업로드 IP":res.status===503?"Worker 업로드 설정 확인 필요":route+" HTTP "+res.status);
+        if(!res.ok) {
+            const detail=await res.json().catch(()=>null);
+            const reason=String(detail?.error || '').slice(0,100);
+            throw new Error(payload.category+' '+route+' HTTP '+res.status+' '+reason);
+        }
         return res.json();
     }
     async function validate(blob) {

@@ -1692,9 +1692,17 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
     }
 
     const localizedBuffCache = new Map();
+    let haloDecoder;
+    function rememberHalo() {
+        const h = findController('castleHalo', findCategoryRoot('castleHalo'));
+        if (h?.buffItem && typeof h.addBuffItemToParent === 'function') {
+            haloDecoder = {buffItem:h.buffItem, addBuffItemToParent:h.addBuffItemToParent};
+        }
+        return haloDecoder;
+    }
 
     async function renderOneBuff(raw) {
-        const halo = findController('castleHalo', findCategoryRoot('castleHalo'));
+        const halo = haloDecoder || rememberHalo();
         if (!halo?.buffItem || typeof halo.addBuffItemToParent !== 'function') {
             throw new Error('기지 오라 탭을 한 번 열어 효과 설명 렌더러를 로드한 뒤 다시 시도하세요.');
         }
@@ -1901,7 +1909,30 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
         } finally {
             if (initial && scroll.scrollToOffset) scroll.scrollToOffset(initial,0);
         }
-        state.items[key]=[...byId.values()];
+        // Late-loading sprites may have had only a temporary row number at first.
+        const resolved = [];
+        for (const item of byId.values()) {
+            if (/^row-/.test(item.id)) {
+                const frame = item.spriteFrame || item.sf?.name || '';
+                let id = key === 'cityEffect' && /^Castle_Effect_(\d+)_pic$/i.exec(frame)?.[1];
+                if (key === 'march' || key === 'guard') {
+                    if (!frame && item.name?.trim() === '\uD6A8\uACFC \uC5C6\uC74C') continue;
+                    if (frame) {
+                        // Stable asset key for named sprites without numeric game IDs.
+                        const bytes = new TextEncoder().encode(cfg.folder+'/'+frame);
+                        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+                        id = String(600000000000000 + hash.slice(0,6).reduce((n,x)=>n*256+x,0));
+                        item.assetKeySource = frame;
+                    }
+                }
+                if (id) {
+                    item.id = id;
+                    item.image = 'images/'+id+'.png';
+                }
+            }
+            resolved.push(item);
+        }
+        state.items[key]=resolved;
     }
 
     function scanCategory(key) {
@@ -2188,13 +2219,21 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
     const report = {exporterVersion:VERSION, generatedAt:index.generatedAt, castleCatalog:{missingFromExport:[]}, tabFailures:[],
         missingCategories:[], shortfalls:[], imageFailures:[], metadataFailures:[], unresolvedEffects:[]};
     const json = (path, value) => files.set('apperance/'+path, JSON.stringify(value,null,2));
-    for (const {key,folder,name} of Object.values(CATEGORY)) {
+    // The game loads the shared buff prefab only when the halo tab opens.
+    const ordered = Object.values(CATEGORY).sort((a,b)=>Number(b.key==='castleHalo')-Number(a.key==='castleHalo'));
+    for (const {key,folder,name} of ordered) {
         const toggle = {castle:'toggle1',armyLine:'toggle3',cityEffect:'toggle4',transport:'toggle5',march:'toggle6',guard:'toggle7',castleHalo:'toggle10'}[key];
         setStatus(name+' 목록 확인 중');
         let data;
         state.items[key] = [];
         try {
             data = await activate?.(toggle, name);
+            if (activate && key === 'castleHalo') {
+                for (let i=0; i<30 && !rememberHalo(); i++) {
+                    checkpoint();
+                    await new Promise(resolve=>setTimeout(resolve,100));
+                }
+            }
             checkpoint();
             if (key === 'castle') await settleCastleCatalog();
             else if (!CATEGORY[key].basic || !activate) scanCategory(key);
@@ -2206,7 +2245,8 @@ window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = ()
         }
         const items = state.items[key], records = [];
         if (!items.length) report.missingCategories.push(name);
-        const expected = data?.items?.length ?? data?.count ?? counts[toggle] ?? 0;
+        const emptyOptions = ['march','guard'].includes(key) ? (data?.items || []).filter(r=>r.name?.trim()==='\uD6A8\uACFC \uC5C6\uC74C').length : 0;
+        const expected = (data?.items?.length ?? data?.count ?? counts[toggle] ?? 0) - emptyOptions;
         if (expected > items.length) report.shortfalls.push({name,expected,found:items.length});
         let saved = 0;
         for (const item of items) {
