@@ -1,7 +1,9 @@
 // Titan Canyon Standalone v1.2.2 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
 (() => {
   const G = globalThis;
-  const previous = document.getElementById('tc-standalone-register');
+  const host = typeof canyonToolHost !== 'undefined' ? canyonToolHost : null;
+  const panelId = host ? 'tc-inline-register' : 'tc-standalone-register';
+  const previous = document.getElementById(panelId);
   if (previous && [...previous.querySelectorAll('button')].some(b => b.textContent === '참가자 화면 열기' && b.disabled)) throw Error('화면 이동이 끝난 뒤 다시 실행해주세요.');
   const drafts = previous ? [...previous.querySelectorAll('textarea')].map(el => el.value) : [];
   previous?.remove();
@@ -245,6 +247,16 @@
     finally { open.disabled = false; register.disabled = submitted; legionSelect.disabled = false; }
   };
   box.append(output);
+  if (host) {
+    box.id = panelId;
+    style.textContent = style.textContent.replaceAll('#tc-standalone-register', '#' + panelId);
+    box.className = 'tw-all-embedded-tool';
+    box.style.cssText = 'min-width:0;color:#eee;font:12px sans-serif';
+    title.textContent = '거인의협곡 참가자 등록';
+    output.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font:12px sans-serif';
+    host.replaceChildren(box);
+    return;
+  }
   const content = document.createElement('div');
   content.id = 'tc-standalone-content';
   for (const child of [...box.children]) if (child !== title && child !== style) content.append(child);

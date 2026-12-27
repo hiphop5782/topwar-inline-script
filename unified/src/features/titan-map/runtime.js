@@ -49,7 +49,9 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
     visited.add(key);
     if (visited.size > 1000) visited.delete(visited.values().next().value);
   }
+  let idle = false;
   function tick() {
+    idle = false;
     if (!enabled) return;
     try {
       if (busy()) {
@@ -164,11 +166,11 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
       }
       const tip = components.find(v => v.type === 'TitanBlessingMainUITipsNode' &&
         visible(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === 'function')?.c;
-      if (!tip) { message = '보물 지도 아이콘 대기'; return; }
+      if (!tip) { idle = true; message = '보물 지도 아이콘 대기'; return; }
       const d = tip._data, x = Number(d.x), y = Number(d.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return off('지도 좌표 확인 실패');
       const key = `tip:${x}:${y}:${d.endTime}`;
-      if (visited.has(key)) { message = '다음 지도 아이콘 대기'; return; }
+      if (visited.has(key)) { idle = true; message = '다음 지도 아이콘 대기'; return; }
       remember(key);
       pending = { stage: 'move', x, y, clickAt: now() + 400, deadline: now() + 12000 };
       message = '보물 지도 위치로 이동 중';
@@ -178,7 +180,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   return {
     on() { if (enabled) return; env.TOPWAR_GIFT_BOX_AUTO?.off?.('지도먹기 시작으로 OFF'); enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
     off, tick,
-    state: () => ({ version: 4, enabled, message, count, waiting: receipts.size, unconfirmed,
+    state: () => ({ idle: enabled && idle, version: 4, enabled, message, count, waiting: receipts.size, unconfirmed,
       stage: navigation ? 'world' : pending?.stage || 'idle' })
   };
 }
@@ -191,7 +193,7 @@ export function installTitanMapAutomation(env = globalThis) {
     active: () => api.state().enabled,
     stop: event => {
       // Let the toggle's click handler turn OFF itself, avoiding OFF -> ON on the same click.
-      if (event.target?.closest?.('[data-titan-map-toggle]')) return;
+      if (event.target?.closest?.('[data-service-toggle]') || event.target?.closest?.('[data-titan-map-toggle]')) return;
       // Panel folding/edge-handle movement does not manipulate the game.
       if (event.target?.closest?.('#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]')) return;
       api.off('사용자 조작으로 OFF');

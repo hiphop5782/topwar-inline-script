@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createService } from '../src/features/auto-service/service.js';
+
+function setup() {
+  let now = 0, tick, busy = false;
+  const tasks = ['a','b'].map(name => {
+    const s = { enabled:false, idle:true, waiting:0, count:0, unconfirmed:0 };
+    return { name, s, state:()=>({...s}), on:()=>s.enabled=true, off:()=>s.enabled=false };
+  });
+  const api = createService(tasks, ()=>busy, {
+    Date:{now:()=>now}, setInterval(fn){ tick=fn; return 1; }, clearInterval(){}
+  });
+  return {api, tasks, step(ms){ now+=ms; tick(); }, block(){busy=true;}};
+}
+test('receipt gates handover and next cycle respects delay',()=>{
+  const {api,tasks,step}=setup();
+  tasks[0].s.waiting=1;
+  api.start(['a','b']);
+  step(1000);
+  assert.equal(api.state().active,'a');
+  tasks[0].s.waiting=0;
+  tasks[0].s.count++;
+  step(250);
+  assert.equal(api.state().results.a.confirmed,1);
+  step(500);
+  assert.ok(api.state().results.b);
+  step(29999);
+  assert.equal(tasks[0].s.enabled,false);
+  tasks[0].s.idle=false;
+  step(1);
+  assert.equal(tasks[0].s.enabled,true);
+});
+for(const reason of ['stop','busy','timeout','unconfirmed']) test('halts on '+reason,()=>{
+  const {api,tasks,step,block}=setup();
+  tasks[0].s.idle=false;
+  api.start(['a','b']);
+  if(reason==='stop') api.stop();
+  if(reason==='busy') block();
+  if(reason==='unconfirmed') tasks[0].s.unconfirmed++;
+  step(reason==='timeout'?120000:250);
+  assert.equal(api.state().enabled,false);
+  assert.ok(tasks.every(t=>!t.s.enabled));
+});

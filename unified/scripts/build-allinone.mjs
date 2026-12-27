@@ -11,7 +11,7 @@ const dist = path.join(unifiedRoot, "dist");
 const metadata = `// ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.17
+// @version      0.3.20
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -43,6 +43,7 @@ const modules = [
   ["train", "train-scraper/train-scraper-latest.js"],
   ["kartz", "kartz/kartz-recorder.js"],
   ["htChip", "ht-chip-collector/ht-chil-collector-latest.js"],
+  ["appearanceImages", "information/appearance-images.js"],
   ["heroImages", "hero/image-scraper.js"],
   ["energyDefense", "ssc2/energy-defense.js"],
   ["mammothDefense", "ssc2/mammoth-live-garrison.js"],
@@ -61,6 +62,7 @@ for (const [id, relativePath] of modules) {
   if (id === "characterTools") {
     source = `${await readFile(path.join(repoRoot, "information/march-energy.js"), "utf8")}\n${source}`;
     source = `${await readFile(path.join(repoRoot, "information/result-export.js"), "utf8")}\n${source}`;
+    source = `${await readFile(path.join(repoRoot, "information/character-file.js"), "utf8")}\n${source}`;
     source = `${await readFile(path.join(repoRoot, "information/startup-popup-cleanup.js"), "utf8")}\n${source}`;
     const ht = await readFile(path.join(repoRoot, "information/ht-chip-collection.js"), "utf8");
     const htMap = JSON.parse(await readFile(path.join(repoRoot, "information/ht-chip-option-map.json"), "utf8"));
@@ -85,7 +87,8 @@ for (const [id, relativePath] of modules) {
       .replace(/^\s*\/\*[\s\S]*?\*\//, "").trim().replace(/;$/, "");
     source = `window.TOPWAR_BEAST_METADATA = ${JSON.stringify(beastMetadata)};\n${beasts}\nwindow.TOPWAR_BEAST_COLLECTION.captureFields = function() { return (${fieldReader}); };\n${source}`;
   }
-  installerEntries.push(`${JSON.stringify(id)}: function install_${id}() {\n${source}\n}`);
+  const args = id === "titanCanyonRegister" ? "canyonToolHost" : "";
+  installerEntries.push(`${JSON.stringify(id)}: function install_${id}(${args}) {\n${source}\n}`);
 }
 
 const installerRegistry = `
@@ -139,7 +142,7 @@ const earlySocket = await readFile(path.join(unifiedRoot, "src/loader/early-sock
 const remoteLoader = (await readFile(path.join(unifiedRoot, "src/loader/remote-loader.js"), "utf8"))
   .replace("__TOPWAR_RUNTIME_URL__", JSON.stringify(runtimeUrl));
 const loaderMetadata = metadata.replace("TopWar All-in-One UI", "TopWar All-in-One Loader")
-  .replace("// @version      0.3.17", "// @version      0.4.15")
+  .replace("// @version      0.3.20", "// @version      0.4.18")
   .replace("Existing TopWar tools connected through one component-based UI", "Early WebSocket hook with automatically loaded GitHub runtime");
 await writeFile(path.join(dist, "topwar-runtime.js"), runtime, "utf8");
 await writeFile(path.join(dist, "topwar-loader.user.js"), [loaderMetadata, earlySocket, remoteLoader].join("\n"), "utf8");

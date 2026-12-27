@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.17
+// @version      0.3.20
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -36057,11 +36057,13 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
 
 ;(() => {
   "use strict";
-  const installers = {"titanCanyonRegister": function install_titanCanyonRegister() {
+  const installers = {"titanCanyonRegister": function install_titanCanyonRegister(canyonToolHost) {
 // Titan Canyon Standalone v1.2.2 — 게임의 cc 런타임만 사용. 올인원 및 외부 라이브러리 불필요.
 (() => {
   const G = globalThis;
-  const previous = document.getElementById('tc-standalone-register');
+  const host = typeof canyonToolHost !== 'undefined' ? canyonToolHost : null;
+  const panelId = host ? 'tc-inline-register' : 'tc-standalone-register';
+  const previous = document.getElementById(panelId);
   if (previous && [...previous.querySelectorAll('button')].some(b => b.textContent === '참가자 화면 열기' && b.disabled)) throw Error('화면 이동이 끝난 뒤 다시 실행해주세요.');
   const drafts = previous ? [...previous.querySelectorAll('textarea')].map(el => el.value) : [];
   previous?.remove();
@@ -36305,6 +36307,16 @@ console.log("%c[REALPOWER Unified Backend] installed", "color:#90ee90;font-weigh
     finally { open.disabled = false; register.disabled = submitted; legionSelect.disabled = false; }
   };
   box.append(output);
+  if (host) {
+    box.id = panelId;
+    style.textContent = style.textContent.replaceAll('#tc-standalone-register', '#' + panelId);
+    box.className = 'tw-all-embedded-tool';
+    box.style.cssText = 'min-width:0;color:#eee;font:12px sans-serif';
+    title.textContent = '거인의협곡 참가자 등록';
+    output.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font:12px sans-serif';
+    host.replaceChildren(box);
+    return;
+  }
   const content = document.createElement('div');
   content.id = 'tc-standalone-content';
   for (const child of [...box.children]) if (child !== title && child !== style) content.append(child);
@@ -37904,6 +37916,75 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
     }};
 })();
 
+/* Public-key encryption only. Private keys never enter the investigator or the website bundle. */
+(() => {
+    'use strict';
+    const MAGIC = new TextEncoder().encode('TWCHAR1\n');
+    const MAX_BYTES = 16 * 1024 * 1024;
+    const endpoint = 'https://api.progamer.info/character-files/public-key';
+    const encode = value => new TextEncoder().encode(value);
+    const base64 = bytes => btoa(String.fromCharCode(...bytes));
+    const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+    const number = value => {const out = new Uint8Array(4); new DataView(out.buffer).setUint32(0, value); return out;};
+    const concat = (...parts) => {const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) {out.set(p, at); at += p.length;} return out;};
+    async function save(data, {filename = 'topwar-character.twchar', onProgress = () => {}, picker = window.showSaveFilePicker, publicKeyUrl = endpoint} = {}) {
+        if (!data) throw Error('저장할 조사 결과가 없습니다.');
+        if (!window.crypto?.subtle) throw Error('암호화 저장을 지원하는 HTTPS 브라우저가 필요합니다.');
+        if (!window.TOPWAR_RESULT_EXPORT?.tokens) throw Error('조사 결과 저장 모듈이 없습니다.');
+        let writer = null;
+        if (picker) try {
+            const handle = await picker.call(window, {suggestedName: filename, types: [{description: 'TopWar 캐릭터 조사 파일', accept: {'application/octet-stream': ['.twchar']}}]});
+            writer = await handle.createWritable();
+        } catch (e) {if (e.name === 'AbortError') throw e; if (!['SecurityError', 'NotAllowedError', 'TypeError'].includes(e.name)) throw e;}
+        const parts = []; let bytes = 0, plainBytes = 0, sequence = 0;
+        async function write(chunk) {
+            bytes += chunk.length;
+            if (!writer && bytes > 32 * 1024 * 1024) throw Error('파일 직접 저장을 지원하는 Chrome/Edge에서 저장해 주세요.');
+            if (writer) await writer.write(chunk); else parts.push(chunk);
+            onProgress(bytes);
+        }
+        try {
+            const response = await fetch(publicKeyUrl, {credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000)});
+            if (!response.ok) throw Error('전용 파일 저장 서버에 연결하지 못했습니다. 잠시 후 다시 저장해 주세요.');
+            const info = await response.json();
+            if (!/^[a-f0-9]{24}$/.test(info.kid || '') || typeof info.spki !== 'string' || info.spki.length > 4096) throw Error('저장 공개키 확인 실패');
+            const crypto = window.crypto;
+            const publicKey = await crypto.subtle.importKey('spki', decode(info.spki), {name: 'RSA-OAEP', hash: 'SHA-256'}, false, ['wrapKey']);
+            const key = await crypto.subtle.generateKey({name: 'AES-GCM', length: 256}, true, ['encrypt']);
+            const wrapped = new Uint8Array(await crypto.subtle.wrapKey('raw', key, publicKey, {name: 'RSA-OAEP'}));
+            const prefix = crypto.getRandomValues(new Uint8Array(8));
+            const header = encode(JSON.stringify({v: 1, kid: info.kid, alg: 'RSA-OAEP-256', enc: 'A256GCM', wrappedKey: base64(wrapped), nonce: base64(prefix)}));
+            await write(concat(MAGIC, number(header.length), header));
+            async function frame(plain, final = false) {
+                plainBytes += plain.length;
+                if (plainBytes > MAX_BYTES || sequence >= 2048) throw Error('조사 파일 저장 한도를 초과했습니다.');
+                const index = number(sequence++), flag = new Uint8Array([final ? 1 : 0]);
+                const encrypted = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv: concat(prefix, index), additionalData: concat(header, index, flag), tagLength: 128}, key, plain));
+                await write(concat(number(encrypted.length), flag, encrypted));
+                if (sequence % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+            }
+            let buffer = '';
+            async function flush() {
+                const bytes = encode(buffer); buffer = '';
+                for (let at = 0; at < bytes.length; at += 65536) await frame(bytes.subarray(at, at + 65536));
+            }
+            for (const token of window.TOPWAR_RESULT_EXPORT.tokens(data)) {
+                buffer += token;
+                if (buffer.length >= 16384) await flush();
+            }
+            if (buffer) await flush();
+            await frame(new Uint8Array(), true); // Authenticated terminator detects truncated files, including exact frame boundaries.
+            if (writer) await writer.close();
+            else {
+                const url = URL.createObjectURL(new Blob(parts, {type: 'application/octet-stream'})), a = document.createElement('a');
+                a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+            }
+            return {ok: true, bytes, method: writer ? 'encrypted-stream' : 'encrypted-download', format: 'TWCHAR1'};
+        } catch (e) {try {await writer?.abort();} catch {} throw e;}
+    }
+    window.TOPWAR_CHARACTER_FILE = {save};
+})();
+
 /* Bounded summaries and incremental JSON export. Loading never copies or downloads. */
 (() => {
     function summary(data) {
@@ -38050,7 +38131,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.43';
+    const VERSION = '0.9.44';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42555,7 +42636,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.43';
+    const VERSION = '0.9.44';
 
 
     const TAB_ORDER = [
@@ -44464,7 +44545,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.43';
+    const SALE_SCHEMA_VERSION = '0.9.44';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -61778,7 +61859,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.43',
+        integrationVersion: '0.9.44',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -62674,8 +62755,9 @@ function inspectCurrentProfileItems() {
     const saveResultButton=saleToolButton('전체 파일 저장',async()=>{
         saveResultButton.disabled=true;
         try{
-            const result=await window.TOPWAR_RESULT_EXPORT.save(getCharacterSaleData(),{
-                filename:'topwar-character-'+Date.now()+'.json',
+            if (!window.TOPWAR_CHARACTER_FILE?.save) throw Error('전용 파일 저장 모듈이 없습니다. 조사기를 업데이트해 주세요.');
+            const result=await window.TOPWAR_CHARACTER_FILE.save(getCharacterSaleData(),{
+                filename:'topwar-character-'+Date.now()+'.twchar',
                 onProgress:bytes=>{saveResultButton.textContent='저장 중 '+(bytes/1048576).toFixed(1)+'MB';}
             });
             log('전체 파일 저장',result);
@@ -68255,6 +68337,2330 @@ log(`S${sid} 세부 사항 클릭`);
 })();
 
 },
+"appearanceImages": function install_appearanceImages() {
+// Headless adapter of TopWar Appearance Manager v0.4.8. Profile tabs are loaded by TOPWAR_NAV.
+window.TOPWAR_EXPORT_APPEARANCE = async function exportAppearance({progress = () => {}, activate, onFiles, counts = {}, cancelled = () => false} = {}) {
+    function checkpoint() {
+        if (cancelled()) throw new Error('이미지 조사 중지');
+    }
+    function setStatus(message) { checkpoint(); progress(message); }
+    const priorCastleCatalog = [];
+    const VERSION = '0.5.0';
+
+    const CATEGORY = {
+        castle: {
+            key: 'castle',
+            folder: 'castle',
+            name: '기지 외관',
+
+            rootNames: [
+                'skinNode'
+            ],
+
+            iconNames: [
+                'icon'
+            ]
+        },
+
+        armyLine: {
+            key: 'armyLine',
+            folder: 'army-line',
+            name: '대열 외관',
+
+            rootNames: [
+                'armyLineSkinNode'
+            ],
+
+            iconNames: [
+                'icon'
+            ]
+        },
+
+        cityEffect: {
+            key: 'cityEffect',
+            folder: 'city-effect',
+            name: '기지 효과',
+
+            rootNames: [
+                'CityEffectNode'
+            ],
+
+            iconNames: [
+                'icon'
+            ]
+        },
+
+        transport: {key:'transport', folder:'transport-effect', name:'이동 효과', rootNames:['TransportEffectNode'], basic:true},
+        march: {key:'march', folder:'march-enigma', name:'행군 참여', rootNames:['MarchEnigmaNode'], basic:true},
+        guard: {key:'guard', folder:'castle-enigma', name:'수호 효과', rootNames:['CastleEnigmaNode'], basic:true},
+        castleHalo: {
+            key: 'castleHalo',
+            folder: 'castle-halo',
+            name: '기지 오라',
+
+            rootNames: [
+                'CastleHaloNode'
+            ],
+
+            iconNames: [
+                'iconSp'
+            ]
+        }
+    };
+
+
+    /* ============================================================
+     * 상태
+     * ============================================================ */
+
+    const state = {
+
+        category: 'castle',
+
+        minimized: false,
+
+        items: {
+            castle: [],
+            armyLine: [],
+            cityEffect: [],
+            castleHalo: []
+        },
+
+        controllers: {},
+
+        selected: null,
+
+        imageCache: new Map(),
+
+        exporting: false
+    };
+
+
+    /* ============================================================
+     * 로그
+     * ============================================================ */
+
+    function log(...args) {
+
+        console.log(
+            '%c[TopWarAppearance]',
+            'color:#4fc3f7;font-weight:bold',
+            ...args
+        );
+    }
+
+
+    function warn(...args) {
+
+        console.warn(
+            '[TopWarAppearance]',
+            ...args
+        );
+    }
+
+
+    /* ============================================================
+     * Cocos Node 탐색
+     * ============================================================ */
+
+    function walk(
+        node,
+        callback,
+        path = ''
+    ) {
+
+        if (!node)
+            return;
+
+        const currentPath =
+            path
+                ? `${path}/${node.name}`
+                : node.name;
+
+        callback(
+            node,
+            currentPath
+        );
+
+        for (
+            const child
+            of node.children || []
+        ) {
+
+            walk(
+                child,
+                callback,
+                currentPath
+            );
+        }
+    }
+
+
+    function findNodeByNames(
+        root,
+        names
+    ) {
+
+        let result = null;
+
+        walk(
+            root,
+            node => {
+
+                if (result)
+                    return;
+
+                if (
+                    names.includes(
+                        node.name
+                    )
+                ) {
+                    result = node;
+                }
+            }
+        );
+
+        return result;
+    }
+
+
+    function findCategoryRoot(key) {
+
+        const scene =
+            cc.director.getScene();
+
+        if (!scene)
+            return null;
+
+        return findNodeByNames(
+            scene,
+            CATEGORY[key].rootNames
+        );
+    }
+
+
+    /* ============================================================
+     * Sprite 관련
+     * ============================================================ */
+
+    function getSpriteFrame(node) {
+
+        try {
+
+            const sprite =
+                node.getComponent?.(
+                    cc.Sprite
+                );
+
+            return (
+                sprite?.spriteFrame ||
+                null
+            );
+
+        } catch {
+
+            return null;
+        }
+    }
+
+
+    function getTexture(sf) {
+        try { const texture = sf?.getTexture?.(); if (texture) return texture; } catch {}
+        try { return sf?._texture || sf?.texture || null; } catch { return null; }
+    }
+
+    function getTextureUrl(sf) {
+
+        const tex =
+            getTexture(sf);
+
+        if (!tex)
+            return '';
+
+        return (
+            tex.url ||
+            tex._url ||
+            tex.nativeUrl ||
+            tex._nativeUrl ||
+            ''
+        );
+    }
+
+
+    function normalizeTextureUrl(url) {
+
+        if (!url)
+            return '';
+
+        if (
+            /^https?:\/\//i.test(url)
+        ) {
+            return url;
+        }
+
+        if (
+            url.startsWith('//')
+        ) {
+            return (
+                location.protocol +
+                url
+            );
+        }
+
+        if (
+            url.startsWith('/')
+        ) {
+            return (
+                location.origin +
+                url
+            );
+        }
+
+        if (
+            url.startsWith('assets/')
+        ) {
+            return (
+                location.origin +
+                '/h5game/' +
+                url
+            );
+        }
+
+        return new URL(
+            url,
+            location.href
+        ).href;
+    }
+
+
+    function getSpriteInfo(sf) {
+
+        if (!sf)
+            return null;
+
+        let rect = null;
+        let uv = null;
+        let originalSize = null;
+
+        try {
+
+            rect =
+                sf.getRect?.() ||
+                sf._rect ||
+                null;
+
+        } catch {}
+
+
+        try {
+
+            uv =
+                sf.uv ||
+                sf._uv ||
+                null;
+
+        } catch {}
+
+
+        try {
+
+            originalSize =
+                sf.getOriginalSize?.() ||
+                sf._originalSize ||
+                null;
+
+        } catch {}
+
+
+        const textureUrl =
+            getTextureUrl(sf);
+
+
+        return {
+
+            name:
+                sf.name || '',
+
+            rotated:
+                sf.rotated ??
+                sf._rotated ??
+                false,
+
+            rect,
+
+            uv,
+
+            originalSize,
+
+            textureUrl,
+
+            fullTextureUrl:
+                normalizeTextureUrl(
+                    textureUrl
+                )
+        };
+    }
+
+
+    /* ============================================================
+     * Image 로드
+     * ============================================================ */
+
+    function loadImage(url) {
+
+        if (
+            state.imageCache.has(url)
+        ) {
+            return state.imageCache.get(
+                url
+            );
+        }
+
+
+        const promise =
+            new Promise(
+                (resolve, reject) => {
+
+                    const img =
+                        new Image();
+
+                    img.crossOrigin =
+                        'anonymous';
+
+                    img.onload =
+                        () => resolve(img);
+
+                    img.onerror =
+                        () => reject(
+                            new Error(
+                                `이미지 로드 실패: ${url}`
+                            )
+                        );
+
+                    img.src = url;
+                }
+            );
+
+
+        state.imageCache.set(
+            url,
+            promise
+        );
+
+
+        return promise;
+    }
+
+
+    /* ============================================================
+     * UV Bounds
+     * ============================================================ */
+
+    function getUVBounds(sf) {
+
+        const uv =
+            sf?.uv ||
+            sf?._uv;
+
+        if (
+            !uv ||
+            !uv.length
+        ) {
+            return null;
+        }
+
+
+        const xs = [];
+        const ys = [];
+
+
+        if (
+            typeof uv[0] === 'number'
+        ) {
+
+            for (
+                let i = 0;
+                i < uv.length - 1;
+                i += 2
+            ) {
+
+                xs.push(
+                    Number(uv[i])
+                );
+
+                ys.push(
+                    Number(uv[i + 1])
+                );
+            }
+
+        } else {
+
+            for (
+                const point
+                of uv
+            ) {
+
+                if (
+                    point &&
+                    typeof point.x === 'number' &&
+                    typeof point.y === 'number'
+                ) {
+
+                    xs.push(
+                        point.x
+                    );
+
+                    ys.push(
+                        point.y
+                    );
+                }
+            }
+        }
+
+
+        if (
+            !xs.length ||
+            !ys.length
+        ) {
+            return null;
+        }
+
+
+        return {
+
+            minX:
+                Math.min(...xs),
+
+            maxX:
+                Math.max(...xs),
+
+            minY:
+                Math.min(...ys),
+
+            maxY:
+                Math.max(...ys)
+        };
+    }
+
+
+    /* ============================================================
+     * SpriteFrame → Canvas
+     * ============================================================ */
+
+    // Shared game assets remain retained for this page session. Reinstalling the
+    // manager reuses the set, so it neither adds duplicate refs nor releases live assets.
+    const retainedImageAssets = window.__twAppearanceRetainedAssets || new Set();
+    window.__twAppearanceRetainedAssets = retainedImageAssets;
+    const itemCanvases = new WeakMap();
+    function retainImageAsset(asset) {
+        if (asset && !retainedImageAssets.has(asset) && typeof asset.addRef === 'function') {
+            asset.addRef();
+            retainedImageAssets.add(asset);
+        }
+        return asset;
+    }
+    function retainFrame(frame) {
+        retainImageAsset(getTexture(frame));
+        return retainImageAsset(frame);
+    }
+    function findCachedFrame(path) {
+        const name = path.split('/').pop();
+        const matches = [];
+        cc.assetManager?.assets?.forEach(asset => {
+            if (asset instanceof cc.SpriteFrame && frameReady(asset) && asset.name === name) matches.push(asset);
+        });
+        // A basename match is usable only when unambiguous.
+        return matches.length === 1 ? retainFrame(matches[0]) : null;
+    }
+    const imageLoads = new Map();
+    let imageLoadCount = 0;
+    const imageLoadQueue = [];
+
+    async function limitImageLoad(task) {
+        checkpoint();
+        if (imageLoadCount >= 4) await new Promise(resolve => imageLoadQueue.push(resolve));
+        else imageLoadCount++;
+        try { return await task(); }
+        finally {
+            const next = imageLoadQueue.shift();
+            if (next) next();
+            else imageLoadCount--;
+        }
+    }
+
+    function frameReady(sf) {
+        const texture = getTexture(sf);
+        return Boolean(texture && texture.loaded !== false && texture.width > 0 && texture.height > 0);
+    }
+
+    function loadFrameResource(path) {
+        if (imageLoads.has(path)) return imageLoads.get(path);
+        const promise = limitImageLoad(async () => {
+            const bundles = [];
+            cc.assetManager?.bundles?.forEach(bundle => bundles.push(bundle));
+            if (cc.resources && !bundles.includes(cc.resources)) bundles.push(cc.resources);
+            for (const bundle of bundles) {
+                const cached = bundle.get?.(path, cc.SpriteFrame);
+                if (frameReady(cached)) return retainFrame(cached);
+            }
+            for (const bundle of bundles) {
+                const candidate = bundle.get?.(path + '/spriteFrame', cc.SpriteFrame);
+                if (frameReady(candidate)) return retainFrame(candidate);
+            }
+            // Numeric names also exist in unrelated atlases. Require the full path for those.
+            const namedFrame = /\/\d+$/.test(path) ? null : findCachedFrame(path);
+            if (namedFrame) return namedFrame;
+            const loaders = [];
+            for (const bundle of bundles) {
+                for (const candidate of [path, path + '/spriteFrame']) {
+                    try {
+                        if (bundle.getInfoWithPath?.(candidate, cc.SpriteFrame))
+                            loaders.push(done => bundle.load(candidate, cc.SpriteFrame, done));
+                    } catch { /* Some bundles expose only cached resources. */ }
+                }
+            }
+            if (!loaders.length && cc.resources?.load) loaders.push(done => cc.resources.load(path, cc.SpriteFrame, done));
+            if (!loaders.length && cc.loader?.loadRes) loaders.push(done => cc.loader.loadRes(path, cc.SpriteFrame, done));
+            let error = new Error(`리소스 로더 또는 경로를 찾지 못함: ${path}`);
+            for (const load of loaders) {
+                try {
+                    return await new Promise((resolve, reject) => {
+                        const timeout = setTimeout(() => reject(new Error(`이미지 로드 시간 초과: ${path}`)), 15000);
+                        const done = (err, sf) => {
+                            clearTimeout(timeout);
+                            if (err || !frameReady(sf)) reject(err || new Error(`텍스처 없는 리소스: ${path}`));
+                            else resolve(retainFrame(sf));
+                        };
+                        try { load(done); } catch (err) { done(err); }
+                    });
+                } catch (err) { error = err; }
+            }
+            throw error;
+        });
+        imageLoads.set(path, promise);
+        promise.catch(() => { if (imageLoads.get(path) === promise) imageLoads.delete(path); });
+        return promise;
+    }
+
+    async function ensureItemFrame(item) {
+        // The node may now point at a different SpriteFrame than the scan-time placeholder.
+        const current = getSpriteFrame(item.node);
+        let frame = frameReady(item.sf) ? retainFrame(item.sf) : frameReady(current) ? retainFrame(current) : null;
+        if (!frame) {
+            const cfg = item.config || (!CATEGORY[item.category].basic && findConfig(item.category, item.id, item.itemRoot,
+                findController(item.category, findCategoryRoot(item.category))));
+            const paths = [...new Set((item.category === 'castle'
+                ? [cfg?.pic, cfg?.pic_new]
+                : item.category === 'armyLine'
+                    ? [cfg?.icon, cfg?.pic, cfg?.pic_new,
+                        /^\d+$/.test(String(item.id)) ? 'image/armyLineSkin/' + item.id : null]
+                    : [cfg?.icon, cfg?.pic, cfg?.pic_new, item.spriteFrame])
+                .filter(value => typeof value === 'string' && value.trim())
+                .map(value => value.trim()))];
+            item.imageLoadPaths = paths;
+            const failures = [];
+            for (const path of paths) {
+                checkpoint();
+                try { frame = await loadFrameResource(path); item.imageSourcePath = path; break; }
+                catch (error) { failures.push(`${path}: ${error.message || error}`); }
+            }
+            if (!frame) throw new Error(failures.join(' | ') || '로드된 텍스처와 설정 이미지 경로가 모두 없습니다.');
+        }
+        item.sf = frame;
+        item.spriteFrame = frame.name || item.spriteFrame || '';
+        item.textureUrl = getTextureUrl(frame);
+        item.imageLoadError = null;
+        return frame;
+    }
+
+    async function itemToCanvas(item) {
+        if (itemCanvases.has(item)) return itemCanvases.get(item);
+        const promise = (async () => {
+            const frame = await ensureItemFrame(item);
+            const canvas = await spriteFrameToCanvas(frame);
+            // Surface origin/canvas errors now, before caching a success.
+            canvas.toDataURL('image/png');
+            return canvas;
+        })();
+        itemCanvases.set(item, promise);
+        promise.catch(() => { if (itemCanvases.get(item) === promise) itemCanvases.delete(item); });
+        return promise;
+    }
+
+    async function readTextureSource(sf) {
+        const texture = getTexture(sf);
+        if (!texture) throw new Error('SpriteFrame의 텍스처가 아직 로드되지 않았습니다.');
+        const candidates = [];
+        try { candidates.push(texture.getHtmlElementObj?.()); } catch {}
+        candidates.push(texture._nativeAsset, texture._image);
+        for (const source of candidates) {
+            if (!source) continue;
+            const width = source.naturalWidth || source.width;
+            const height = source.naturalHeight || source.height;
+            if (!(width > 0 && height > 0)) continue;
+            try {
+                // Test CanvasImageSource compatibility and origin access before using it.
+                const probe = document.createElement('canvas');
+                probe.width = probe.height = 1;
+                const ctx = probe.getContext('2d');
+                ctx.drawImage(source, 0, 0, 1, 1);
+                ctx.getImageData(0, 0, 1, 1);
+                return { atlas: source, width, height, sourceType: 'loaded-element' };
+            } catch { /* Try the next source, then the URL. */ }
+        }
+        // Dynamic render textures may have neither a native image nor a URL.
+        if (typeof texture.readPixels === 'function' && texture.width > 0 && texture.height > 0) {
+            const width = texture.width, height = texture.height;
+            const pixels = texture.readPixels();
+            if (pixels && pixels.length === width * height * 4) {
+                const atlas = document.createElement('canvas');
+                atlas.width = width; atlas.height = height;
+                const ctx = atlas.getContext('2d');
+                const data = ctx.createImageData(width, height);
+                const stride = width * 4;
+                for (let y = 0; y < height; y++) {
+                    data.data.set(pixels.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
+                }
+                ctx.putImageData(data, 0, 0);
+                return { atlas, width, height, sourceType: 'render-texture' };
+            }
+        }
+        const url = getTextureUrl(sf);
+        if (url) {
+            const atlas = await loadImage(normalizeTextureUrl(url));
+            return { atlas, width: atlas.naturalWidth, height: atlas.naturalHeight, sourceType: 'url' };
+        }
+        throw new Error('텍스처는 있지만 읽을 수 있는 이미지·픽셀·URL이 없습니다. export-report.json의 imageFailures를 확인하세요.');
+    }
+
+    async function spriteFrameToCanvas(sf) {
+
+        if (!sf)
+            throw new Error(
+                'SpriteFrame 없음'
+            );
+
+
+        const info =
+            getSpriteInfo(sf);
+
+        const { atlas, width: atlasWidth, height: atlasHeight } = await readTextureSource(sf);
+
+        const bounds =
+            getUVBounds(sf);
+
+
+        let sx;
+        let sy;
+        let sw;
+        let sh;
+
+
+        /*
+         * 우선 UV
+         */
+
+        if (bounds) {
+
+            sx =
+                Math.round(
+                    bounds.minX *
+                    atlasWidth
+                );
+
+            sy =
+                Math.round(
+                    bounds.minY *
+                    atlasHeight
+                );
+
+            sw =
+                Math.round(
+                    (
+                        bounds.maxX -
+                        bounds.minX
+                    ) *
+                    atlasWidth
+                );
+
+            sh =
+                Math.round(
+                    (
+                        bounds.maxY -
+                        bounds.minY
+                    ) *
+                    atlasHeight
+                );
+
+        } else {
+
+            const rect =
+                info.rect;
+
+            if (!rect)
+                throw new Error(
+                    'UV / Rect 없음'
+                );
+
+            sx = rect.x;
+            sy = rect.y;
+
+            sw = rect.width;
+            sh = rect.height;
+        }
+
+
+        if (
+            !sw ||
+            !sh ||
+            sw <= 0 ||
+            sh <= 0
+        ) {
+            throw new Error(
+                `잘못된 이미지 크기 ${sw} x ${sh}`
+            );
+        }
+
+
+        const crop =
+            document.createElement(
+                'canvas'
+            );
+
+        crop.width = sw;
+        crop.height = sh;
+
+
+        crop
+            .getContext('2d')
+            .drawImage(
+                atlas,
+
+                sx,
+                sy,
+                sw,
+                sh,
+
+                0,
+                0,
+                sw,
+                sh
+            );
+
+
+        const rotated =
+            sf.rotated ??
+            sf._rotated ??
+            false;
+
+
+        if (!rotated)
+            return crop;
+
+
+        /*
+         * 기존 테스트에서 검증한 Cocos atlas rotation 복원
+         */
+
+        const output =
+            document.createElement(
+                'canvas'
+            );
+
+        output.width = sh;
+        output.height = sw;
+
+
+        const ctx =
+            output.getContext('2d');
+
+
+        ctx.translate(
+            0,
+            output.height
+        );
+
+        ctx.rotate(
+            -Math.PI / 2
+        );
+
+        ctx.drawImage(
+            crop,
+            0,
+            0
+        );
+
+
+        return output;
+    }
+
+
+    function canvasToBlob(canvas) {
+
+        return new Promise(
+            (resolve, reject) => {
+
+                canvas.toBlob(
+                    blob => {
+
+                        if (blob)
+                            resolve(blob);
+                        else
+                            reject(
+                                new Error(
+                                    'PNG 변환 실패'
+                                )
+                            );
+                    },
+
+                    'image/png'
+                );
+            }
+        );
+    }
+
+
+    /* ============================================================
+     * ID 판별
+     * ============================================================ */
+
+    function detectItemId(
+        category,
+        node,
+        sf
+    ) {
+
+        /*
+         * 기지 / 대열
+         * 부모 중 숫자 Node가 ID
+         */
+
+        if (
+            category === 'castle' ||
+            category === 'armyLine'
+        ) {
+
+            let p = node;
+
+            while (p) {
+
+                if (
+                    /^\d+$/.test(
+                        p.name || ''
+                    )
+                ) {
+
+                    return (
+                        p.name
+                    );
+                }
+
+                p = p.parent;
+            }
+        }
+
+
+        /*
+         * 기지 효과
+         */
+
+        if (
+            category === 'cityEffect'
+        ) {
+
+            const match =
+                String(
+                    sf?.name || ''
+                ).match(
+                    /Castle_Effect_(\d+)_pic/i
+                );
+
+            if (match)
+                return match[1];
+        }
+
+
+        /*
+         * 기지 오라
+         */
+
+        if (
+            category === 'castleHalo'
+        ) {
+
+            let match =
+                String(
+                    sf?.name || ''
+                ).match(
+                    /Castle_halo_(\d+)_pic/i
+                );
+
+            if (match)
+                return match[1];
+
+
+            match =
+                String(
+                    sf?.name || ''
+                ).match(
+                    /Castle_Effect_(\d+)_pic/i
+                );
+
+            if (match)
+                return match[1];
+        }
+
+
+        return '';
+    }
+
+
+    /* ============================================================
+     * 아이템 Root
+     * ============================================================ */
+
+    function findItemRoot(
+        category,
+        iconNode
+    ) {
+
+        let p =
+            iconNode;
+
+        if (
+            category === 'castle' ||
+            category === 'armyLine'
+        ) {
+
+            while (p) {
+
+                if (
+                    /^\d+$/.test(
+                        p.name || ''
+                    )
+                ) {
+                    return p;
+                }
+
+                p = p.parent;
+            }
+        }
+
+
+        if (
+            category === 'cityEffect'
+        ) {
+
+            while (p) {
+
+                if (
+                    p.name ===
+                    'CastleItem'
+                ) {
+                    return p;
+                }
+
+                p = p.parent;
+            }
+        }
+
+
+        if (
+            category === 'castleHalo'
+        ) {
+
+            while (p) {
+
+                if (
+                    p.name ===
+                    'CastleHaloItem'
+                ) {
+                    return p;
+                }
+
+                p = p.parent;
+            }
+        }
+
+
+        return (
+            iconNode.parent ||
+            iconNode
+        );
+    }
+
+
+    /* ============================================================
+     * Label 읽기
+     * ============================================================ */
+
+    function collectLabels(root) {
+
+        const result = [];
+
+        walk(
+            root,
+            node => {
+
+                try {
+
+                    const label =
+                        node.getComponent?.(
+                            cc.Label
+                        );
+
+                    if (
+                        label &&
+                        String(
+                            label.string || ''
+                        ).trim()
+                    ) {
+
+                        result.push(
+                            String(
+                                label.string
+                            ).trim()
+                        );
+                    }
+
+                } catch {}
+            }
+        );
+
+        return result;
+    }
+
+
+    function detectDisplayName(itemRoot, id, cfg) {
+        if (!itemRoot) return '';
+        const rejected = /^(?:현재 사용|사용 중|사용중|장착 중|장착중|미보유|보유 중|NEW|New|Equipped|In use|Currently used|使用中|装備中)$/i;
+        const read = node => {
+            const label = node?.getComponent?.(cc.Label);
+            const text = String(label?.string || '').trim();
+            return text && text !== String(id) && !rejected.test(text) ? text : '';
+        };
+        let translated = '';
+        // Prefer a label explicitly bound to the config's localization key.
+        if (cfg?.name) walk(itemRoot, node => {
+            if (translated) return;
+            if ((node._components || []).some(comp => comp?.langKey === cfg.name)) {
+                translated = read(node);
+            }
+        });
+        if (translated) return translated;
+        // Known list name node, independent of label length and traversal order.
+        const direct = read(itemRoot.getChildByName?.('name'));
+        if (direct) return direct;
+        let named = '';
+        walk(itemRoot, node => {
+            if (!named && /^(?:name|nameLabel|labelName|skinName|skinNameLabel)$/i.test(node.name || '')) {
+                named = read(node);
+            }
+        });
+        return named;
+    }
+
+    function looksLikeConfig(obj) {
+
+        if (
+            !obj ||
+            typeof obj !== 'object' ||
+            Array.isArray(obj)
+        ) {
+            return false;
+        }
+
+
+        const keys =
+            Object.keys(obj);
+
+
+        return (
+            'id' in obj &&
+            (
+                'name' in obj ||
+                'equip_buff' in obj ||
+                'own_buff' in obj ||
+                'icon' in obj ||
+                'pic' in obj ||
+                'anim' in obj ||
+                'prefab' in obj ||
+                'is_show' in obj
+            )
+        );
+    }
+
+
+    function idEqual(a, b) {
+
+        return (
+            String(a) ===
+            String(b)
+        );
+    }
+
+
+    function findConfigInObject(
+        source,
+        id,
+        depth = 0,
+        visited = new WeakSet()
+    ) {
+
+        if (
+            !source ||
+            typeof source !== 'object'
+        ) {
+            return null;
+        }
+
+
+        if (
+            depth > 4
+        ) {
+            return null;
+        }
+
+
+        if (
+            visited.has(source)
+        ) {
+            return null;
+        }
+
+
+        visited.add(source);
+
+
+        if (
+            looksLikeConfig(source) &&
+            idEqual(
+                source.id,
+                id
+            )
+        ) {
+
+            return source;
+        }
+
+
+        if (
+            source instanceof Node ||
+            source instanceof Element
+        ) {
+            return null;
+        }
+
+
+        const skipKeys =
+            new Set([
+                'node',
+                '_node',
+                'parent',
+                '_parent',
+                'children',
+                '_children',
+                'spriteFrame',
+                '_spriteFrame',
+                '_texture',
+                'texture',
+                '_sgNode'
+            ]);
+
+
+        let keys;
+
+        try {
+            keys =
+                Object.keys(source);
+        } catch {
+            return null;
+        }
+
+
+        for (
+            const key
+            of keys
+        ) {
+
+            if (
+                skipKeys.has(key)
+            ) {
+                continue;
+            }
+
+
+            let value;
+
+            try {
+                value =
+                    source[key];
+            } catch {
+                continue;
+            }
+
+
+            if (
+                !value ||
+                typeof value !==
+                    'object'
+            ) {
+                continue;
+            }
+
+
+            if (
+                Array.isArray(value)
+            ) {
+
+                for (
+                    const child
+                    of value
+                ) {
+
+                    if (
+                        !child ||
+                        typeof child !==
+                            'object'
+                    ) {
+                        continue;
+                    }
+
+
+                    const found =
+                        findConfigInObject(
+                            child,
+                            id,
+                            depth + 1,
+                            visited
+                        );
+
+                    if (found)
+                        return found;
+                }
+
+                continue;
+            }
+
+
+            const found =
+                findConfigInObject(
+                    value,
+                    id,
+                    depth + 1,
+                    visited
+                );
+
+            if (found)
+                return found;
+        }
+
+
+        return null;
+    }
+
+
+    function sanitizeObject(
+        value,
+        depth = 0,
+        visited = new WeakSet()
+    ) {
+
+        if (
+            value === null ||
+            value === undefined
+        ) {
+            return value ?? null;
+        }
+
+
+        if (
+            typeof value === 'string' ||
+            typeof value === 'number' ||
+            typeof value === 'boolean'
+        ) {
+            return value;
+        }
+
+
+        if (
+            typeof value === 'function'
+        ) {
+            return undefined;
+        }
+
+
+        if (
+            depth > 6
+        ) {
+            return undefined;
+        }
+
+
+        if (
+            typeof value !== 'object'
+        ) {
+            return undefined;
+        }
+
+
+        if (
+            visited.has(value)
+        ) {
+            return undefined;
+        }
+
+
+        visited.add(value);
+
+
+        if (
+            Array.isArray(value)
+        ) {
+
+            return value
+                .map(
+                    item =>
+                        sanitizeObject(
+                            item,
+                            depth + 1,
+                            visited
+                        )
+                )
+                .filter(
+                    item =>
+                        item !==
+                        undefined
+                );
+        }
+
+
+        const out = {};
+
+
+        for (
+            const key
+            of Object.keys(value)
+        ) {
+
+            if (
+                key === 'node' ||
+                key === '_node' ||
+                key === 'parent' ||
+                key === 'children' ||
+                key === '_components'
+            ) {
+                continue;
+            }
+
+
+            let child;
+
+            try {
+                child =
+                    value[key];
+            } catch {
+                continue;
+            }
+
+
+            const cleaned =
+                sanitizeObject(
+                    child,
+                    depth + 1,
+                    visited
+                );
+
+
+            if (
+                cleaned !==
+                undefined
+            ) {
+                out[key] =
+                    cleaned;
+            }
+        }
+
+
+        return out;
+    }
+
+
+    /* ============================================================
+     * Buff 파싱
+     * ============================================================ */
+
+    function parseBuffString(
+        string
+    ) {
+
+        if (!string)
+            return [];
+
+
+        return String(string)
+            .split('|')
+            .map(
+                part =>
+                    part.trim()
+            )
+            .filter(Boolean)
+            .map(
+                part => {
+
+                    const fields =
+                        part.split(',');
+
+
+                    return {
+
+                        buffId:
+                            Number(
+                                fields[0]
+                            ),
+
+                        rawValue:
+                            fields[1] !==
+                            undefined
+                                ? Number(
+                                    fields[1]
+                                )
+                                : null,
+
+                        detail:
+                            fields[2] ??
+                            null,
+
+                        raw:
+                            part
+                    };
+                }
+            );
+    }
+
+
+    function splitBuffText(text) {
+
+        if (!text)
+            return {
+                name: '',
+                value: ''
+            };
+
+
+        const match =
+            String(text)
+                .trim()
+                .match(
+                    /^(.*?)(\+\s*[-\d,.]+(?:\.\d+)?%?)$/
+                );
+
+
+        if (!match) {
+
+            return {
+                name:
+                    String(text)
+                        .trim(),
+
+                value: ''
+            };
+        }
+
+
+        return {
+
+            name:
+                match[1]
+                    .trim(),
+
+            value:
+                match[2]
+                    .replace(
+                        /\s+/g,
+                        ''
+                    )
+        };
+    }
+
+
+    /* ============================================================
+     * 임시 Buff Container
+     * ============================================================ */
+
+    function createTempBuffNode() {
+
+        const parent =
+            new cc.Node(
+                'TW_TEMP_PARENT'
+            );
+
+        const content =
+            new cc.Node(
+                'TW_TEMP_CONTENT'
+            );
+
+        parent.addChild(
+            content
+        );
+
+        return {
+            parent,
+            content
+        };
+    }
+
+
+    function readBuffChildren(
+        content
+    ) {
+
+        const result = [];
+
+
+        for (
+            const child
+            of content.children || []
+        ) {
+
+            const texts =
+                collectLabels(
+                    child
+                )
+                .filter(Boolean);
+
+
+            if (!texts.length)
+                continue;
+
+
+            result.push(
+                texts.join(' ')
+                    .replace(
+                        /\s+/g,
+                        ' '
+                    )
+                    .trim()
+            );
+        }
+
+
+        return result;
+    }
+
+
+    function findController(category, root) {
+        const matches = comp => comp && (
+            category === 'castle' ? typeof comp.getSkinCfg === 'function' && typeof comp.refreshBuffContent === 'function' :
+            category === 'armyLine' ? typeof comp.initcontent === 'function' && typeof comp.onSelectChange === 'function' :
+            category === 'cityEffect' ? typeof comp.initEffectContent === 'function' && typeof comp.onSelectChange === 'function' :
+            typeof comp.initHaloCfg === 'function' && typeof comp.addBuffItemToParent === 'function'
+        );
+        let found = null;
+        // The castle controller lives ABOVE skinNode, not inside its subtree.
+        for (let node = root; node && !found; node = node.parent) {
+            found = (node._components || []).find(matches) || null;
+        }
+        if (!found) walk(root, node => {
+            if (!found) found = (node._components || []).find(matches) || null;
+        });
+        if (!found && category === 'castle' && matches(window.__towerController)) found = window.__towerController;
+        if (found) state.controllers[category] = found;
+        return found;
+    }
+
+    function validConfig(cfg, id) {
+        return cfg && idEqual(cfg.id, id) && typeof cfg.equip_buff === 'string' && typeof cfg.own_buff === 'string';
+    }
+
+    function captureTableConfig(category, id, controller) {
+        // Verified game functions fetch the public table row before assigning these fields.
+        // Run ONLY that prefix on an isolated receiver and stop at the assignment.
+        // No selection changes, live controller writes, UI updates or network calls.
+        const fields = { armyLine: '_skincfg', cityEffect: '_effectCfg', castleHalo: '_curHaloCfg' };
+        const field = fields[category];
+        const method = category === 'castleHalo' ? 'selectHaloId' : 'onSelectChange';
+        const fn = controller?.[method];
+        if (!field || typeof fn !== 'function') return null;
+        const source = Function.prototype.toString.call(fn);
+        if (!source.includes('getTableDataById') || !source.includes(field)) return null;
+        let captured = null;
+        const stop = {};
+        const receiver = Object.assign(Object.create(null), {
+            content: { childrenCount: 1, children: [{ name: String(id) }] },
+            selectIdx: 0, _skinId: Number(id), _effectId: Number(id), _curHaloId: Number(id),
+        });
+        const probe = new Proxy(receiver, {
+            get(target, key) {
+                if (Object.prototype.hasOwnProperty.call(target, key)) return target[key];
+                throw new Error(`Config lookup prefix changed: ${category}.${String(key)}`);
+            },
+            set(target, key, value) {
+                if (key === field && value != null) {
+                    if (validConfig(value, id)) captured = value;
+                    throw stop;
+                }
+                target[key] = value;
+                return true;
+            },
+        });
+        try { fn.call(probe, category === 'castleHalo' ? Number(id) : false); }
+        catch (error) { if (error !== stop) warn('Config lookup:', category, id, error.message); }
+        return captured;
+    }
+
+    function findConfig(category, id, itemRoot, controller) {
+        if (category === 'castle' && controller?.getSkinCfg) {
+            try {
+                const cfg = controller.getSkinCfg(Number(id), false);
+                if (validConfig(cfg, id)) return cfg;
+            } catch (error) { warn('getSkinCfg:', id, error.message); }
+        }
+        if (category === 'castleHalo') {
+            for (const entry of controller?._dataList || []) {
+                const cfg = entry?.cfg || entry;
+                if (validConfig(cfg, id)) return cfg;
+            }
+        }
+        const captured = captureTableConfig(category, id, controller);
+        if (captured) return captured;
+        for (const comp of itemRoot?._components || []) {
+            const cfg = findConfigInObject(comp, id);
+            if (validConfig(cfg, id)) return cfg;
+        }
+        return null;
+    }
+
+    const localizedBuffCache = new Map();
+    let haloDecoder;
+    function rememberHalo() {
+        const h = findController('castleHalo', findCategoryRoot('castleHalo'));
+        if (h?.buffItem && typeof h.addBuffItemToParent === 'function') {
+            haloDecoder = {buffItem:h.buffItem, addBuffItemToParent:h.addBuffItemToParent};
+        }
+        return haloDecoder;
+    }
+
+    async function renderOneBuff(raw) {
+        const halo = haloDecoder || rememberHalo();
+        if (!halo?.buffItem || typeof halo.addBuffItemToParent !== 'function') {
+            throw new Error('기지 오라 탭을 한 번 열어 효과 설명 렌더러를 로드한 뒤 다시 시도하세요.');
+        }
+        const temp = createTempBuffNode();
+        try {
+            // The game's common EFFECTBUFF decoder handles localization and value_type.
+            // One buff at a time prevents skipped IDs from shifting text onto another buff.
+            halo.addBuffItemToParent.call({ buffItem: halo.buffItem }, [raw.raw], temp.content);
+            const child = temp.content.children?.[0];
+            const component = child?.getComponent?.('BuffLabelComponent');
+            const labels = component?.labelArr;
+            const name = String(labels?.[0]?.string || '').trim();
+            const value = String(labels?.[1]?.string || '').trim();
+            if (!name) {
+                return { ...raw, name: '', value: '', text: '', resolved: false,
+                    resolutionError: '공통 EFFECTBUFF 렌더러에서 설명을 얻지 못함' };
+            }
+            return { ...raw, name, value, text: [name, value].filter(Boolean).join(' '), resolved: true };
+        } finally {
+            temp.parent.destroy();
+        }
+    }
+
+    async function decodeBuffs(value) {
+        const result = [];
+        for (const raw of parseBuffString(value)) {
+            if (!Number.isFinite(raw.buffId) || !Number.isFinite(raw.rawValue)) {
+                throw new Error(`잘못된 효과 데이터: ${raw.raw}`);
+            }
+            if (!localizedBuffCache.has(raw.raw)) {
+                const promise = renderOneBuff(raw).catch(error => { localizedBuffCache.delete(raw.raw); throw error; });
+                localizedBuffCache.set(raw.raw, promise);
+            }
+            result.push({ ...await localizedBuffCache.get(raw.raw) });
+        }
+        return result;
+    }
+
+    function filterDisplayedOwnBuffs(category, id, value) {
+        const suppressed = [];
+        const parts = String(value || '').split('|').filter(Boolean).filter(part => {
+            // Exact exception present in the supplied castle refreshBuffContent source.
+            if (category === 'castle' && Number(id) === 1790000 && Number(part.split(',')[0]) === 990432) {
+                suppressed.push({ field: 'ownBuff', buffId: 990432, raw: part,
+                    reason: '게임의 크리스탈 오두막 보유 효과 표시 제외 조건' });
+                return false;
+            }
+            return true;
+        });
+        return { value: parts.join('|'), suppressed };
+    }
+
+    async function buildExportRecord(item) {
+        const controller = findController(item.category, findCategoryRoot(item.category));
+        const cfg = findConfig(item.category, item.id, item.itemRoot, controller);
+        if (!cfg) throw new Error(`${item.categoryName} ${item.name} (${item.id}): 공용 설정 조회 실패`);
+        item.config = cfg;
+        item.controller = controller;
+        // Resolve before serializing metadata; image failures remain separately reported.
+        try { await itemToCanvas(item); }
+        catch (error) { item.imageLoadError = String(error.message || error); }
+        let own = cfg.own_buff;
+        let ownBuffSourceId = cfg.id;
+        // Verified castle behavior: variants can inherit the base skin's collection effects.
+        if (item.category === 'castle' && own === '' && cfg.change_group) {
+            const inherited = findConfig('castle', cfg.change_group, null, controller);
+            if (!inherited) throw new Error(`보유 효과 원본 조회 실패: ${cfg.change_group}`);
+            own = inherited.own_buff;
+            ownBuffSourceId = inherited.id;
+        }
+        return {
+            id: /^\d+$/.test(item.id) ? Number(item.id) : item.id,
+            name: detectDisplayName(item.itemRoot, item.id, cfg) || item.name || cfg.displayName || cfg.name || '', nameKey: cfg.name || '', image: item.image, spriteFrame: item.spriteFrame,
+            equipBuff: await decodeBuffs(cfg.equip_buff),
+            ownBuff: await decodeBuffs(filterDisplayedOwnBuffs(item.category, cfg.id, own).value),
+            suppressedEffects: filterDisplayedOwnBuffs(item.category, cfg.id, own).suppressed,
+            ownBuffSourceId, raw: sanitizeObject(cfg),
+        };
+    }
+
+    function diagnoseCatalog() {
+        const root = findCategoryRoot('castle');
+        const controller = findController('castle', root);
+        const children = controller?.castleContent?.children || [];
+        const listIds = children.map(node => node.name).filter(name => /^\d+$/.test(name || ''));
+        const poolIds = Object.values(controller?._SkinItemPool || {}).map(node => node?.name).filter(name => /^\d+$/.test(name || ''));
+        const exportedIds = (state.items.castle || []).map(item => String(item.id));
+        const data = { version: VERSION, rootFound: Boolean(root), controllerFound: Boolean(controller),
+            listNodeCount: children.length, listIds, poolIds, exportedIds,
+            distinctListCount: new Set(listIds).size, collectedCount: exportedIds.length,
+            missingFromExport: [...new Set([...listIds,...poolIds])].filter(id => !exportedIds.includes(id)) };
+        console.log('[TopWarAppearance] 기지 목록 진단', data);
+        return data;
+    }
+
+    function completeCastleCatalog(controller, result) {
+        const byId = new Map(result.map(item => [String(item.id), item]));
+        const roots = new Map();
+        // The list item ID exists before its icon/SpriteFrame finishes loading.
+        for (const node of controller?.castleContent?.children || []) {
+            if (/^\d+$/.test(node.name || '')) roots.set(String(node.name), node);
+        }
+        for (const node of Object.values(controller?._SkinItemPool || {})) {
+            if (/^\d+$/.test(node?.name || '')) roots.set(String(node.name), node);
+        }
+        const previous = [...priorCastleCatalog, ...(state.items.castle || [])];
+        const candidates = new Map(previous.map(item => [String(item.id), { id: String(item.id), previous: item }]));
+        for (const [id, node] of roots) candidates.set(id, { id, node });
+        for (const { id, node, previous: old } of candidates.values()) {
+            if (byId.has(id)) continue;
+            const config = findConfig('castle', id, node || null, controller);
+            if (!config) continue;
+            const icon = node ? findNodeByNames(node, CATEGORY.castle.iconNames) : null;
+            const sf = getSpriteFrame(icon);
+            const info = getSpriteInfo(sf);
+            byId.set(id, {
+                category: 'castle', categoryName: CATEGORY.castle.name, folder: 'castle', id,
+                name: detectDisplayName(node, id, config) || old?.name || config.displayName || config.name || '',
+                nameKey: config.name || '', image: 'images/' + id + '.png',
+                spriteFrame: info?.name || '', rotated: info?.rotated || false,
+                textureUrl: info?.textureUrl || '', sf, node: icon, itemRoot: node || null,
+                controller, config, path: 'castleContent/' + id,
+            });
+        }
+        return [...byId.values()];
+    }
+
+    async function settleCastleCatalog() {
+        let count = -1, stable = 0;
+        // Allow the game's frame-task list construction to finish before export.
+        for (let attempt = 0; attempt < 24; attempt++) {
+            checkpoint();
+            const current = scanCategory('castle').length;
+            stable = current === count ? stable + 1 : 0;
+            count = current;
+            if (stable >= 4 && current > 0) return;
+            await new Promise(resolve => setTimeout(resolve, 250));
+        }
+    }
+
+    // Capture lazy icons while this tab is still active. Never use a badge or lock as an icon.
+    async function collectVisibleRows(key, rows) {
+        const cfg = CATEGORY[key];
+        const root = findCategoryRoot(key);
+        let content = root;
+        for (const name of ['allTowerNode','view','content'])
+            content = content?.children?.find(child => child.name === name);
+        if (!content) return;
+        const scroll = cc.ScrollView && content.parent?.parent?.getComponent?.(cc.ScrollView);
+        const initial = scroll?.getScrollOffset?.();
+        const children = (content.children || []).filter(child => child.active !== false);
+        const byId = new Map(state.items[key].map(item => [String(item.id),item]));
+        const rowItems = new Map();
+        for (const item of byId.values()) {
+            let parent = item.node;
+            while (parent && parent.parent !== content) parent = parent.parent;
+            if (parent) rowItems.set(parent,item);
+        }
+        function sample() {
+            for (const [index,row] of children.entries()) {
+                let icon, score = -1;
+                walk(row,(node,path)=>{
+                    const sf = getSpriteFrame(node);
+                    if (!sf || /lock|badge|redpoint|select|background|checkmark/i.test(path)) return;
+                    const rank = /^(icon|iconSp|spIcon|itemIcon|imgIcon)$/i.test(node.name) ? 4 :
+                        /icon|preview|picture/i.test(node.name) ? 3 :
+                        /maskNode\//i.test(path) && !/^(bg|mask|frame)$/i.test(node.name) ? 2 : 0;
+                    if (rank && rank > score) { icon=node; score=rank; }
+                });
+                const frame = getSpriteFrame(icon);
+                const match = rowItems.get(row);
+                const id = String(match?.id || detectItemId(key,icon,frame) ||
+                    (/^\d+$/.test(row.name) ? row.name : '') || frame?.name?.match(/_(\d+)(?:_pic)?$/i)?.[1] || 'row-'+index);
+                const item = match || byId.get(id) || {id,category:key,categoryName:cfg.name,
+                    folder:cfg.folder,itemRoot:row,name:rows[index]?.name || row.name,image:'images/'+id+'.png'};
+                if (frameReady(frame) && !frameReady(item.sf)) {
+                    item.node=icon;
+                    item.sf=retainFrame(frame);
+                    item.spriteFrame=frame.name;
+                }
+                if (!item.node && icon) item.node=icon;
+                rowItems.set(row,item);
+                byId.set(id,item);
+            }
+        }
+        sample();
+        const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
+        const unresolved = () => [...byId.values()].some(item => !frameReady(item.sf));
+        try {
+            if (unresolved() && scroll?.scrollToPercentVertical && initial && scroll.getMaxScrollOffset?.().y > 0) {
+                const steps = Math.min(100,Math.ceil(scroll.getMaxScrollOffset().y / Math.max(1,content.parent.height * 0.7)));
+                for (let i=0;i<=steps && unresolved();i++) {
+                    checkpoint();
+                    scroll.scrollToPercentVertical(1-i/steps,0);
+                    await delay(240);
+                    sample();
+                }
+            }
+            for (let i=0;i<5 && unresolved();i++) {
+                checkpoint();
+                await delay(200);
+                sample();
+            }
+        } finally {
+            if (initial && scroll.scrollToOffset) scroll.scrollToOffset(initial,0);
+        }
+        // Late-loading sprites may have had only a temporary row number at first.
+        const resolved = [];
+        for (const item of byId.values()) {
+            if (/^row-/.test(item.id)) {
+                const frame = item.spriteFrame || item.sf?.name || '';
+                let id = key === 'cityEffect' && /^Castle_Effect_(\d+)_pic$/i.exec(frame)?.[1];
+                if (key === 'march' || key === 'guard') {
+                    if (!frame && item.name?.trim() === '\uD6A8\uACFC \uC5C6\uC74C') continue;
+                    if (frame) {
+                        // Stable asset key for named sprites without numeric game IDs.
+                        const bytes = new TextEncoder().encode(cfg.folder+'/'+frame);
+                        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+                        id = String(600000000000000 + hash.slice(0,6).reduce((n,x)=>n*256+x,0));
+                        item.assetKeySource = frame;
+                    }
+                }
+                if (id) {
+                    item.id = id;
+                    item.image = 'images/'+id+'.png';
+                }
+            }
+            resolved.push(item);
+        }
+        state.items[key]=resolved;
+    }
+
+    function scanCategory(key) {
+
+        const cfg =
+            CATEGORY[key];
+
+
+        const root =
+            findCategoryRoot(
+                key
+            );
+
+
+        if (!root) {
+
+            // A temporarily closed tab must not erase an already collected category.
+
+            warn(
+                `${cfg.name}: 노드가 로드되지 않았습니다.`
+            );
+
+            return state.items[key] || [];
+        }
+
+
+        const controller =
+            findController(
+                key,
+                root
+            );
+
+
+        let result = [];
+        const seen = new Set();
+
+
+        walk(
+            root,
+
+            (
+                node,
+                path
+            ) => {
+
+                if (
+                    !cfg.iconNames
+                        .includes(
+                            node.name
+                        )
+                ) {
+                    return;
+                }
+
+
+                /*
+                 * DetailNode 제외
+                 */
+
+                if (
+                    /DetailNode/i
+                        .test(path)
+                ) {
+                    return;
+                }
+
+
+                /*
+                 * 실제 목록에서만
+                 */
+
+                if (
+                    !/allTowerNode/i
+                        .test(path)
+                ) {
+                    return;
+                }
+
+
+                const sf =
+                    getSpriteFrame(
+                        node
+                    );
+
+                if (!sf && key !== 'castle' && key !== 'armyLine') return;
+
+
+                const id =
+                    detectItemId(
+                        key,
+                        node,
+                        sf
+                    );
+
+
+                if (id === '') return;
+                const spriteInfo = getSpriteInfo(sf) || { name: '', rotated: false, textureUrl: '' };
+
+
+                const unique = String(id);
+
+
+                if (
+                    seen.has(unique)
+                ) {
+                    return;
+                }
+
+                seen.add(unique);
+
+
+                const itemRoot =
+                    findItemRoot(
+                        key,
+                        node
+                    );
+
+
+                const rawConfig =
+                    findConfig(
+                        key,
+                        id,
+                        itemRoot,
+                        controller
+                    );
+
+
+                const displayName =
+                    detectDisplayName(
+                        itemRoot,
+                        id,
+                        rawConfig
+                    );
+
+
+                result.push({
+
+                    category:
+                        key,
+
+                    categoryName:
+                        cfg.name,
+
+                    folder:
+                        cfg.folder,
+
+                    id:
+                        String(id),
+
+                    name:
+                        displayName ||
+                        rawConfig?.displayName ||
+                        rawConfig?.name ||
+                        '',
+
+                    nameKey:
+                        rawConfig?.name ||
+                        '',
+
+                    image:
+                        `images/${String(id || spriteInfo.name)}.png`,
+
+                    spriteFrame:
+                        spriteInfo.name,
+
+                    rotated:
+                        spriteInfo.rotated,
+
+                    textureUrl:
+                        spriteInfo.textureUrl,
+
+                    path,
+
+                    sf,
+
+                    node,
+
+                    itemRoot,
+
+                    controller,
+
+                    config:
+                        rawConfig
+                });
+            }
+        );
+
+
+        if (key === 'castle') result = completeCastleCatalog(controller, result);
+
+        result.sort(
+            (a, b) => {
+
+                const an =
+                    Number(a.id);
+
+                const bn =
+                    Number(b.id);
+
+
+                if (
+                    Number.isFinite(an) &&
+                    Number.isFinite(bn)
+                ) {
+
+                    return (
+                        bn - an
+                    );
+                }
+
+
+                return (
+                    String(a.id)
+                        .localeCompare(
+                            String(b.id)
+                        )
+                );
+            }
+        );
+
+
+        state.items[key] =
+            result;
+
+
+        log(
+            `${cfg.name}: ${result.length}개`
+        );
+
+
+        return result;
+    }
+
+    const te = new TextEncoder();
+  const crcTable = (() => {
+    const table = new Uint32Array(256);
+    for (let n=0;n<256;n++) {let a=n; for (let i=0;i<8;i++) a=(a&1)?0xedb88320^(a>>>1):(a>>>1); table[n]=a>>>0;}
+    return table;
+  })();
+  function crc32(bytes) {let c=0xffffffff;for(const b of bytes)c=(c>>>8)^crcTable[(c^b)&255];return (c^0xffffffff)>>>0;}
+  function u16(d,i,v) {d.setUint16(i,v,true);}
+  function u32(d,i,v) {d.setUint32(i,v>>>0,true);}
+  async function makeZip(files) {
+    const chunks=[], catalog=[];
+    let pointer=0;
+    const today=new Date(), yr=Math.max(1980,Math.min(2107,today.getFullYear()));
+    const dd=((yr-1980)<<9)|((today.getMonth()+1)<<5)|today.getDate();
+    const tt=(today.getHours()<<11)|(today.getMinutes()<<5)|Math.floor(today.getSeconds()/2);
+    for (const [name,data] of files) {
+      checkpoint(); const filename=te.encode(name);
+      const bytes=data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) :
+        typeof data==='string' ? te.encode(data) : data;
+      if (bytes.length>0xffffffff || pointer+bytes.length+filename.length+30>0xffffffff)
+        throw new Error('ZIP 파일이 4GB 제한을 초과했습니다.');
+      const crc=crc32(bytes);
+      const hdr=new Uint8Array(30+filename.length), h=new DataView(hdr.buffer);
+      u32(h,0,0x04034b50);u16(h,4,20);u16(h,6,0x800);u16(h,8,0);
+      u16(h,10,tt);u16(h,12,dd);u32(h,14,crc);u32(h,18,bytes.length);
+      u32(h,22,bytes.length);u16(h,26,filename.length);u16(h,28,0);
+      hdr.set(filename,30);chunks.push(hdr,bytes);
+      catalog.push({filename,crc,size:bytes.length,offset:pointer});
+      pointer+=hdr.length+bytes.length;
+    }
+    const centralStart=pointer;
+    for(const item of catalog) {
+      const hdr=new Uint8Array(46+item.filename.length),h=new DataView(hdr.buffer);
+      u32(h,0,0x02014b50);u16(h,4,20);u16(h,6,20);u16(h,8,0x800);
+      u16(h,10,0);u16(h,12,tt);u16(h,14,dd);u32(h,16,item.crc);
+      u32(h,20,item.size);u32(h,24,item.size);u16(h,28,item.filename.length);
+      u16(h,30,0);u16(h,32,0);u16(h,34,0);u16(h,36,0);
+      u32(h,38,0);u32(h,42,item.offset);hdr.set(item.filename,46);
+      chunks.push(hdr);pointer+=hdr.length;
+    }
+    const tail=new Uint8Array(22),t=new DataView(tail.buffer);
+    u32(t,0,0x06054b50);u16(t,4,0);u16(t,6,0);u16(t,8,catalog.length);
+    u16(t,10,catalog.length);u32(t,12,pointer-centralStart);u32(t,16,centralStart);
+    u16(t,20,0);chunks.push(tail);
+    return new Blob(chunks,{type:'application/zip'});
+  }
+    setStatus('외관 목록 확인 중');
+
+    const files = new Map();
+    const index = {version:1, generatedAt:new Date().toISOString(), categories:{}, total:0};
+    const report = {exporterVersion:VERSION, generatedAt:index.generatedAt, castleCatalog:{missingFromExport:[]}, tabFailures:[],
+        missingCategories:[], shortfalls:[], imageFailures:[], metadataFailures:[], unresolvedEffects:[]};
+    const json = (path, value) => files.set('apperance/'+path, JSON.stringify(value,null,2));
+    // The game loads the shared buff prefab only when the halo tab opens.
+    const ordered = Object.values(CATEGORY).sort((a,b)=>Number(b.key==='castleHalo')-Number(a.key==='castleHalo'));
+    for (const {key,folder,name} of ordered) {
+        const toggle = {castle:'toggle1',armyLine:'toggle3',cityEffect:'toggle4',transport:'toggle5',march:'toggle6',guard:'toggle7',castleHalo:'toggle10'}[key];
+        setStatus(name+' 목록 확인 중');
+        let data;
+        state.items[key] = [];
+        try {
+            data = await activate?.(toggle, name);
+            if (activate && key === 'castleHalo') {
+                for (let i=0; i<30 && !rememberHalo(); i++) {
+                    checkpoint();
+                    await new Promise(resolve=>setTimeout(resolve,100));
+                }
+            }
+            checkpoint();
+            if (key === 'castle') await settleCastleCatalog();
+            else if (!CATEGORY[key].basic || !activate) scanCategory(key);
+            if (activate) await collectVisibleRows(key, data.items || []);
+            if (key === 'castle') report.castleCatalog = diagnoseCatalog();
+        } catch (error) {
+            checkpoint();
+            report.tabFailures.push({name,reason:error.message});
+        }
+        const items = state.items[key], records = [];
+        if (!items.length) report.missingCategories.push(name);
+        const emptyOptions = ['march','guard'].includes(key) ? (data?.items || []).filter(r=>r.name?.trim()==='\uD6A8\uACFC \uC5C6\uC74C').length : 0;
+        const expected = (data?.items?.length ?? data?.count ?? counts[toggle] ?? 0) - emptyOptions;
+        if (expected > items.length) report.shortfalls.push({name,expected,found:items.length});
+        let saved = 0;
+        for (const item of items) {
+            if (records.length % 8 === 0) await new Promise(resolve => setTimeout(resolve,0));
+            setStatus(name+' '+(records.length+1)+'/'+items.length);
+            const info = {category:folder, id:item.id, name:item.name};
+            let record;
+            try {
+                record = CATEGORY[key].basic
+                    ? {id:item.id,name:item.name,spriteFrame:item.spriteFrame,ownBuff:[],equipBuff:[]}
+                    : await buildExportRecord(item);
+                for (const field of ['ownBuff','equipBuff']) {
+                    for (const buff of record[field]) if (buff.resolved === false)
+                        report.unresolvedEffects.push({...info,field,buff});
+                }
+            } catch (error) {
+                report.metadataFailures.push({...info,reason:error.message});
+                record = {...info, spriteFrame:item.spriteFrame, metadataError:error.message};
+            }
+            checkpoint();
+            const path = 'images/'+encodeURIComponent(item.id)+'.png';
+            record.image = path;
+            try {
+                const canvas = await itemToCanvas(item);
+                const ctx = canvas.getContext?.('2d');
+                if (ctx && !ctx.getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=> i%4===3 && v))
+                    throw new Error('완전히 투명한 이미지');
+                const png = await canvasToBlob(canvas);
+                record.spriteFrame = item.spriteFrame;
+                if (!png?.size) throw new Error('빈 PNG');
+                files.set('apperance/'+folder+'/'+path,png);
+                saved++;
+            } catch (error) {
+                record.image = null;
+                report.imageFailures.push({...info,reason:error.message,attemptedPaths:item.imageLoadPaths});
+            }
+            records.push(record);
+        }
+        index.total += items.length;
+        index.categories[folder] = {name,data:folder+'/data.json',count:items.length,expected,saved};
+        json(folder+'/data.json',{category:folder,name,generatedAt:index.generatedAt,count:items.length,items:records});
+    }
+    checkpoint();
+    index.imageFailureCount = report.imageFailures.length;
+    index.unresolvedEffectCount = report.unresolvedEffects.length;
+    const saved = index.total-index.imageFailureCount;
+    if (!saved) throw new Error('저장 가능한 이미지 없음 · '+(report.imageFailures[0]?.reason || report.missingCategories.join(', ')));
+    const missing = report.castleCatalog.missingFromExport.length;
+    const ok = !report.tabFailures.length && !report.shortfalls.length && !index.imageFailureCount && !missing && !report.missingCategories.length;
+    const qualityOk = ok && !report.metadataFailures.length && !index.unresolvedEffectCount;
+    const reason = [...report.tabFailures.map(row => row.reason),report.missingCategories.join(', '),
+        ...report.shortfalls.map(row => row.name+' '+row.found+'/'+row.expected), missing && '기지 누락 '+missing,
+        index.imageFailureCount && '이미지 실패 '+index.imageFailureCount,
+        report.metadataFailures.length && '정보 실패 '+report.metadataFailures.length,
+        index.unresolvedEffectCount && '효과 미해석 '+index.unresolvedEffectCount].filter(Boolean).join(' · ');
+    json('index.json',index);
+    json('export-report.json',{...report,ok,qualityOk,reason,imageFailureCount:index.imageFailureCount,unresolvedEffectCount:index.unresolvedEffectCount});
+    onFiles?.(files);
+    setStatus('ZIP 생성 중');
+    const blob = await makeZip(files);
+    checkpoint();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'apperance.zip';
+    document.body.appendChild(link);
+    try { link.click(); } finally {
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    }
+    return {...index,ok,qualityOk,reason,saved,filename:link.download,missingCategories:report.missingCategories,
+        metadataFailureCount:report.metadataFailures.length,missingCastleCount:missing};
+};
+
+},
 "heroImages": function install_heroImages() {
 /*
  * Topwar HeroListPopup2023 - ONE-SHOT hero portrait collector v11 (safe auto open / capture / close)
@@ -71951,345 +74357,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 /* Unified UI integration layer */
 
 (() => {
-  // src/features/world-window-cleanup.js
-  function createWindowCleanup(env = globalThis) {
-    let deadline = 0, retryAt = 0;
-    const now = () => env.Date?.now?.() ?? Date.now();
-    return {
-      reset() {
-        deadline = 0;
-        retryAt = 0;
-      },
-      step({ panels = [], closers = [], frames = [], popups = [] }, keep = null) {
-        const active2 = (c) => c && c.isValid !== false && c.node?.activeInHierarchy !== false;
-        const candidates = [.../* @__PURE__ */ new Set([...panels, ...closers])].filter((c) => active2(c) && c !== keep && !(keep?.ownerDialogFrame && c.ownerDialogFrame === keep.ownerDialogFrame));
-        const otherFrames = frames.filter((f) => active2(f) && f !== keep?.ownerDialogFrame);
-        const blocked = candidates.length || otherFrames.length || popups.length > (keep ? 1 : 0);
-        if (!blocked) {
-          deadline = 0;
-          retryAt = 0;
-          return true;
-        }
-        if (!deadline) deadline = now() + 15e3;
-        if (now() >= deadline) throw new Error("열린 창을 닫지 못해 중지");
-        if (now() < retryAt) return false;
-        retryAt = now() + 500;
-        const frame = otherFrames[0];
-        const panel = frame ? candidates.find((c) => c.ownerDialogFrame === frame) : candidates[0];
-        if (typeof panel?.close === "function") panel.close();
-        else if (typeof frame?.onMaskNodeClick === "function") frame.onMaskNodeClick();
-        return false;
-      }
-    };
-  }
-
-  // src/features/rewards/user-interruption.js
-  function installUserInterruption(target, { active: active2, stop }) {
-    const interrupt = (event) => {
-      if (!event.isTrusted || !active2()) return;
-      const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
-      if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
-      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
-      stop(event);
-    };
-    const events = ["pointerdown", "wheel", "keydown"];
-    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
-    return () => {
-      for (const name of events) target.removeEventListener(name, interrupt, true);
-    };
-  }
-
-  // src/features/gift-box/runtime.js
-  var ICON = "image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding";
-  var visible = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
-  var isRobotGift = (c) => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
-  function giftKey(tile) {
-    const e = tile?.extData;
-    if (!e?.marchIdStr || e.luckyBagNum == null || !Number.isInteger(Number(e.luckyBagNum))) return null;
-    return `${tile.serverId}:${tile.subMap ?? 0}:${e.marchIdStr}:${e.luckyBagNum}`;
-  }
-  function inspectGiftScene(env) {
-    const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const boxes = [], panels = [], frames = [], closers = [];
-    while (stack.length && seen.size < 6e4) {
-      const n = stack.pop();
-      if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
-      seen.add(n);
-      stack.push(...n.children || []);
-      for (const c of n._components || []) {
-        const type = env.cc?.js?.getClassName?.(c);
-        if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
-        if (type === "WIItemDrop" && isRobotGift(c)) boxes.push(c);
-        if (type === "WorldItemDropPop") panels.push(c);
-        if (type === "DialogFrameComponent") frames.push(c);
-      }
-    }
-    return { sceneName: scene?.name, boxes, panels, frames, closers };
-  }
-  function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
-    let enabled = false, timer = null, generation = 0, task = null, pending = null;
-    let worldPrepared = false;
-    const cleanup = createWindowCleanup(env);
-    let count = 0, unconfirmed = 0, message = "꺼짐";
-    const receipts = /* @__PURE__ */ new Map();
-    const visited = /* @__PURE__ */ new Set(), queue = /* @__PURE__ */ new Map(), retries = /* @__PURE__ */ new Map(), cooldowns = /* @__PURE__ */ new Map();
-    const now = () => env.Date?.now?.() ?? Date.now();
-    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled);
-    function off(reason = "꺼짐") {
-      enabled = false;
-      generation++;
-      pending = null;
-      task = null;
-      queue.clear();
-      message = reason;
-      if (timer !== null) env.clearInterval(timer);
-      timer = null;
-    }
-    function remember(key) {
-      visited.add(key);
-      queue.delete(key);
-      if (visited.size > 2e3) visited.delete(visited.values().next().value);
-    }
-    function recover(reason) {
-      if (!pending) return;
-      const target = pending;
-      const attempts = (retries.get(target.key) || 0) + 1;
-      retries.set(target.key, attempts);
-      pending = null;
-      cleanup.reset();
-      if (attempts >= 3) {
-        cooldowns.set(target.key, now() + 3e4);
-        retries.delete(target.key);
-        message = `${reason} · 다른 상자 탐색 후 30초 뒤 재시도`;
-      } else message = `${reason} · 위치 재정렬 후 재시도 ${attempts}/3`;
-    }
-    function run(action, done) {
-      const gen = generation;
-      const job = Promise.resolve().then(() => {
-        if (enabled && gen === generation && !busy()) return action();
-      }).then((result) => {
-        if (!enabled || gen !== generation) return;
-        if (busy()) return off("다른 조사 실행으로 중지");
-        if (!result?.ok) return off("지도 이동 확인 실패");
-        done();
-      }).catch((error) => {
-        if (enabled && gen === generation) off(`오류로 중지: ${error.message}`);
-      }).finally(() => {
-        if (task === job) task = null;
-      });
-      task = job;
-    }
-    const expired = (c) => /^0+(:0+)*$/.test(String(c.timeLab?.string || "").trim());
-    function tick() {
-      if (!enabled) return;
-      try {
-        if (busy()) return off("다른 조사 실행으로 중지");
-        const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
-        for (const [key, r] of receipts) {
-          const current = panels.find((c) => giftKey(c._tileInfo) === key);
-          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible(c.receivedTip));
-          if (confirmed) {
-            count++;
-            receipts.delete(key);
-          } else if (now() > r.deadline) {
-            unconfirmed++;
-            receipts.delete(key);
-          }
-        }
-        if (task) return;
-        const panel = panels[0];
-        const matchesTarget = panel && isRobotGift(panel) && (!pending || giftKey(panel._tileInfo) === pending.key && Number(panel._tileInfo.tileX) === pending.x && Number(panel._tileInfo.tileY) === pending.y);
-        const wrongSelection = pending && (panel && !matchesTarget || frames.some((f) => f !== panel?.ownerDialogFrame) || closers.some((c) => c !== panel && c.ownerDialogFrame !== panel?.ownerDialogFrame));
-        if (wrongSelection) recover("장애물 또는 다른 대상 선택 감지");
-        if (!cleanup.step({ panels, frames, closers }, worldPrepared && matchesTarget ? panel : null)) {
-          message = "열린 창 닫고 월드맵 준비 중";
-          return;
-        }
-        const state = env.TOPWAR_NAV?.detect?.()?.state;
-        const inWorld = state ? state === "WORLD" : sceneName === "NWorldMap";
-        if (!worldPrepared || !inWorld) {
-          pending = null;
-          if (!env.TOPWAR_NAV?.goto) {
-            if (!inWorld) return off("월드맵 이동 기능 준비 전");
-            worldPrepared = true;
-          } else {
-            message = "월드맵으로 이동 중";
-            run(() => env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 }), () => {
-              const arrived = env.TOPWAR_NAV?.detect?.()?.state;
-              if (arrived ? arrived !== "WORLD" : inspect().sceneName !== "NWorldMap") return off("월드맵 진입 확인 실패");
-              worldPrepared = true;
-              message = "월드맵 진입 완료 · 상자 대기";
-            });
-            return;
-          }
-        }
-        if (panels.length > 1) return off("상자 창이 여러 개여서 중지");
-        for (const c of boxes) {
-          const tile = c._tileInfo, key = giftKey(tile);
-          if (!key || visited.has(key) || expired(c)) continue;
-          if (visible(c.receivedTip)) {
-            remember(key);
-            continue;
-          }
-          if (![tile.tileX, tile.tileY, tile.serverId].every((v) => v != null && v !== "" && Number.isFinite(Number(v)))) continue;
-          if (queue.size < 200) queue.set(key, {
-            key,
-            x: Number(tile.tileX),
-            y: Number(tile.tileY),
-            serverId: Number(tile.serverId),
-            subMap: Number(tile.subMap ?? 0),
-            end: Number(tile.extData.endSecsTime)
-          });
-        }
-        if (panel) {
-          if (!isRobotGift(panel)) return off("다른 종류의 상자 창 · 중지");
-          const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
-          if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off("상자 수령 정보 확인 실패");
-          if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
-            return off("이동한 상자와 수령창이 달라 중지");
-          if (Number(limit.lastCount) <= 0) return off("일일 수령 가능 횟수 소진");
-          if (typeof panel.close !== "function") return off("상자 창 닫기 기능 확인 실패");
-          if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
-            remember(key);
-            pending = null;
-            panel.close();
-            message = "처리했거나 만료된 상자 건너뛰기";
-            return;
-          }
-          const remaining = String(panel.residueNumLab?.string || "").match(/(\d+)\s*$/);
-          if (!remaining) {
-            message = "남은 상자 보상 수량 확인 중";
-            return;
-          }
-          if (Number(remaining[1]) === 0) {
-            remember(key);
-            pending = null;
-            panel.close();
-            return;
-          }
-          if (!visible(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
-            return off("상자 수령 버튼 확인 실패");
-          remember(key);
-          retries.delete(key);
-          cooldowns.delete(key);
-          pending = null;
-          receipts.set(key, { deadline: now() + 12e4 });
-          message = "상자 수령 요청 · 부대 도착 후 획득 확인";
-          panel.onClickGetReward();
-          return;
-        }
-        if (pending) {
-          if (now() > pending.deadline) {
-            recover("상자 선택 시간 초과");
-            return;
-          }
-          if (now() < pending.clickAt) return;
-          if (!boxes.some((c) => giftKey(c._tileInfo) === pending.key)) {
-            message = "대상 상자 로딩 대기";
-            return;
-          }
-          if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 선택 기능 준비 전");
-          pending.clickAt = now() + 700;
-          env.TOPWAR.clickCanvasCenter();
-          message = "상자 선택 · 수령창 대기";
-          return;
-        }
-        for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1e3 <= now()) queue.delete(key);
-        const target = [...queue.values()].find((row) => (cooldowns.get(row.key) || 0) <= now());
-        if (!target) {
-          message = receipts.size ? "부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색" : "다음 상자 대기 · 약 30초 간격으로 등장";
-          return;
-        }
-        if (!env.TOPWAR?.moveMapToStableUnified) return off("지도 이동 기능 준비 전");
-        message = "상자 위치로 이동 중";
-        run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
-          serverId: target.serverId,
-          subMap: target.subMap,
-          scale: 1,
-          collectCache: false
-        }), () => {
-          pending = { ...target, clickAt: now() + 400, deadline: now() + 15e3 };
-        });
-      } catch (error) {
-        off(`오류로 중지: ${error.message}`);
-      }
-    }
-    return {
-      on() {
-        if (enabled) return;
-        env.TOPWAR_TITAN_MAP_AUTO?.off?.("상자먹기 시작으로 OFF");
-        enabled = true;
-        generation++;
-        worldPrepared = false;
-        cleanup.reset();
-        message = "월드맵·상자 확인 중";
-        timer = env.setInterval(tick, 200);
-        tick();
-      },
-      off,
-      tick,
-      state: () => ({ enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
-    };
-  }
-  function installGiftBoxAutomation(env = globalThis) {
-    if (env.TOPWAR_GIFT_BOX_AUTO) return env.TOPWAR_GIFT_BOX_AUTO;
-    const api = createGiftBoxAutomation(env);
-    if (env.document?.addEventListener) installUserInterruption(env.document, {
-      active: () => api.state().enabled,
-      stop: (event) => {
-        if (event.target?.closest?.("[data-gift-box-toggle]")) return;
-        api.off("사용자 조작으로 OFF");
-      }
-    });
-    return env.TOPWAR_GIFT_BOX_AUTO = api;
-  }
-
-  // src/features/gift-box/settings.js
-  function createGiftBoxSettings() {
-    const api = installGiftBoxAutomation();
-    const root = document.createElement("section");
-    root.className = "tw-gift-box-card";
-    root.innerHTML = `<style>
-    .tw-gift-box-card{padding:10px;border:1px solid #3b4d64;border-radius:10px;background:#182331;color:#e4edf8}
-    .tw-gift-box-card .tw-map-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-    .tw-gift-box-card .tw-map-title{font-size:13px;font-weight:700}
-    .tw-gift-box-card [data-toggle]{display:flex;align-items:center;gap:8px;min-width:76px;justify-content:center;padding:8px 12px;border:1px solid #536174;border-radius:20px;background:#2b3646;color:#b6c2d1;font-size:12px;font-weight:700;cursor:pointer}
-    .tw-gift-box-card [data-toggle]::before{content:'';width:10px;height:10px;border-radius:50%;background:currentColor}
-    .tw-gift-box-card [data-toggle][aria-pressed=true]{background:#174e3f;border-color:#49c69a;color:#8ce7bd}
-    .tw-gift-box-card [data-toggle]:focus-visible{outline:2px solid #8ce7bd;outline-offset:3px}
-    .tw-gift-box-card [data-status]{margin-top:10px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
-    .tw-gift-box-card .tw-map-counts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:#b5c5d9}
-    .tw-gift-box-card .tw-map-counts span{padding:4px 8px;background:#233248;border-radius:5px}
-    .tw-gift-box-card .tw-map-counts b{color:#edf6ff;font-variant-numeric:tabular-nums}
-    .tw-gift-box-card [hidden]{display:none!important}
-  </style><div class="tw-map-top"><span class="tw-map-title">자동 상자먹기</span><button type="button" data-toggle data-gift-box-toggle aria-label="자동 상자먹기" aria-pressed="false">OFF</button></div>
-    <div data-status aria-live="polite"></div>
-    <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
-    const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
-    const refresh = () => {
-      const s = api.state();
-      button.textContent = s.enabled ? "ON" : "OFF";
-      button.setAttribute("aria-pressed", String(s.enabled));
-      button.title = s.enabled ? "자동 상자먹기 중지" : "자동 상자먹기 시작";
-      status.textContent = s.message === "꺼짐" ? "대기" : s.message;
-      root.querySelector("[data-count]").textContent = String(s.count);
-      root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
-      root.querySelector("[data-unknown]").textContent = String(s.unconfirmed || 0);
-      root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
-      root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
-    };
-    button.addEventListener("click", () => {
-      api.state().enabled ? api.off() : api.on();
-      refresh();
-    });
-    refresh();
-    const timer = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer);
-      else refresh();
-    }, 500);
-    return root;
-  }
-
   // src/features/gather-facility/planning.js
   var FACILITY_LIFETIME_SECONDS = 10 * 60 * 60;
   function readProfessionCell(cell) {
@@ -72303,7 +74370,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/gather-facility/runtime.js
   var RESOURCE_TYPES = [{ type: 5, name: "석유" }, { type: 7, name: "식량" }, { type: 20, name: "오딘" }];
-  var visible2 = (n) => n?.activeInHierarchy === true && n.isValid !== false;
+  var visible = (n) => n?.activeInHierarchy === true && n.isValid !== false;
   var zero = (value) => value != null && /^0+$/.test(String(value));
   function nearbyCandidates(rows, home, since, now = Date.now()) {
     const byPosition = /* @__PURE__ */ new Map();
@@ -72346,13 +74413,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function resourcePopupMatches(popup, target, type) {
     const tile = popup?._tileInfo, resource = popup?._resInfo;
-    return !!(visible2(popup?.node) && visible2(popup.nobodyPopNode) && zero(tile?.extData?.ownerId) && !tile.extData.totem && resource && (!("ownerId" in resource) || zero(resource.ownerId)) && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId && (type == null || Number(resource.type) === type) && Number(resource.amount) > 0);
+    return !!(visible(popup?.node) && visible(popup.nobodyPopNode) && zero(tile?.extData?.ownerId) && !tile.extData.totem && resource && (!("ownerId" in resource) || zero(resource.ownerId)) && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId && (type == null || Number(resource.type) === type) && Number(resource.amount) > 0);
   }
   function sceneNodes(env, root = env.cc?.director?.getScene?.()) {
     const out = [], seen = /* @__PURE__ */ new Set(), stack = [root];
     while (stack.length && seen.size < 6e4) {
       const n = stack.pop();
-      if (!n || seen.has(n) || !visible2(n)) continue;
+      if (!n || seen.has(n) || !visible(n)) continue;
       seen.add(n);
       out.push(n);
       stack.push(...n.children || []);
@@ -72362,18 +74429,18 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function isFacilityDeployment(env, panel) {
     const nodes2 = sceneNodes(env, panel?.node);
     if (nodes2.some((n) => n._components?.some((c) => env.cc.js.getClassName(c) === "MarchCreatTowerTipsComponent"))) return true;
-    const labels = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
-    return labels.includes("예상건설시간:") && labels.includes("건설필요자원:");
+    const labels2 = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
+    return labels2.includes("예상건설시간:") && labels2.includes("건설필요자원:");
   }
   function facilityCostConfirmButtons(env) {
     const normalize = (value) => String(value || "").replace(/<[^>]*>/g, "").replace(/\s/g, "");
     const buttons = /* @__PURE__ */ new Set();
     for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ConfirmPanel")) {
-      const content = visible2(dialog.richTextContent?.node) ? dialog.richTextContent.string : dialog.LabContent?.string;
+      const content = visible(dialog.richTextContent?.node) ? dialog.richTextContent.string : dialog.LabContent?.string;
       if (!/^시설을건설하려면(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[KMBT])?(?:식량|석유|골드)(?:이|가)필요합니다[.!。]?건설하시겠습니까[?？]?$/i.test(normalize(content))) continue;
       const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
       const events = button?.clickEvents?.filter((e) => e.handler === "OnSureClick" && e.target === dialog.node);
-      if (visible2(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
+      if (visible(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
         buttons.add(node);
     }
     return [...buttons];
@@ -72392,7 +74459,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         serverId: Number(data.serverId),
         facilityId: String(data.id),
         remainingText: String(item.timeLeftLabel?.string || ""),
-        underConstruction: visible2(item.buildingNode)
+        underConstruction: visible(item.buildingNode)
       });
     }
     return found;
@@ -72506,7 +74573,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     function emitButton(node, handler, customData) {
       const button = node?.getComponent?.(env.cc.Button);
       const events = button?.clickEvents?.filter((e) => e.handler === handler && (customData == null || String(e.customEventData ?? "") === customData));
-      if (!visible2(node) || button?.interactable === false || events?.length !== 1)
+      if (!visible(node) || button?.interactable === false || events?.length !== 1)
         throw Error(`${handler}: 활성 버튼 연결 확인 실패`);
       safe();
       env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
@@ -72654,7 +74721,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           "빠른 출정 병력 편성 확인 실패"
         );
         await until(
-          () => visible2(panel.fightNode) && panel.fightNode.getComponent?.(env.cc.Button)?.interactable !== false,
+          () => visible(panel.fightNode) && panel.fightNode.getComponent?.(env.cc.Button)?.interactable !== false,
           "출정 버튼 준비 대기"
         );
         emitButton(panel.fightNode, "StartFight");
@@ -72702,7 +74769,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       });
       return true;
     }
-    function labels(root) {
+    function labels2(root) {
       return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
     }
     async function runCE() {
@@ -72730,17 +74797,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       await until(() => Number(header.currChannel) === 98, "시스템 탭 선택 확인 실패");
       const record = await until(() => read3("NAllianceRecordChatView"), "시스템 건물 메시지 목록 확인 실패");
       if (record.filterPanel && typeof record.filterToggleClick === "function") {
-        if (!visible2(record.filterPanel)) {
+        if (!visible(record.filterPanel)) {
           safe();
           record.filterToggleClick();
           await wait(150);
         }
         const building = sceneNodes(env, record.filterPanel).find((n) => {
           const b = n.getComponent?.(env.cc.Button);
-          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels(n).some((t) => /^(건물|건물메시지)$/.test(t));
+          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels2(n).some((t) => /^(건물|건물메시지)$/.test(t));
         });
         if (building) emitButton(building, "onToggle");
-        if (visible2(record.filterPanel)) {
+        if (visible(record.filterPanel)) {
           safe();
           record.filterToggleClick();
         }
@@ -72748,7 +74815,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const target = await until(() => {
         const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
         for (const cell of rows) {
-          const text = labels(cell.node).join(" ");
+          const text = labels2(cell.node).join(" ");
           if (!/오딘/.test(text) || !/시설/.test(text)) continue;
           const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
           if (positions.length !== 1) continue;
@@ -72769,11 +74836,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       env.TOPWAR.clickCanvasCenter();
       const popup = await until(() => sceneNodes(env).flatMap((n) => n._components || []).find((c) => {
         const tile = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
-        return c.ownerDialogFrame && visible2(c.node) && Number(tile?.type ?? tile?.pointType) === 24 && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
+        return c.ownerDialogFrame && visible(c.node) && Number(tile?.type ?? tile?.pointType) === 24 && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
       }), "오딘 시설 팝업 위치 확인 실패");
       const gather = sceneNodes(env, popup.node).filter((n) => {
         const b = n.getComponent?.(env.cc.Button);
-        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
+        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels2(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
       });
       if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
       const before = marches();
@@ -72839,7 +74906,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       };
       safe();
       found.component.close();
-      await until(() => !visible2(found.component.node), "기지 팝업 닫기 실패");
+      await until(() => !visible(found.component.node), "기지 팝업 닫기 실패");
       return home;
     }
     async function targetBuildEvidence(result, home, current) {
@@ -73032,46 +75099,444 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return env.TOPWAR_GATHER_FACILITY = api;
   }
 
-  // src/features/gather-facility/settings.js
-  function createGatherFacilitySettings() {
-    const api = installGatherFacility();
-    const root = document.createElement("section");
-    root.className = "tw-gather-facility";
-    root.innerHTML = `<style>
-    .tw-gather-facility [data-run]{display:block;width:100%;min-height:36px;padding:8px 12px;border:1px solid #398268;border-radius:8px;background:#285b49;color:#effff8;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
-    .tw-gather-facility [data-run]:hover{background:#32735b}
-    .tw-gather-facility [data-run][aria-pressed=true]{background:#922e36;border-color:#c3565e}
-    .tw-gather-facility [data-run][aria-pressed=true]:hover{background:#ab3740}
-    .tw-gather-facility [data-run]:focus-visible{outline:2px solid #8ce7bd;outline-offset:2px}
-    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
-    .tw-gather-facility [hidden]{display:none!important}
-  </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.17)</button>
-    <div data-status role="status" aria-live="polite" hidden></div>`;
-    const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
-    button.addEventListener("click", () => {
-      if (api.state().running) {
-        api.stop();
-        return;
+  // src/features/auto-service/monitor.js
+  var received = /* @__PURE__ */ new Set();
+  function recordCityReward(key) {
+    received.add(key);
+  }
+  function labels(node) {
+    return (node._components || []).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]*>/g, "").trim()] : []);
+  }
+  function readMarch(ui, dispatches = []) {
+    const ratio = ui?.myMarchLabel?.string?.match(/(\d+)\s*\/\s*(\d+)/);
+    if (!ratio || !+ratio[2] || +ratio[1] > +ratio[2]) return "월드 대열 확인 대기";
+    const rows = ["출정 " + ratio[1] + " / " + ratio[2] + "  ·  여유 " + (ratio[2] - ratio[1])];
+    const seen = /* @__PURE__ */ new Set();
+    for (const cell of ui.cells || []) {
+      if (!cell?.node?.activeInHierarchy || !cell._marchId || seen.has(cell._marchId) || seen.size >= +ratio[1]) continue;
+      seen.add(cell._marchId);
+      let info;
+      try {
+        info = cell.getMarchInfo?.(cell._marchId);
+      } catch {
       }
-      void api.start();
-      refresh();
-    });
-    function refresh() {
-      const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.17)" : "자동채집 시작 (0.3.17)";
-      button.setAttribute("aria-pressed", String(s.running));
-      const names = { 5: "석유", 7: "식량", 20: "오딘" };
-      const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";
-      status.textContent = checked ? checked + "\n" + s.message : s.message;
-      status.hidden = !s.running && s.message === "준비";
+      const words = sceneNodes({}, cell.node).flatMap(labels);
+      const action = [...words, info?.state, info?.status, info?.type, info?.marchType].find((v) => typeof v === "string" && /귀환|복귀|채집|사냥|집결|지원|주둔|공격|정찰|행군|방어|gather|hunt|return|rally|attack/i.test(v));
+      const known = dispatches.find((d) => d.marchId === String(cell._marchId) && d.status === "DISPATCH_CONFIRMED");
+      const coords = [info?.target_tx, info?.target_ty].every(Number.isInteger) ? "  (" + info.target_tx + ", " + info.target_ty + ")" : "";
+      rows.push("• " + (action || (known ? known.name + " 채집 출정" : "임무 미확인")) + coords);
     }
-    const timer = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer);
-      else refresh();
-    }, 300);
-    refresh();
-    return root;
+    if (seen.size < +ratio[1]) rows.push("상세 미확인 " + (+ratio[1] - seen.size) + "개 대열");
+    return rows.join("\n");
+  }
+  function createMonitor(env, tasks) {
+    let donation, lastMarch;
+    const providers = /* @__PURE__ */ new Map();
+    function read3() {
+      const time = (/* @__PURE__ */ new Date()).toLocaleTimeString("ko-KR", { hour12: false });
+      let march = "월드 대열 확인 대기";
+      try {
+        const nodes2 = sceneNodes(env);
+        const donations = /* @__PURE__ */ new Set();
+        let ui;
+        for (const node of nodes2) {
+          for (const c of node._components || []) if (c?.myMarchLabel) ui = c;
+          for (const line of labels(node)) {
+            if (line.length <= 90 && /기부|기증|donation/i.test(line) && /\d+\s*\/\s*\d+|\d+\s*회|기부\s*완료|donation complete/i.test(line) && !/보상|목표|랭킹|순위|연맹 전체|reward|ranking/i.test(line)) donations.add(line);
+          }
+        }
+        if (donations.size) donation = [...donations].join("\n") + "\n마지막 확인 " + time;
+        march = readMarch(ui, env.TOPWAR_GATHER_FACILITY?.state()?.results);
+        if (march.startsWith("출정")) lastMarch = march + "\n마지막 확인 " + time;
+      } catch {
+        march = "대열 조회 실패";
+      }
+      const rows = /* @__PURE__ */ new Map([
+        ["부대 현황", march.startsWith("출정") ? march : [march, lastMarch].filter(Boolean).join("\n")],
+        ["보상 수령 현황 · 이번 접속", ["도시 보상  " + received.size + "건", ...tasks.map((t) => {
+          const s = t.state();
+          return t.name + "  " + s.count + "건 · 확인 중 " + s.waiting + " · 미확인 " + s.unconfirmed;
+        })].join("\n")],
+        ["기부 현황 · 화면 기록", donation || "기부 횟수가 표시된 화면 확인 대기"]
+      ]);
+      for (const [name, provider] of providers) {
+        try {
+          rows.set(name, String(provider() ?? "확인 대기"));
+        } catch {
+          rows.set(name, "조회 실패");
+        }
+      }
+      return { time, rows };
+    }
+    return { read: read3, register(name, provider) {
+      providers.set(name, provider);
+      return () => providers.delete(name);
+    } };
+  }
+
+  // src/features/auto-service/service.js
+  function createService(tasks, busy, clock = globalThis) {
+    let timer = null, current, index, due, started, baseline, selected;
+    let message = "대기", results = {};
+    function stop(reason = "직접 중지") {
+      if (timer !== null) clock.clearInterval(timer);
+      timer = null;
+      const task = current;
+      current = null;
+      message = reason;
+      if (task?.state().enabled) task.off(reason);
+    }
+    function tick() {
+      if (timer === null) return;
+      try {
+        const now = clock.Date.now();
+        if (busy() || tasks.some((t) => t !== current && t.state().enabled)) {
+          if (current) stop("다른 작업 감지");
+          else message = "다른 작업 종료 대기";
+          return;
+        }
+        if (!current) {
+          if (now < due) {
+            message = "다음 점검 대기";
+            return;
+          }
+          current = selected[index];
+          baseline = current.state();
+          started = now;
+          current.on();
+        }
+        const s = current.state();
+        message = current.name + " · " + s.message;
+        const result = results[current.name] = {
+          confirmed: s.count - baseline.count,
+          unconfirmed: s.unconfirmed - baseline.unconfirmed,
+          status: s.message
+        };
+        if (!s.enabled || result.unconfirmed) return stop(message);
+        if (now - started >= 12e4) return stop(message + " · 시간 초과");
+        if (!s.idle || s.waiting) return;
+        result.status = "점검 완료";
+        current.off(result.status);
+        current = null;
+        index = (index + 1) % selected.length;
+        due = now + (index ? 500 : 3e4);
+        message = index ? "다음 작업 준비" : "점검 완료";
+      } catch (error) {
+        stop("오류 · " + error.message);
+      }
+    }
+    return {
+      start(names) {
+        if (timer !== null) return;
+        selected = tasks.filter((t) => names.includes(t.name));
+        if (!selected.length) {
+          message = "작업을 선택하세요";
+          return;
+        }
+        results = {};
+        index = due = 0;
+        timer = clock.setInterval(tick, 250);
+        tick();
+      },
+      stop,
+      state: () => ({ enabled: timer !== null, active: current?.name, message, results: structuredClone(results) })
+    };
+  }
+
+  // src/features/world-window-cleanup.js
+  function createWindowCleanup(env = globalThis) {
+    let deadline = 0, retryAt = 0;
+    const now = () => env.Date?.now?.() ?? Date.now();
+    return {
+      reset() {
+        deadline = 0;
+        retryAt = 0;
+      },
+      step({ panels = [], closers = [], frames = [], popups = [] }, keep = null) {
+        const active2 = (c) => c && c.isValid !== false && c.node?.activeInHierarchy !== false;
+        const candidates = [.../* @__PURE__ */ new Set([...panels, ...closers])].filter((c) => active2(c) && c !== keep && !(keep?.ownerDialogFrame && c.ownerDialogFrame === keep.ownerDialogFrame));
+        const otherFrames = frames.filter((f) => active2(f) && f !== keep?.ownerDialogFrame);
+        const blocked = candidates.length || otherFrames.length || popups.length > (keep ? 1 : 0);
+        if (!blocked) {
+          deadline = 0;
+          retryAt = 0;
+          return true;
+        }
+        if (!deadline) deadline = now() + 15e3;
+        if (now() >= deadline) throw new Error("열린 창을 닫지 못해 중지");
+        if (now() < retryAt) return false;
+        retryAt = now() + 500;
+        const frame = otherFrames[0];
+        const panel = frame ? candidates.find((c) => c.ownerDialogFrame === frame) : candidates[0];
+        if (typeof panel?.close === "function") panel.close();
+        else if (typeof frame?.onMaskNodeClick === "function") frame.onMaskNodeClick();
+        return false;
+      }
+    };
+  }
+
+  // src/features/rewards/user-interruption.js
+  function installUserInterruption(target, { active: active2, stop }) {
+    const interrupt = (event) => {
+      if (!event.isTrusted || !active2()) return;
+      const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
+      if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
+      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
+      stop(event);
+    };
+    const events = ["pointerdown", "wheel", "keydown"];
+    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
+    return () => {
+      for (const name of events) target.removeEventListener(name, interrupt, true);
+    };
+  }
+
+  // src/features/gift-box/runtime.js
+  var ICON = "image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding";
+  var visible2 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var isRobotGift = (c) => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
+  function giftKey(tile) {
+    const e = tile?.extData;
+    if (!e?.marchIdStr || e.luckyBagNum == null || !Number.isInteger(Number(e.luckyBagNum))) return null;
+    return `${tile.serverId}:${tile.subMap ?? 0}:${e.marchIdStr}:${e.luckyBagNum}`;
+  }
+  function inspectGiftScene(env) {
+    const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
+    const boxes = [], panels = [], frames = [], closers = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
+      seen.add(n);
+      stack.push(...n.children || []);
+      for (const c of n._components || []) {
+        const type = env.cc?.js?.getClassName?.(c);
+        if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
+        if (type === "WIItemDrop" && isRobotGift(c)) boxes.push(c);
+        if (type === "WorldItemDropPop") panels.push(c);
+        if (type === "DialogFrameComponent") frames.push(c);
+      }
+    }
+    return { sceneName: scene?.name, boxes, panels, frames, closers };
+  }
+  function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
+    let enabled = false, timer = null, generation = 0, task = null, pending = null;
+    let worldPrepared = false;
+    const cleanup = createWindowCleanup(env);
+    let count = 0, unconfirmed = 0, message = "꺼짐";
+    const receipts = /* @__PURE__ */ new Map();
+    const visited = /* @__PURE__ */ new Set(), queue = /* @__PURE__ */ new Map(), retries = /* @__PURE__ */ new Map(), cooldowns = /* @__PURE__ */ new Map();
+    const now = () => env.Date?.now?.() ?? Date.now();
+    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled);
+    function off(reason = "꺼짐") {
+      enabled = false;
+      generation++;
+      pending = null;
+      task = null;
+      queue.clear();
+      message = reason;
+      if (timer !== null) env.clearInterval(timer);
+      timer = null;
+    }
+    function remember(key) {
+      visited.add(key);
+      queue.delete(key);
+      if (visited.size > 2e3) visited.delete(visited.values().next().value);
+    }
+    function recover(reason) {
+      if (!pending) return;
+      const target = pending;
+      const attempts = (retries.get(target.key) || 0) + 1;
+      retries.set(target.key, attempts);
+      pending = null;
+      cleanup.reset();
+      if (attempts >= 3) {
+        cooldowns.set(target.key, now() + 3e4);
+        retries.delete(target.key);
+        message = `${reason} · 다른 상자 탐색 후 30초 뒤 재시도`;
+      } else message = `${reason} · 위치 재정렬 후 재시도 ${attempts}/3`;
+    }
+    function run(action, done) {
+      const gen = generation;
+      const job = Promise.resolve().then(() => {
+        if (enabled && gen === generation && !busy()) return action();
+      }).then((result) => {
+        if (!enabled || gen !== generation) return;
+        if (busy()) return off("다른 조사 실행으로 중지");
+        if (!result?.ok) return off("지도 이동 확인 실패");
+        done();
+      }).catch((error) => {
+        if (enabled && gen === generation) off(`오류로 중지: ${error.message}`);
+      }).finally(() => {
+        if (task === job) task = null;
+      });
+      task = job;
+    }
+    const expired = (c) => /^0+(:0+)*$/.test(String(c.timeLab?.string || "").trim());
+    let idle = false;
+    function tick() {
+      idle = false;
+      if (!enabled) return;
+      try {
+        if (busy()) return off("다른 조사 실행으로 중지");
+        const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
+        for (const [key, r] of receipts) {
+          const current = panels.find((c) => giftKey(c._tileInfo) === key);
+          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible2(c.receivedTip));
+          if (confirmed) {
+            count++;
+            receipts.delete(key);
+          } else if (now() > r.deadline) {
+            unconfirmed++;
+            receipts.delete(key);
+          }
+        }
+        if (task) return;
+        const panel = panels[0];
+        const matchesTarget = panel && isRobotGift(panel) && (!pending || giftKey(panel._tileInfo) === pending.key && Number(panel._tileInfo.tileX) === pending.x && Number(panel._tileInfo.tileY) === pending.y);
+        const wrongSelection = pending && (panel && !matchesTarget || frames.some((f) => f !== panel?.ownerDialogFrame) || closers.some((c) => c !== panel && c.ownerDialogFrame !== panel?.ownerDialogFrame));
+        if (wrongSelection) recover("장애물 또는 다른 대상 선택 감지");
+        if (!cleanup.step({ panels, frames, closers }, worldPrepared && matchesTarget ? panel : null)) {
+          message = "열린 창 닫고 월드맵 준비 중";
+          return;
+        }
+        const state = env.TOPWAR_NAV?.detect?.()?.state;
+        const inWorld = state ? state === "WORLD" : sceneName === "NWorldMap";
+        if (!worldPrepared || !inWorld) {
+          pending = null;
+          if (!env.TOPWAR_NAV?.goto) {
+            if (!inWorld) return off("월드맵 이동 기능 준비 전");
+            worldPrepared = true;
+          } else {
+            message = "월드맵으로 이동 중";
+            run(() => env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 }), () => {
+              const arrived = env.TOPWAR_NAV?.detect?.()?.state;
+              if (arrived ? arrived !== "WORLD" : inspect().sceneName !== "NWorldMap") return off("월드맵 진입 확인 실패");
+              worldPrepared = true;
+              message = "월드맵 진입 완료 · 상자 대기";
+            });
+            return;
+          }
+        }
+        if (panels.length > 1) return off("상자 창이 여러 개여서 중지");
+        for (const c of boxes) {
+          const tile = c._tileInfo, key = giftKey(tile);
+          if (!key || visited.has(key) || expired(c)) continue;
+          if (visible2(c.receivedTip)) {
+            remember(key);
+            continue;
+          }
+          if (![tile.tileX, tile.tileY, tile.serverId].every((v) => v != null && v !== "" && Number.isFinite(Number(v)))) continue;
+          if (queue.size < 200) queue.set(key, {
+            key,
+            x: Number(tile.tileX),
+            y: Number(tile.tileY),
+            serverId: Number(tile.serverId),
+            subMap: Number(tile.subMap ?? 0),
+            end: Number(tile.extData.endSecsTime)
+          });
+        }
+        if (panel) {
+          if (!isRobotGift(panel)) return off("다른 종류의 상자 창 · 중지");
+          const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
+          if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off("상자 수령 정보 확인 실패");
+          if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
+            return off("이동한 상자와 수령창이 달라 중지");
+          if (Number(limit.lastCount) <= 0) return off("일일 수령 가능 횟수 소진");
+          if (typeof panel.close !== "function") return off("상자 창 닫기 기능 확인 실패");
+          if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
+            remember(key);
+            pending = null;
+            panel.close();
+            message = "처리했거나 만료된 상자 건너뛰기";
+            return;
+          }
+          const remaining = String(panel.residueNumLab?.string || "").match(/(\d+)\s*$/);
+          if (!remaining) {
+            message = "남은 상자 보상 수량 확인 중";
+            return;
+          }
+          if (Number(remaining[1]) === 0) {
+            remember(key);
+            pending = null;
+            panel.close();
+            return;
+          }
+          if (!visible2(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
+            return off("상자 수령 버튼 확인 실패");
+          remember(key);
+          retries.delete(key);
+          cooldowns.delete(key);
+          pending = null;
+          receipts.set(key, { deadline: now() + 12e4 });
+          message = "상자 수령 요청 · 부대 도착 후 획득 확인";
+          panel.onClickGetReward();
+          return;
+        }
+        if (pending) {
+          if (now() > pending.deadline) {
+            recover("상자 선택 시간 초과");
+            return;
+          }
+          if (now() < pending.clickAt) return;
+          if (!boxes.some((c) => giftKey(c._tileInfo) === pending.key)) {
+            message = "대상 상자 로딩 대기";
+            return;
+          }
+          if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 선택 기능 준비 전");
+          pending.clickAt = now() + 700;
+          env.TOPWAR.clickCanvasCenter();
+          message = "상자 선택 · 수령창 대기";
+          return;
+        }
+        for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1e3 <= now()) queue.delete(key);
+        const target = [...queue.values()].find((row) => (cooldowns.get(row.key) || 0) <= now());
+        if (!target) {
+          idle = true;
+          message = receipts.size ? "부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색" : "다음 상자 대기 · 약 30초 간격으로 등장";
+          return;
+        }
+        if (!env.TOPWAR?.moveMapToStableUnified) return off("지도 이동 기능 준비 전");
+        message = "상자 위치로 이동 중";
+        run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
+          serverId: target.serverId,
+          subMap: target.subMap,
+          scale: 1,
+          collectCache: false
+        }), () => {
+          pending = { ...target, clickAt: now() + 400, deadline: now() + 15e3 };
+        });
+      } catch (error) {
+        off(`오류로 중지: ${error.message}`);
+      }
+    }
+    return {
+      on() {
+        if (enabled) return;
+        env.TOPWAR_TITAN_MAP_AUTO?.off?.("상자먹기 시작으로 OFF");
+        enabled = true;
+        generation++;
+        worldPrepared = false;
+        cleanup.reset();
+        message = "월드맵·상자 확인 중";
+        timer = env.setInterval(tick, 200);
+        tick();
+      },
+      off,
+      tick,
+      state: () => ({ idle: enabled && idle, enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
+    };
+  }
+  function installGiftBoxAutomation(env = globalThis) {
+    if (env.TOPWAR_GIFT_BOX_AUTO) return env.TOPWAR_GIFT_BOX_AUTO;
+    const api = createGiftBoxAutomation(env);
+    if (env.document?.addEventListener) installUserInterruption(env.document, {
+      active: () => api.state().enabled,
+      stop: (event) => {
+        if (event.target?.closest?.("[data-service-toggle]") || event.target?.closest?.("[data-gift-box-toggle]")) return;
+        api.off("사용자 조작으로 OFF");
+      }
+    });
+    return env.TOPWAR_GIFT_BOX_AUTO = api;
   }
 
   // src/features/titan-map/runtime.js
@@ -73120,7 +75585,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       visited.add(key);
       if (visited.size > 1e3) visited.delete(visited.values().next().value);
     }
+    let idle = false;
     function tick() {
+      idle = false;
       if (!enabled) return;
       try {
         if (busy()) {
@@ -73134,8 +75601,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const units = components3.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
         for (const [uuid, receipt] of receipts) {
           const record = receipt.panel?._activityCfg?.extra?.rec_other_record;
-          const received = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible3(c.receivedNode)));
-          if (received) {
+          const received2 = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible3(c.receivedNode)));
+          if (received2) {
             count++;
             receipts.delete(uuid);
           } else if (now() > receipt.deadline) {
@@ -73267,6 +75734,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         const tip = components3.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible3(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
         if (!tip) {
+          idle = true;
           message = "보물 지도 아이콘 대기";
           return;
         }
@@ -73274,6 +75742,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return off("지도 좌표 확인 실패");
         const key = `tip:${x}:${y}:${d.endTime}`;
         if (visited.has(key)) {
+          idle = true;
           message = "다음 지도 아이콘 대기";
           return;
         }
@@ -73300,6 +75769,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       off,
       tick,
       state: () => ({
+        idle: enabled && idle,
         version: 4,
         enabled,
         message,
@@ -73317,12 +75787,526 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (target?.addEventListener) installUserInterruption(target, {
       active: () => api.state().enabled,
       stop: (event) => {
-        if (event.target?.closest?.("[data-titan-map-toggle]")) return;
+        if (event.target?.closest?.("[data-service-toggle]") || event.target?.closest?.("[data-titan-map-toggle]")) return;
         if (event.target?.closest?.("#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]")) return;
         api.off("사용자 조작으로 OFF");
       }
     });
     return env.TOPWAR_TITAN_MAP_AUTO = api;
+  }
+
+  // src/features/rewards/collect.js
+  var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function components() {
+    const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      if (n.activeInHierarchy !== false) out.push(...n._components || []);
+      stack.push(...n.children || []);
+    }
+    return out;
+  }
+  function rewardShareMatches(data, row) {
+    return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
+  }
+  var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
+  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read: read3 = components, wait = pause }) {
+    const owned = () => read3().filter((c) => !before.has(c) && (c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData || (globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent"));
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (stopped() || busy()) return false;
+      const current = owned();
+      if (!current.length) return true;
+      for (const c of current.slice().reverse()) {
+        if (stopped() || busy()) return false;
+        if (c.node?.activeInHierarchy === false) continue;
+        const method = c._chatShareLinkData ? "close" : c._params?.addNode?.scriptName === "UserItemCityRewardTips" ? "onMaskCloseClick" : "onMaskNodeClick";
+        try {
+          if (typeof c[method] === "function") c[method]();
+        } catch {
+        }
+      }
+      await wait(250);
+    }
+    return !owned().length;
+  }
+  async function collectAndShareReward(row, channel, options) {
+    const before = new Set(components());
+    try {
+      return await collectReward(row, channel, options);
+    } catch (error) {
+      if (options.stopped() || rewardAutomationBusy()) throw error;
+      options.status("수집 실패 · 열린 창 정리 중");
+      const cleaned = await cleanupRewardWindows(before, options);
+      error.canContinue = cleaned;
+      throw error;
+    }
+  }
+  async function collectReward(row, channel, { move, stopped, status, onReceived, beforeClaim = () => {
+  } }) {
+    const safe = () => {
+      if (stopped()) throw new Error("자동수집 중지");
+      if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
+    };
+    async function until(read3, message) {
+      for (let i = 0; i < 60; i++) {
+        safe();
+        const value = read3();
+        if (value) return value;
+        await pause(200);
+      }
+      throw new Error(message);
+    }
+    const api = globalThis.TOPWAR;
+    if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel || channel !== "공유 안 함" && !api?.clickNewChatListPanelButton)
+      throw new Error("보상 공유 기능이 준비되지 않았습니다.");
+    if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
+    const rewardPanel = () => components().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
+    if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
+    safe();
+    status("보상 위치로 이동 중");
+    await move(row);
+    safe();
+    const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
+    api.clickCanvasCenter();
+    const button = await until(() => components().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
+    safe();
+    if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+    beforeClaim();
+    status("보상 수령 요청 중");
+    button.awardClick();
+    const received2 = await until(() => {
+      if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
+      return rewardPanel();
+    }, "수령 성공을 확인하지 못했습니다.");
+    onReceived?.();
+    await pause(600);
+    safe();
+    received2.onMaskCloseClick();
+    await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
+    if (channel === "공유 안 함") {
+      status("보상 수령 완료 · 공유 안 함");
+      return;
+    }
+    const share = await until(() => components().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
+    safe();
+    status(`${channel} 공유 준비 중`);
+    share.awardClick();
+    const chat = await until(() => components().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
+    safe();
+    if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
+    if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
+    await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
+    status(`수령 완료 · ${channel} 공유 요청 완료`);
+  }
+
+  // src/features/auto-service/panel.js
+  function servicePanel() {
+    const tasks = [
+      { name: "상자먹기", ...installGiftBoxAutomation() },
+      { name: "지도먹기", ...installTitanMapAutomation() }
+    ];
+    const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(
+      tasks,
+      () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running
+    );
+    const root = document.createElement("section");
+    root.className = "tw-all-page";
+    root.dataset.page = "automation";
+    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.serviceToggle = "";
+    button.style.cssText = "width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer";
+    root.append(button);
+    const inputs = tasks.map((task) => {
+      const label = document.createElement("label"), input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = task.name;
+      label.style.cssText = "display:inline-flex;align-items:center;margin:8px 10px 6px 0;gap:4px";
+      label.append(input, task.name);
+      root.append(label);
+      return input;
+    });
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.style.cssText = "color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere";
+    const title = document.createElement("h4"), list = document.createElement("div");
+    title.style.cssText = "margin:12px 0 5px;color:#eee;font-size:12px";
+    root.append(status, title, list);
+    let previous;
+    function updateMonitor() {
+      const { time, rows } = monitor.read();
+      if (root.hidden) return;
+      title.textContent = "캐릭터 상태 · " + time;
+      const key = JSON.stringify([...rows]);
+      if (key === previous) return;
+      previous = key;
+      list.replaceChildren();
+      for (const [name, value] of rows) {
+        const card2 = document.createElement("div"), head = document.createElement("strong");
+        card2.style.cssText = "background:#202938;border:1px solid #38465b;border-radius:7px;padding:9px;margin:6px 0;color:#e2e8f0;white-space:pre-line;line-height:1.65;overflow-wrap:anywhere;font-size:12px";
+        head.style.cssText = "display:block;color:#91caff;margin-bottom:3px";
+        head.textContent = name;
+        card2.append(head, value);
+        list.append(card2);
+      }
+    }
+    root.onTabShow = updateMonitor;
+    const watch = setInterval(updateMonitor, 3e3);
+    function refresh() {
+      const s = api.state();
+      button.textContent = "올인원 자동화 " + (s.enabled ? "ON" : "OFF");
+      button.setAttribute("aria-pressed", String(s.enabled));
+      button.style.background = s.enabled ? "#a53030" : "#285b49";
+      button.style.color = "white";
+      inputs.forEach((i) => i.disabled = s.enabled);
+      status.textContent = [s.message, ...Object.entries(s.results).map(([name, r]) => name + " 확인 " + r.confirmed + "건 / 미확인 " + r.unconfirmed + "건")].join(" · ");
+    }
+    button.onclick = () => {
+      if (api.state().enabled) api.stop();
+      else api.start(inputs.filter((i) => i.checked).map((i) => i.value));
+      refresh();
+    };
+    const remove = installUserInterruption(document, {
+      active: () => api.state().enabled,
+      stop: (e) => {
+        if (!button.contains(e.target)) {
+          api.stop("사용자 조작");
+          refresh();
+        }
+      }
+    });
+    refresh();
+    const id = setInterval(() => {
+      if (root.isConnected) refresh();
+      else {
+        clearInterval(id);
+        clearInterval(watch);
+        remove();
+        api.stop("패널 종료");
+      }
+    }, 500);
+    return root;
+  }
+
+  // src/integration-ui/appearance-images.js
+  async function collectAppearanceImages(nav, exporter, progress, cancelled, onFiles) {
+    const check = () => {
+      if (cancelled()) throw new Error("사용자 중지");
+    };
+    let opened = false;
+    try {
+      check();
+      if (!nav.findProfileRoot()) {
+        progress("프로필 열기");
+        const result = await nav.openOwnProfile();
+        if (!result?.ok) throw new Error(result?.reason || "프로필 열기 실패");
+        opened = !result.alreadyOpen;
+      }
+      async function activate(key, name) {
+        check();
+        let data;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          check();
+          progress(name + " 목록 준비" + (attempt ? " · 재시도 " + attempt : ""));
+          data = await nav.collectProfileTab(key);
+          if (data?.ok) break;
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        check();
+        if (!data?.ok) throw new Error(name + " · " + (data?.reason || "목록 로딩 실패"));
+        return data;
+      }
+      check();
+      return await exporter({ activate, progress, cancelled, onFiles });
+    } finally {
+      if (opened && nav.findProfileRoot()) await nav.closeOwnProfile();
+    }
+  }
+  async function uploadAppearance(files, progress, signal) {
+    async function post(route, payload) {
+      const res = await fetch("https://assets.progamer.info/assets/" + route, {
+        credentials: "omit",
+        method: "POST",
+        redirect: "error",
+        signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const detail = await res.json().catch(() => null);
+        const reason = String(detail?.error || "").slice(0, 100);
+        throw new Error(payload.category + " " + route + " HTTP " + res.status + " " + reason);
+      }
+      return res.json();
+    }
+    async function validate(blob) {
+      if (!(blob instanceof Blob) || blob.size > 45e4 || blob.type !== "image/png") return null;
+      const img = await createImageBitmap(blob);
+      try {
+        if (Math.min(img.width, img.height) < 8 || Math.max(img.width, img.height) > 4096) return null;
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const pixels = new Uint32Array(ctx.getImageData(0, 0, img.width, img.height).data.buffer);
+        if (!pixels.some((pixel) => pixel !== pixels[0])) return null;
+      } finally {
+        img.close();
+      }
+      const bytes = await blob.arrayBuffer();
+      const git = await new Blob(["blob " + blob.size + "\0", bytes]).arrayBuffer();
+      return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", git)), (v) => v.toString(16).padStart(2, "0")).join("");
+    }
+    function stable(v) {
+      return Array.isArray(v) ? v.map(stable) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v;
+    }
+    async function sync() {
+      const read3 = (name) => JSON.parse(files.get("apperance/" + name));
+      const index = read3("index.json"), report = read3("export-report.json");
+      const rejected = new Set(["metadataFailures", "unresolvedEffects", "imageFailures"].flatMap(
+        (field) => (report[field] || []).map((item) => item.category + "/" + item.id)
+      ));
+      const plan = [];
+      const totals = { accepted: 0, unchanged: 0, invalid: 0, older: 0, conflicts: 0 };
+      for (const [category, meta] of Object.entries(index.categories)) {
+        if (report.tabFailures?.some((row) => row.name === meta.name)) {
+          totals.invalid++;
+          continue;
+        }
+        const data = read3(category + "/data.json");
+        if (data.category !== category || data.count !== data.items.length || data.count !== meta.count || !Number.isFinite(Date.parse(data.generatedAt))) throw new Error("목록 불일치 " + category);
+        progress(meta.name + " · 저장소 대조 중");
+        const snapshot = await post("inspect", { category });
+        const old = new Map(snapshot.items.map((row) => [String(row.id), row]));
+        const ids = data.items.map((r) => String(r.id));
+        const pending = [];
+        for (const row of data.items) {
+          if (signal.aborted) throw new Error("중지");
+          const id = String(row.id);
+          if (!/^\d{1,15}$/.test(id) || ids.indexOf(id) !== ids.lastIndexOf(id) || !row.name || row.image !== "images/" + id + ".png" || row.metadataError || rejected.has(category + "/" + id)) {
+            totals.invalid++;
+            continue;
+          }
+          const before = { ...old.get(id) };
+          if (old.has(id) && Date.parse(before.surveyedAt || snapshot.generatedAt) > Date.parse(data.generatedAt)) {
+            totals.older++;
+            continue;
+          }
+          delete before.surveyedAt;
+          const next = { ...before, ...row };
+          if (["transport-effect", "march-enigma", "castle-enigma"].includes(category)) {
+            for (const field of ["ownBuff", "equipBuff"]) if (before[field]) next[field] = before[field];
+          }
+          const blob = files.get("apperance/" + category + "/" + row.image);
+          const hash = await validate(blob).catch(() => null);
+          if (!hash) {
+            totals.invalid++;
+            continue;
+          }
+          const previous = snapshot.hashes[row.image] || null;
+          if (hash === previous && JSON.stringify(stable(before)) === JSON.stringify(stable(next))) {
+            totals.unchanged++;
+            continue;
+          }
+          pending.push({ record: row, previous, blob });
+        }
+        plan.push({ category, generatedAt: data.generatedAt, pending });
+      }
+      for (const { category, generatedAt, pending } of plan) {
+        while (pending.length) {
+          const items = [];
+          let size = 0;
+          while (pending.length && items.length < 10) {
+            const { record, previous, blob } = pending[0];
+            const cost = blob.size * 1.4 + JSON.stringify(record).length * 3;
+            if (size + cost > 35e5) break;
+            size += cost;
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            let raw = "";
+            for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+            items.push({ record, previous, png: btoa(raw), ok: true });
+            pending.shift();
+          }
+          if (!items.length) throw new Error("항목 용량 초과");
+          progress(category + " · 업로드 중 · 반영 " + totals.accepted + "개");
+          const result = await post("upload", { category, generatedAt, items });
+          totals.accepted += result.accepted;
+          totals.conflicts += result.skipped.length;
+        }
+      }
+      return { ...totals, ok: !totals.invalid && !totals.conflicts, message: "반영 " + totals.accepted + " · 동일 " + totals.unchanged + " · 오류 " + totals.invalid + " · 구버전 " + totals.older + " · 충돌 " + totals.conflicts };
+    }
+    return sync();
+  }
+  var card;
+  function mountAppearanceImages(host, status) {
+    status.textContent = "외관 이미지 수집";
+    if (card) return host.replaceChildren(card);
+    card = document.createElement("section");
+    card.className = "tw-all-embedded-tool";
+    const help = document.createElement("p");
+    help.textContent = "기지 또는 월드에서 시작하세요. 기지 외관, 대열 외관, 기지 효과, 이동 효과, 행군 참여, 수호 효과, 기지 오라의 PNG와 JSON을 ZIP으로 저장하고 변경분만 자동 업로드합니다.";
+    const label = document.createElement("label");
+    const auto = document.createElement("input");
+    auto.type = "checkbox";
+    auto.checked = true;
+    label.append(auto, " 조사 후 검증·자동 업로드");
+    const action = document.createElement("button");
+    action.textContent = "외관 이미지 수집";
+    const output = document.createElement("div");
+    output.className = "tw-all-embedded-result";
+    const progress = (text) => {
+      output.textContent = text;
+    };
+    let running = false, stopped = false, controller;
+    action.onclick = async () => {
+      if (running) {
+        stopped = true;
+        controller?.abort();
+        action.disabled = true;
+        progress("중지 요청됨");
+        return;
+      }
+      running = true;
+      stopped = false;
+      action.textContent = "중지";
+      action.style.background = "#c62828";
+      try {
+        auto.disabled = true;
+        let files;
+        controller = auto.checked ? new AbortController() : null;
+        window.__TOPWAR_ALLINONE_INSTALLERS__.appearanceImages();
+        const result = await collectAppearanceImages(
+          window.TOPWAR_NAV,
+          window.TOPWAR_EXPORT_APPEARANCE,
+          progress,
+          () => stopped,
+          (value) => {
+            if (controller) files = value;
+          }
+        );
+        if (controller && !stopped) {
+          progress("ZIP 저장 완료 · 저장소 확인 중");
+          try {
+            result.upload = await uploadAppearance(files, progress, controller.signal);
+          } catch (error) {
+            result.upload = { ok: false, message: "업로드 실패 · ZIP 보존 · " + error.message };
+          }
+          if (!result.upload.ok) {
+            result.qualityOk = false;
+            result.ok = false;
+          }
+          if (stopped) throw new Error("사용자 중지");
+        }
+        window.TOPWAR_APPEARANCE_RESULT = result;
+        progress((result.qualityOk ? "완료" : "일부 누락") + " · " + result.saved + "/" + result.total + "장 · " + result.filename + (result.reason ? "\n" + result.reason : "") + (result.upload ? "\n" + result.upload.message : ""));
+      } catch (error) {
+        window.TOPWAR_APPEARANCE_RESULT = { ok: false, qualityOk: false, cancelled: stopped, reason: error.message };
+        progress(stopped ? "사용자 중지" : "실패 · " + error.message);
+      } finally {
+        controller?.abort();
+        controller = null;
+        auto.disabled = false;
+        running = false;
+        action.disabled = false;
+        action.textContent = "외관 이미지 수집";
+        action.style.background = "";
+      }
+    };
+    card.append(help, label, action, output);
+    host.replaceChildren(card);
+  }
+
+  // src/features/gift-box/settings.js
+  function createGiftBoxSettings() {
+    const api = installGiftBoxAutomation();
+    const root = document.createElement("section");
+    root.className = "tw-gift-box-card";
+    root.innerHTML = `<style>
+    .tw-gift-box-card{padding:10px;border:1px solid #3b4d64;border-radius:10px;background:#182331;color:#e4edf8}
+    .tw-gift-box-card .tw-map-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .tw-gift-box-card .tw-map-title{font-size:13px;font-weight:700}
+    .tw-gift-box-card [data-toggle]{display:flex;align-items:center;gap:8px;min-width:76px;justify-content:center;padding:8px 12px;border:1px solid #536174;border-radius:20px;background:#2b3646;color:#b6c2d1;font-size:12px;font-weight:700;cursor:pointer}
+    .tw-gift-box-card [data-toggle]::before{content:'';width:10px;height:10px;border-radius:50%;background:currentColor}
+    .tw-gift-box-card [data-toggle][aria-pressed=true]{background:#174e3f;border-color:#49c69a;color:#8ce7bd}
+    .tw-gift-box-card [data-toggle]:focus-visible{outline:2px solid #8ce7bd;outline-offset:3px}
+    .tw-gift-box-card [data-status]{margin-top:10px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    .tw-gift-box-card .tw-map-counts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:#b5c5d9}
+    .tw-gift-box-card .tw-map-counts span{padding:4px 8px;background:#233248;border-radius:5px}
+    .tw-gift-box-card .tw-map-counts b{color:#edf6ff;font-variant-numeric:tabular-nums}
+    .tw-gift-box-card [hidden]{display:none!important}
+  </style><div class="tw-map-top"><span class="tw-map-title">자동 상자먹기</span><button type="button" data-toggle data-gift-box-toggle aria-label="자동 상자먹기" aria-pressed="false">OFF</button></div>
+    <div data-status aria-live="polite"></div>
+    <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
+    const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
+    const refresh = () => {
+      const s = api.state();
+      button.textContent = s.enabled ? "ON" : "OFF";
+      button.setAttribute("aria-pressed", String(s.enabled));
+      button.title = s.enabled ? "자동 상자먹기 중지" : "자동 상자먹기 시작";
+      status.textContent = s.message === "꺼짐" ? "대기" : s.message;
+      root.querySelector("[data-count]").textContent = String(s.count);
+      root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
+      root.querySelector("[data-unknown]").textContent = String(s.unconfirmed || 0);
+      root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
+      root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
+    };
+    button.addEventListener("click", () => {
+      api.state().enabled ? api.off() : api.on();
+      refresh();
+    });
+    refresh();
+    const timer = setInterval(() => {
+      if (!root.isConnected) clearInterval(timer);
+      else refresh();
+    }, 500);
+    return root;
+  }
+
+  // src/features/gather-facility/settings.js
+  function createGatherFacilitySettings() {
+    const api = installGatherFacility();
+    const root = document.createElement("section");
+    root.className = "tw-gather-facility";
+    root.innerHTML = `<style>
+    .tw-gather-facility [data-run]{display:block;width:100%;min-height:36px;padding:8px 12px;border:1px solid #398268;border-radius:8px;background:#285b49;color:#effff8;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
+    .tw-gather-facility [data-run]:hover{background:#32735b}
+    .tw-gather-facility [data-run][aria-pressed=true]{background:#922e36;border-color:#c3565e}
+    .tw-gather-facility [data-run][aria-pressed=true]:hover{background:#ab3740}
+    .tw-gather-facility [data-run]:focus-visible{outline:2px solid #8ce7bd;outline-offset:2px}
+    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+    .tw-gather-facility [hidden]{display:none!important}
+  </style>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.20)</button>
+    <div data-status role="status" aria-live="polite" hidden></div>`;
+    const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
+    button.addEventListener("click", () => {
+      if (api.state().running) {
+        api.stop();
+        return;
+      }
+      void api.start();
+      refresh();
+    });
+    function refresh() {
+      const s = api.state();
+      button.textContent = s.running ? "중지 (0.3.20)" : "자동채집 시작 (0.3.20)";
+      button.setAttribute("aria-pressed", String(s.running));
+      const names = { 5: "석유", 7: "식량", 20: "오딘" };
+      const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";
+      status.textContent = checked ? checked + "\n" + s.message : s.message;
+      status.hidden = !s.running && s.message === "준비";
+    }
+    const timer = setInterval(() => {
+      if (!root.isConnected) clearInterval(timer);
+      else refresh();
+    }, 300);
+    refresh();
+    return root;
   }
 
   // src/features/titan-map/settings.js
@@ -73551,13 +76535,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return list.length && list;
     }, "트럭 탭 로딩 시간 초과");
     const matches = toggles.filter((toggle2) => {
-      const stack = [toggle2.node], labels = [];
+      const stack = [toggle2.node], labels2 = [];
       while (stack.length) {
         const n = stack.pop();
-        for (const c of n?._components || []) if (typeof c.string === "string") labels.push(c.string.trim());
+        for (const c of n?._components || []) if (typeof c.string === "string") labels2.push(c.string.trim());
         stack.push(...n?.children || []);
       }
-      return labels.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
+      return labels2.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
     });
     if (matches.length !== 1) throw new Error("강탈 기록 탭을 하나로 확인하지 못했습니다. 해당 탭을 연 뒤 다시 시작하세요.");
     const toggle = matches[0];
@@ -73571,8 +76555,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
 
   // src/features/trucks/item-finder-ui.js
-  function styleItemFinder(card, explanation) {
-    card.classList.add("tw-item-finder");
+  function styleItemFinder(card2, explanation) {
+    card2.classList.add("tw-item-finder");
     const style = document.createElement("style");
     style.textContent = `
     .tw-item-finder { color:#e6edf5; padding:14px!important; background:#151c27!important; border:1px solid #344154!important; border-radius:12px!important; font-size:12px; }
@@ -73603,17 +76587,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-item-finder .tf-metric { text-align:center; color:#93a6be; font-size:10px; }
     .tw-item-finder .tf-metric b { display:block; font-size:17px; color:#e2efff; font-variant-numeric:tabular-nums; margin-bottom:2px; }
   `;
-    card.prepend(style);
+    card2.prepend(style);
     const subtitle = document.createElement("div");
     subtitle.className = "tf-subtitle";
     subtitle.textContent = "원하는 아이템을 찾아 선택한 채팅으로 공유합니다.";
-    card.querySelector("strong").after(subtitle);
+    card2.querySelector("strong").after(subtitle);
     const rule = document.createElement("div");
     rule.className = "tf-rule";
     rule.textContent = "고급 촉매제 1개 · 그 외 선택 아이템 합계 2개 이상\n남은 수량만 확인 · 중복 공유 제외 · 중지까지 반복";
     rule.style.whiteSpace = "pre-line";
-    card.querySelector("fieldset").after(rule);
-    const channel = card.querySelector('[data-field="shareChannel"]').closest("label");
+    card2.querySelector("fieldset").after(rule);
+    const channel = card2.querySelector('[data-field="shareChannel"]').closest("label");
     const oldGrid = channel.parentElement;
     channel.className = "tf-channel";
     oldGrid.before(channel);
@@ -73623,14 +76607,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     advanced.append(summary);
     const timing = document.createElement("div");
     timing.className = "tf-timing";
-    for (const field of ["refreshDelayMs", "detailDelayMs"]) timing.append(card.querySelector(`[data-field="${field}"]`).closest("label"));
+    for (const field of ["refreshDelayMs", "detailDelayMs"]) timing.append(card2.querySelector(`[data-field="${field}"]`).closest("label"));
     advanced.append(timing, explanation);
     oldGrid.replaceWith(advanced);
-    card.querySelector('[data-action="start"]').parentElement.classList.add("tf-actions");
-    card.querySelector('[data-role="result"]').setAttribute("aria-live", "polite");
+    card2.querySelector('[data-action="start"]').parentElement.classList.add("tf-actions");
+    card2.querySelector('[data-role="result"]').setAttribute("aria-live", "polite");
   }
-  function renderItemFinderStatus(card, result, snapshot) {
-    card.dataset.running = String(!!snapshot.running);
+  function renderItemFinderStatus(card2, result, snapshot) {
+    card2.dataset.running = String(!!snapshot.running);
     const message = document.createElement("div");
     message.className = "tf-message";
     message.textContent = snapshot.message || "시작하면 트럭 화면으로 자동 이동합니다.";
@@ -73751,7 +76735,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function active(node) {
     return !!node && node.active !== false && node.activeInHierarchy !== false;
   }
-  function components(node) {
+  function components2(node) {
     return Array.isArray(node?._components) ? node._components : [];
   }
   function walk(root, limit = 12e3) {
@@ -73806,7 +76790,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } catch {
       }
     }
-    for (const component of components(node)) {
+    for (const component of components2(node)) {
       for (const key of ["string", "_string", "text", "_text"]) {
         try {
           const value = component?.[key];
@@ -73829,7 +76813,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const wanted = wantedName.toLowerCase();
     const rows = [];
     for (const node of walk(root, 500)) {
-      for (const component of components(node)) {
+      for (const component of components2(node)) {
         const name = componentName(component);
         let keys = [];
         try {
@@ -73851,7 +76835,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const wanted = wantedName.toLowerCase();
     const nodes2 = truckUiRoots(scene).flatMap((root) => walkVisible(root));
     for (const node of nodes2) {
-      const component = components(node).find((item) => {
+      const component = components2(node).find((item) => {
         const name = componentName(item).toLowerCase();
         return name === wanted || name.endsWith(wanted);
       });
@@ -73873,7 +76857,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         let current = report.parent;
         let fallback = null;
         for (let depth = 0; current && depth < 10; depth++, current = current.parent) {
-          if (String(current.name || "").includes(MAIN_PANEL) || components(current).some((c) => componentName(c).endsWith(MAIN_PANEL))) break;
+          if (String(current.name || "").includes(MAIN_PANEL) || components2(current).some((c) => componentName(c).endsWith(MAIN_PANEL))) break;
           if (/^trucknode$/i.test(String(current.name || ""))) fallback = current;
           if (/truck.*(?:panel|popup|detail)/i.test(String(current.name || ""))) {
             return { node: current, component: bestDataComponent(current, "truck"), matchedBy: "report-structure" };
@@ -73893,7 +76877,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     for (let depth = 0; scope?.parent && depth < 12; depth++) {
       const parent = scope.parent;
       if (/^(?:Home|UICanvas|PopLayer)$/i.test(String(parent.name || ""))) break;
-      if (walk(parent, 2500).some((node) => node !== detailNode && (String(node.name || "") === MAIN_PANEL || components(node).some((c) => componentName(c).endsWith(MAIN_PANEL))))) break;
+      if (walk(parent, 2500).some((node) => node !== detailNode && (String(node.name || "") === MAIN_PANEL || components2(node).some((c) => componentName(c).endsWith(MAIN_PANEL))))) break;
       scope = parent;
       if (/^UIFrame/i.test(String(scope.name || ""))) break;
     }
@@ -74142,7 +77126,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function itemDataValue(root, specificPattern, genericPattern = null) {
     for (const node of walk(root, 120)) {
-      for (const component of components(node)) {
+      for (const component of components2(node)) {
         const specific = findDeepValue(component, specificPattern, 3);
         if (specific != null) return specific;
         if (!genericPattern) continue;
@@ -74158,7 +77142,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function itemIconKey(root) {
     const candidates = [];
     for (const node of walk(root, 120)) {
-      for (const component of components(node)) {
+      for (const component of components2(node)) {
         const frame = component?._spriteFrame || component?.spriteFrame;
         if (!frame) continue;
         const value = frame.name || frame._name || frame._uuid || frame._native;
@@ -74232,7 +77216,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } catch {
       }
       if (button) return { node: current, button, method: "button" };
-      if (components(current).some((component) => Array.isArray(component?.clickEvents) && component.clickEvents.length)) {
+      if (components2(current).some((component) => Array.isArray(component?.clickEvents) && component.clickEvents.length)) {
         return { node: current, button: null, method: "component-events" };
       }
       if (!fallback && /truck|car|item|cell|role/i.test(String(current.name || ""))) fallback = current;
@@ -74267,7 +77251,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       cc2.Component.EventHandler.emitEvents(button.clickEvents, node);
       return "button.clickEvents";
     }
-    for (const component of components(node)) {
+    for (const component of components2(node)) {
       if (component?.clickEvents?.length && cc2?.Component?.EventHandler?.emitEvents) {
         cc2.Component.EventHandler.emitEvents(component.clickEvents, node);
         return `${componentName(component)}.clickEvents`;
@@ -74409,9 +77393,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const main = findPanel(MAIN_PANEL);
     let current = detail?.node;
     for (let depth = 0; current && depth < 12; depth++, current = current.parent) {
-      if (components(current).some((component) => componentName(component).endsWith(MAIN_PANEL))) break;
+      if (components2(current).some((component) => componentName(component).endsWith(MAIN_PANEL))) break;
       if (main && walk(current, 1200).includes(main.node)) break;
-      for (const component of components(current)) {
+      for (const component of components2(current)) {
         if (componentName(component).endsWith("DialogFrameComponent") && typeof component.close === "function") candidates.push(() => component.close());
       }
       if (current === scope) break;
@@ -74452,7 +77436,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     for (const node of nodes2) {
       const path = nodePath(node);
       if (!/truck|PopLayer|UIFrame/i.test(path)) continue;
-      const types = components(node).map(componentName);
+      const types = components2(node).map(componentName);
       let button;
       try {
         button = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
@@ -74546,7 +77530,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           state.stats.opened++;
           await waitForDetailStable(detail, settings.detailDelayMs);
           if (settings.mode === "items") {
-            const controller = components(detail.node).find((c) => c._truckInfo && typeof c.onBtnClickShare === "function");
+            const controller = components2(detail.node).find((c) => c._truckInfo && typeof c.onBtnClickShare === "function");
             const match = matchTruckItems(controller?._truckInfo?.lootRewardResult, settings);
             if (match.matched) {
               state.stats.itemMatches = (state.stats.itemMatches || 0) + 1;
@@ -74739,9 +77723,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const itemsMode = mode === "items";
     const settingsKey = itemsMode ? "TOPWAR_TRUCK_ITEM_FINDER_SETTINGS_V1" : SETTINGS_KEY;
     const settings = readSettings(mode);
-    const card = document.createElement("section");
-    card.className = "tw-all-embedded-tool tw-truck-tool";
-    card.innerHTML = `
+    const card2 = document.createElement("section");
+    card2.className = "tw-all-embedded-tool tw-truck-tool";
+    card2.innerHTML = `
     <strong>${itemsMode ? "트럭 아이템 찾기·공유" : "화물차 전투력 수집"}</strong>
     ${itemsMode ? `<fieldset><legend>공유할 아이템</legend>${TRUCK_ITEMS.map((item) => `<label style="display:block"><input type="checkbox" data-item-id="${item.id}"> ${item.name}</label>`).join("")}</fieldset>` : "<p>제외 영웅이 포함된 부대는 건너뜁니다. 같은 유저·병종의 최고 전투력을 남기고, 10명마다 자동 업로드합니다. 종료·중지 시 남은 인원도 전송합니다.</p>"}
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-bottom:6px">
@@ -74760,33 +77744,33 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       <button data-action="reset" style="grid-column:1 / -1;background:#444">중복 초기화</button>
     </div>
     <div class="tw-all-embedded-result" data-role="result">대기 중</div>`;
-    host.replaceChildren(card);
+    host.replaceChildren(card2);
     if (itemsMode) {
-      card.querySelector('[data-field="shareChannel"]').value = settings.shareChannel;
-      card.querySelector('[data-field="minPower"]').closest("label").remove();
-      card.querySelector('[data-field="cycles"]').closest("label").remove();
-      for (const field of card.querySelectorAll("[data-item-id]"))
+      card2.querySelector('[data-field="shareChannel"]').value = settings.shareChannel;
+      card2.querySelector('[data-field="minPower"]').closest("label").remove();
+      card2.querySelector('[data-field="cycles"]').closest("label").remove();
+      for (const field of card2.querySelectorAll("[data-item-id]"))
         field.checked = (settings.selectedItemIds || TRUCK_ITEMS.map((item) => item.id)).includes(Number(field.dataset.itemId));
       for (const action of ["export", "upload", "reset", "diagnose"])
-        card.querySelector(`[data-action="${action}"]`).hidden = true;
+        card2.querySelector(`[data-action="${action}"]`).hidden = true;
     }
     const explanation = document.createElement("p");
     explanation.textContent = "체크한 아이템의 남은 수량만 판별합니다. 고급 촉매제는 1개 이상, 나머지 선택한 아이템은 합계 2개 이상이면 공유합니다. 같은 아이템 2개도 포함하며 이미 뺏긴 수량은 제외합니다. 공유한 트럭은 채널 변경·재시작·새로고침 후에도 다시 보내지 않습니다. 기록은 이 브라우저에 저장되며, 전송 결과가 불확실한 경우에도 재전송하지 않습니다. 공유 간격은 최소 5초입니다.";
     if (itemsMode) {
       explanation.textContent = "중지를 누를 때까지 목록 확인과 새로고침을 계속 반복합니다. " + explanation.textContent;
-      card.querySelector("strong").after(explanation);
-      styleItemFinder(card, explanation);
+      card2.querySelector("strong").after(explanation);
+      styleItemFinder(card2, explanation);
     }
-    const result = card.querySelector('[data-role="result"]');
-    const startButton = card.querySelector('[data-action="start"]');
+    const result = card2.querySelector('[data-role="result"]');
+    const startButton = card2.querySelector('[data-action="start"]');
     const update = (snapshot) => {
       const stats = snapshot.stats || {};
       result.textContent = `${snapshot.message || "대기 중"}
 회차 ${stats.cycles || 0} · 상세 ${stats.opened || 0} · 수집 ${stats.eligible || 0} · 제외영웅 ${stats.excluded || 0} · 영웅미확인 ${stats.unidentified || 0} · 전송 ${stats.uploaded || 0} · 대기 ${snapshot.pending || 0}명 · 실패 ${stats.failed || 0}`;
-      if (itemsMode) renderItemFinderStatus(card, result, snapshot);
+      if (itemsMode) renderItemFinderStatus(card2, result, snapshot);
       startButton.textContent = snapshot.running ? "중지" : itemsMode ? "검색·공유 시작" : "조사 시작";
       startButton.style.background = snapshot.running ? "#8b2f2f" : "";
-      for (const field of card.querySelectorAll("[data-field], [data-item-id]")) field.disabled = !!snapshot.running;
+      for (const field of card2.querySelectorAll("[data-field], [data-item-id]")) field.disabled = !!snapshot.running;
       if (externalStatus) externalStatus.textContent = snapshot.message || "화물차 수집기 준비됨";
     };
     const api = globalThis[API_NAME] || installApi(update);
@@ -74796,18 +77780,18 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         api.stop();
         return;
       }
-      const options = Object.fromEntries([...card.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, input.tagName === "SELECT" ? input.value : Number(input.value)]));
+      const options = Object.fromEntries([...card2.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, input.tagName === "SELECT" ? input.value : Number(input.value)]));
       options.mode = mode;
-      if (itemsMode) options.selectedItemIds = [...card.querySelectorAll("[data-item-id]:checked")].map((input) => Number(input.dataset.itemId));
+      if (itemsMode) options.selectedItemIds = [...card2.querySelectorAll("[data-item-id]:checked")].map((input) => Number(input.dataset.itemId));
       localStorage.setItem(settingsKey, JSON.stringify(options));
       api.start(options).catch((error) => {
         result.textContent = error.message;
         console.error("[TopWar Truck Scanner]", error);
       });
     });
-    card.querySelector('[data-action="stop"]').addEventListener("click", () => api.stop());
-    card.querySelector('[data-action="export"]').addEventListener("click", () => api.exportJson());
-    card.querySelector('[data-action="upload"]').addEventListener("click", async (event) => {
+    card2.querySelector('[data-action="stop"]').addEventListener("click", () => api.stop());
+    card2.querySelector('[data-action="export"]').addEventListener("click", () => api.exportJson());
+    card2.querySelector('[data-action="upload"]').addEventListener("click", async (event) => {
       event.target.disabled = true;
       try {
         await api.upload();
@@ -74817,7 +77801,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         event.target.disabled = false;
       }
     });
-    card.querySelector('[data-action="diagnose"]').addEventListener("click", async () => {
+    card2.querySelector('[data-action="diagnose"]').addEventListener("click", async () => {
       const diagnostics = JSON.stringify(api.diagnose(), null, 2);
       try {
         await navigator.clipboard.writeText(diagnostics);
@@ -74827,7 +77811,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         result.textContent = "클립보드 복사 실패 · 콘솔에 진단 정보를 출력했습니다.";
       }
     });
-    card.querySelector('[data-action="reset"]').addEventListener("click", () => {
+    card2.querySelector('[data-action="reset"]').addEventListener("click", () => {
       try {
         api.resetSeen();
       } catch (error) {
@@ -74840,7 +77824,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/server-war/ranking.js
   var ACTIVITY_ID = 20200326;
-  var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   async function selectGameToggle(cc2, toggle, selected, label) {
     if (selected()) return;
     if (!toggle?.node?.activeInHierarchy || toggle.interactable === false)
@@ -74858,7 +77842,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const index = events.indexOf(probe);
       if (index >= 0) events.splice(index, 1);
     }
-    await pause(150);
+    await pause2(150);
     if (selected()) return;
     if (!emitted) {
       if (typeof toggle._emitToggleEvents === "function") toggle._emitToggleEvents();
@@ -74870,7 +77854,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const until = Date.now() + 12e3;
     while (Date.now() < until) {
       if (selected()) return;
-      await pause(150);
+      await pause2(150);
     }
     throw new Error(`${label}: 선택 이벤트 후 화면이 전환되지 않았습니다. (checkEvents ${events.length}개)`);
   }
@@ -74968,7 +77952,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       while (Date.now() < until) {
         const value = fn();
         if (value) return value;
-        await pause(150);
+        await pause2(150);
       }
       throw new Error(message);
     };
@@ -75062,8 +78046,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return output;
   }
   function mountServerWarRankingTool(host, status) {
-    const card = document.createElement("section");
-    card.className = "tw-all-embedded-tool";
+    const card2 = document.createElement("section");
+    card2.className = "tw-all-embedded-tool";
     const title = document.createElement("strong");
     title.textContent = "서버전 개인랭킹";
     const help = document.createElement("p");
@@ -75135,8 +78119,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         window.__TOPWAR_SERVER_WAR_BUSY__ = false;
       }
     });
-    card.append(title, help, action, copyButton, again, message);
-    host.replaceChildren(card);
+    card2.append(title, help, action, copyButton, again, message);
+    host.replaceChildren(card2);
     status.textContent = "서버전 개인랭킹 도구 연결 완료";
   }
 
@@ -75619,7 +78603,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       failed: "background:#48272b;border-color:#a34f59;color:#fecaca",
       pending: "background:#2d3440;border-color:#485261;color:#bac3d1"
     };
-    const labels = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
+    const labels2 = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
     const symbols = { current: "▶ ", completed: "✓ ", failed: "! ", pending: "" };
     const render = (detail = {}) => {
       const items = serverProgressItems(detail);
@@ -75634,7 +78618,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         chip.dataset.state = item.state;
         chip.setAttribute("role", "listitem");
         chip.textContent = `${symbols[item.state]}S${item.serverId}`;
-        chip.title = `서버 ${item.serverId} · ${labels[item.state]}`;
+        chip.title = `서버 ${item.serverId} · ${labels2[item.state]}`;
         chip.style.cssText = "display:inline-flex;align-items:center;border:1px solid;border-radius:4px;padding:4px 5px;font-size:10px;line-height:13px;white-space:nowrap;" + colors[item.state];
         if (item.state === "current") {
           chip.setAttribute("aria-current", "step");
@@ -75960,111 +78944,6 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
-  // src/features/rewards/collect.js
-  var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  function components2() {
-    const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
-    while (stack.length && seen.size < 6e4) {
-      const n = stack.pop();
-      if (!n || seen.has(n)) continue;
-      seen.add(n);
-      if (n.activeInHierarchy !== false) out.push(...n._components || []);
-      stack.push(...n.children || []);
-    }
-    return out;
-  }
-  function rewardShareMatches(data, row) {
-    return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
-  }
-  var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
-  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read: read3 = components2, wait = pause2 }) {
-    const owned = () => read3().filter((c) => !before.has(c) && (c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData || (globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent"));
-    for (let attempt = 0; attempt < 12; attempt++) {
-      if (stopped() || busy()) return false;
-      const current = owned();
-      if (!current.length) return true;
-      for (const c of current.slice().reverse()) {
-        if (stopped() || busy()) return false;
-        if (c.node?.activeInHierarchy === false) continue;
-        const method = c._chatShareLinkData ? "close" : c._params?.addNode?.scriptName === "UserItemCityRewardTips" ? "onMaskCloseClick" : "onMaskNodeClick";
-        try {
-          if (typeof c[method] === "function") c[method]();
-        } catch {
-        }
-      }
-      await wait(250);
-    }
-    return !owned().length;
-  }
-  async function collectAndShareReward(row, channel, options) {
-    const before = new Set(components2());
-    try {
-      return await collectReward(row, channel, options);
-    } catch (error) {
-      if (options.stopped() || rewardAutomationBusy()) throw error;
-      options.status("수집 실패 · 열린 창 정리 중");
-      const cleaned = await cleanupRewardWindows(before, options);
-      error.canContinue = cleaned;
-      throw error;
-    }
-  }
-  async function collectReward(row, channel, { move, stopped, status, beforeClaim = () => {
-  } }) {
-    const safe = () => {
-      if (stopped()) throw new Error("자동수집 중지");
-      if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
-    };
-    async function until(read3, message) {
-      for (let i = 0; i < 60; i++) {
-        safe();
-        const value = read3();
-        if (value) return value;
-        await pause2(200);
-      }
-      throw new Error(message);
-    }
-    const api = globalThis.TOPWAR;
-    if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel || channel !== "공유 안 함" && !api?.clickNewChatListPanelButton)
-      throw new Error("보상 공유 기능이 준비되지 않았습니다.");
-    if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
-    const rewardPanel = () => components2().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
-    if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
-    safe();
-    status("보상 위치로 이동 중");
-    await move(row);
-    safe();
-    const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
-    api.clickCanvasCenter();
-    const button = await until(() => components2().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
-    safe();
-    if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
-    beforeClaim();
-    status("보상 수령 요청 중");
-    button.awardClick();
-    const received = await until(() => {
-      if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
-      return rewardPanel();
-    }, "수령 성공을 확인하지 못했습니다.");
-    await pause2(600);
-    safe();
-    received.onMaskCloseClick();
-    await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
-    if (channel === "공유 안 함") {
-      status("보상 수령 완료 · 공유 안 함");
-      return;
-    }
-    const share = await until(() => components2().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
-    safe();
-    status(`${channel} 공유 준비 중`);
-    share.awardClick();
-    const chat = await until(() => components2().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
-    safe();
-    if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
-    if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
-    await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
-    status(`수령 완료 · ${channel} 공유 요청 완료`);
-  }
-
   // src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
   var rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
@@ -76209,6 +79088,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         await collectAndShareReward(row, channel.value, {
           move,
           stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+          onReceived: () => recordCityReward(rewardKey(row)),
           beforeClaim: () => localStorage.setItem(id, String(row.end)),
           status: (message) => {
             status.textContent = message;
@@ -78005,6 +80885,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     { id: "train", label: "CQ26 설원 열차", panelIds: ["CQ26_AUTO_V6_PANEL"] },
     { id: "kartz", label: "Kartz 랭킹", panelIds: ["kartz-collector-panel"] },
     { id: "htChip", label: "HT Chip", panelIds: ["htc-root"] },
+    { id: "appearanceImages", label: "외관 이미지 수집", nativeMount: mountAppearanceImages },
     { id: "heroImages", label: "영웅 이미지 추출", oneShot: true },
     {
       id: "energyDefense",
@@ -78086,7 +80967,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -78156,8 +81037,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       return;
     }
     if (module.embedded) {
-      const card = document.createElement("section");
-      card.className = "tw-all-embedded-tool";
+      const card2 = document.createElement("section");
+      card2.className = "tw-all-embedded-tool";
       const title = document.createElement("strong");
       title.textContent = module.label;
       const help = document.createElement("p");
@@ -78182,8 +81063,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           action.textContent = module.retryLabel || "다시 실행";
         }
       });
-      card.append(title, help, action, result);
-      host.replaceChildren(card);
+      card2.append(title, help, action, result);
+      host.replaceChildren(card2);
       status.textContent = "기존 창에 열차 멤버 도구 연결 완료";
       return;
     }
@@ -78194,7 +81075,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
     try {
       const previousNavigation = module.id === "characterTools" ? window.TOPWAR_NAV : null;
-      const result = installer();
+      const result = module.id === "titanCanyonRegister" ? installer(host) : installer();
       if (module.id === "characterTools" && previousNavigation) {
         window.TOPWAR_CHARACTER_NAV = window.TOPWAR_NAV;
         window.TOPWAR_NAV = previousNavigation;
@@ -78276,7 +81157,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const originalChildren = [...body.children];
     const tabs = document.createElement("nav");
     tabs.id = "tw-all-tabs";
-    for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
+    for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
       const button = document.createElement("button");
       button.dataset.tab = name;
       button.textContent = label;
@@ -78295,6 +81176,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const map = document.createElement("section");
     map.className = "tw-all-page";
     map.dataset.page = "map";
+    const automation = servicePanel();
     map.append(createTitanMapSettings());
     map.append(createGiftBoxSettings());
     map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
@@ -78327,7 +81209,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       advanced.open = false;
       settings.append(advanced);
     }
-    body.replaceChildren(tabs, survey, createRewardsPage(), map, tools, settings);
+    body.replaceChildren(tabs, survey, automation, createRewardsPage(), map, tools, settings);
     setTab(localStorage.getItem(TAB_KEY) || "survey");
     console.info("[TopWar All-in-One] existing components connected to unified UI");
     return true;

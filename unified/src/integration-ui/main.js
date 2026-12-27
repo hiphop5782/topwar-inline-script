@@ -1,3 +1,5 @@
+import { servicePanel } from '../features/auto-service/panel.js';
+import { mountAppearanceImages } from "./appearance-images.js";
 import { createGiftBoxSettings } from "../features/gift-box/settings.js";
 import { createGatherFacilitySettings } from "../features/gather-facility/settings.js";
 import { createTitanMapSettings } from "../features/titan-map/settings.js";
@@ -29,6 +31,7 @@ const MODULES = [
   { id: "train", label: "CQ26 설원 열차", panelIds: ["CQ26_AUTO_V6_PANEL"] },
   { id: "kartz", label: "Kartz 랭킹", panelIds: ["kartz-collector-panel"] },
   { id: "htChip", label: "HT Chip", panelIds: ["htc-root"] },
+  { id: "appearanceImages", label: "외관 이미지 수집", nativeMount: mountAppearanceImages },
   { id: "heroImages", label: "영웅 이미지 추출", oneShot: true },
   {
     id: "energyDefense",
@@ -111,7 +114,7 @@ function addStyles() {
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -223,7 +226,7 @@ function runModule(module, host, status) {
   }
   try {
     const previousNavigation = module.id === "characterTools" ? window.TOPWAR_NAV : null;
-    const result = installer();
+    const result = module.id === "titanCanyonRegister" ? installer(host) : installer();
     // 캐릭터 도구 원본은 자체 Navigation API를 설치한다. 도구 UI는 클로저의 API를
     // 계속 사용하므로 메인 조사기의 TOPWAR_NAV만 원상복구해 두 런타임 충돌을 막는다.
     if (module.id === "characterTools" && previousNavigation) {
@@ -313,7 +316,7 @@ function integrate(panel) {
   const originalChildren = [...body.children];
   const tabs = document.createElement("nav");
   tabs.id = "tw-all-tabs";
-  for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
+  for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
     const button = document.createElement("button");
     button.dataset.tab = name;
     button.textContent = label;
@@ -333,6 +336,7 @@ function integrate(panel) {
   const map = document.createElement("section");
   map.className = "tw-all-page";
   map.dataset.page = "map";
+  const automation = servicePanel();
   map.append(createTitanMapSettings());
   map.append(createGiftBoxSettings());
   map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
@@ -367,7 +371,7 @@ function integrate(panel) {
     advanced.open = false;
     settings.append(advanced);
   }
-  body.replaceChildren(tabs, survey, createRewardsPage(), map, tools, settings);
+  body.replaceChildren(tabs, survey, automation, createRewardsPage(), map, tools, settings);
   setTab(localStorage.getItem(TAB_KEY) || "survey");
   console.info("[TopWar All-in-One] existing components connected to unified UI");
   return true;
