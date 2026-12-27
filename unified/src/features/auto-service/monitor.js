@@ -1,3 +1,4 @@
+import { captureMarch } from './march-diagnostic.js';
 import { inspectEvents } from './events.js';
 import { sceneNodes } from '../gather-facility/runtime.js';
 
@@ -33,6 +34,7 @@ export function readMarch(ui, dispatches = []) {
 
 export function createMonitor(env, tasks) {
   let events = '조사 대기', claims = '조사 대기';
+  let snapshot = null;
   let donation, lastMarch, account, lastUid;
   let cityOffset = 0, offsets = [];
   async function survey(signal, report) {
@@ -40,7 +42,7 @@ export function createMonitor(env, tasks) {
     const nav = env.TOPWAR_NAV;
     if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error('조사기 준비 대기');
     account = null;
-    lastMarch = null;
+    lastMarch = snapshot = null;
     events = claims = '조사 대기';
     report('월드 이동 · 출정 대열 확인 중');
     if (nav.detect?.()?.state !== 'WORLD') {
@@ -50,8 +52,8 @@ export function createMonitor(env, tasks) {
     }
     for (let i=0; i<10; i++) {
       signal.throwIfAborted();
-      read();
-      if (lastMarch) break;
+      read(true);
+      if (lastMarch && snapshot?.missing === 0) break;
       await new Promise(resolve => setTimeout(resolve, 300));
     }
     signal.throwIfAborted();
@@ -85,7 +87,7 @@ export function createMonitor(env, tasks) {
     if (!lastMarch) throw Error('출정 대열 미확인');
   }
   const providers = new Map();
-  function read() {
+  function read(capture = false) {
     const time = new Date().toLocaleTimeString('ko-KR', {hour12:false});
     let march = '월드 대열 확인 대기';
     try {
@@ -101,6 +103,7 @@ export function createMonitor(env, tasks) {
         }
       }
       if (donations.size) donation = [...donations].join('\n') + '\n마지막 확인 ' + time;
+      if (capture) snapshot = captureMarch(env,ui) ?? snapshot;
       march = readMarch(ui, env.TOPWAR_GATHER_FACILITY?.state()?.results);
       if (march.startsWith('출정')) lastMarch = march + '\n마지막 확인 ' + time;
     } catch { march = '대열 조회 실패'; }
@@ -121,7 +124,7 @@ export function createMonitor(env, tasks) {
     }
     return {time, rows};
   }
-  return {read, survey, register(name, provider) {
+  return {read, survey, marchSnapshot:()=>structuredClone(snapshot), register(name, provider) {
     providers.set(name, provider);
     return () => providers.delete(name);
   }};

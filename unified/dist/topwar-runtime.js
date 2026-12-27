@@ -75101,6 +75101,106 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return env.TOPWAR_GATHER_FACILITY = api;
   }
 
+  // src/features/auto-service/march-diagnostic.js
+  var wanted = /march|state|status|type|action|target|gather|collect|resource|resId|load|amount|speed|time|duration|start|end|arrival|return|rally|team|hero|army|unit|troop|monster|level|queue|slot|point|tile|pos|coord|task|mission|mine|battle|hunt|^([xy]|t[xy]|id|num|count|mode|kind|data|info|extra)$/i;
+  var sensitive = /^__|token|session|secret|password|auth|cookie|credential|user|owner|player|uid|pid|name|avatar|chat|account|device|alliance|guild|email|phone|signature/i;
+  function marchFields(source) {
+    const fields = /* @__PURE__ */ Object.create(null), seen = /* @__PURE__ */ new Set();
+    let budget = 350, count = 0;
+    function visit(obj, path, depth) {
+      if (!obj || typeof obj !== "object" || seen.has(obj) || depth > 4) return;
+      seen.add(obj);
+      for (const key of Object.keys(obj)) {
+        if (--budget < 0 || count >= 60) return;
+        if (key.length > 48 || sensitive.test(key) || !(wanted.test(key) || depth && /^\d+$/.test(key))) continue;
+        const value = Object.getOwnPropertyDescriptor(obj, key)?.value;
+        const label = path ? path + "." + key : key;
+        if (typeof value === "object") {
+          visit(value, label, depth + 1);
+          continue;
+        }
+        if (typeof value === "boolean" || Number.isFinite(value) || typeof value === "string" && /^[\w .:+/-]{1,60}$/.test(value)) {
+          fields[label] = value;
+          count++;
+        }
+      }
+    }
+    try {
+      visit(source, "", 0);
+    } catch {
+    }
+    return fields;
+  }
+  function captureMarch(env, ui) {
+    const ratio = ui?.myMarchLabel?.string?.match(/(\d+)\s*\/\s*(\d+)/);
+    if (!ratio || !+ratio[2] || +ratio[1] > +ratio[2]) return null;
+    const used = +ratio[1], capacity = +ratio[2];
+    let world;
+    try {
+      world = env.TOPWAR?.mapCtrl?.()?.getWorldMapDataInstance?.();
+    } catch {
+    }
+    const groups = { own: world?.model?.myMarch, world: world?.marches };
+    const lookup = (table, id) => {
+      if (!table) return;
+      if (table instanceof Map) return table.get(id) ?? table.get(String(id)) ?? (Number.isSafeInteger(+id) && String(+id) === String(id) ? table.get(+id) : void 0);
+      return Object.getOwnPropertyDescriptor(table, String(id))?.value;
+    };
+    const rows = [], seen = /* @__PURE__ */ new Set();
+    function add(id, cell) {
+      const key = String(id);
+      if (!id || key === "0" || seen.has(key) || rows.length >= used) return;
+      seen.add(key);
+      const labels2 = /* @__PURE__ */ new Set(), icons = /* @__PURE__ */ new Set(), sources = {};
+      if (cell) {
+        for (const node of sceneNodes(env, cell.node)) for (const c of node._components || []) {
+          const text = typeof c?.string === "string" && c.string.replace(/<[^>]+>/g, "").trim();
+          if (text && labels2.size < 12) labels2.add(text.slice(0, 64));
+          const icon = c?.spriteFrame?.name ?? c?.spriteFrame?._name;
+          if (typeof icon === "string" && icons.size < 8) icons.add(icon.slice(0, 64));
+        }
+        try {
+          sources.cell = marchFields(cell.getMarchInfo?.(id));
+        } catch {
+          sources.cell = {};
+        }
+      }
+      for (const [name, table] of Object.entries(groups)) {
+        const entry = lookup(table, id);
+        if (entry && typeof entry === "object") sources[name] = marchFields(entry);
+      }
+      rows.push({ id: key, labels: [...labels2], icons: [...icons], sources });
+    }
+    for (const cell of ui.cells || []) if (cell?.node?.activeInHierarchy) add(cell._marchId, cell);
+    const own = groups.own;
+    if (rows.length < used && own && !Array.isArray(own)) {
+      for (const id of own instanceof Map ? own.keys() : Object.keys(own)) {
+        if (rows.length >= used) break;
+        if (lookup(groups.world, id)) add(id);
+      }
+    }
+    const withData = rows.filter((r) => Object.values(r.sources).some((x) => Object.keys(x).length)).length;
+    return { at: (/* @__PURE__ */ new Date()).toISOString(), used, capacity, rows, missing: used - withData };
+  }
+  function diagnosticText(snapshot) {
+    if (!snapshot) return "월드 대열 확인 대기";
+    const lines2 = [new Date(snapshot.at).toLocaleTimeString("ko-KR") + " · 출정 " + snapshot.used + "/" + snapshot.capacity + " · 내부 정보 미확인 " + snapshot.missing + "개"];
+    for (const [i, r] of snapshot.rows.entries()) {
+      lines2.push("", i + 1 + ". 행군 ID " + r.id, "화면  " + (r.labels.join(" / ") || "미확인"));
+      if (r.icons.length) lines2.push("아이콘  " + r.icons.join(", "));
+      const shown = /* @__PURE__ */ new Map();
+      for (const [source, fields] of Object.entries(r.sources)) {
+        for (const [key, value] of Object.entries(fields)) {
+          if (shown.get(key) === value) continue;
+          shown.set(key, value);
+          lines2.push(source + "." + key + " = " + value);
+        }
+      }
+      if (!shown.size) lines2.push("내부 필드 미확인");
+    }
+    return lines2.join("\n");
+  }
+
   // src/features/auto-service/events.js
   var visible2 = (n) => n?.activeInHierarchy && n.isValid !== false;
   var components = (n) => n?._components || [];
@@ -75245,6 +75345,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function createMonitor(env, tasks) {
     let events = "조사 대기", claims = "조사 대기";
+    let snapshot = null;
     let donation, lastMarch, account, lastUid;
     let cityOffset = 0, offsets = [];
     async function survey(signal, report) {
@@ -75252,7 +75353,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const nav = env.TOPWAR_NAV;
       if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error("조사기 준비 대기");
       account = null;
-      lastMarch = null;
+      lastMarch = snapshot = null;
       events = claims = "조사 대기";
       report("월드 이동 · 출정 대열 확인 중");
       if (nav.detect?.()?.state !== "WORLD") {
@@ -75262,8 +75363,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       for (let i = 0; i < 10; i++) {
         signal.throwIfAborted();
-        read3();
-        if (lastMarch) break;
+        read3(true);
+        if (lastMarch && snapshot?.missing === 0) break;
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
       signal.throwIfAborted();
@@ -75304,7 +75405,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!lastMarch) throw Error("출정 대열 미확인");
     }
     const providers = /* @__PURE__ */ new Map();
-    function read3() {
+    function read3(capture = false) {
       const time = (/* @__PURE__ */ new Date()).toLocaleTimeString("ko-KR", { hour12: false });
       let march = "월드 대열 확인 대기";
       try {
@@ -75318,6 +75419,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
         }
         if (donations.size) donation = [...donations].join("\n") + "\n마지막 확인 " + time;
+        if (capture) snapshot = captureMarch(env, ui) ?? snapshot;
         march = readMarch(ui, env.TOPWAR_GATHER_FACILITY?.state()?.results);
         if (march.startsWith("출정")) lastMarch = march + "\n마지막 확인 " + time;
       } catch {
@@ -75343,7 +75445,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       return { time, rows };
     }
-    return { read: read3, survey, register(name, provider) {
+    return { read: read3, survey, marchSnapshot: () => structuredClone(snapshot), register(name, provider) {
       providers.set(name, provider);
       return () => providers.delete(name);
     } };
@@ -76137,11 +76239,24 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     status.style.cssText = "color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere";
     const title = document.createElement("h4"), list = document.createElement("div");
     title.style.cssText = "margin:12px 0 5px;color:#eee;font-size:12px";
-    root.append(status, title, list);
+    const details = document.createElement("details"), summary = document.createElement("summary");
+    const data = document.createElement("pre");
+    summary.textContent = "대열 내부 진단 · ON 시점";
+    summary.style.cssText = "cursor:pointer;color:#a5d9ff;padding:8px 0";
+    data.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-size:11px;line-height:1.5;color:#e2e8f0";
+    details.append(summary, data);
+    root.append(status, title, details, list);
+    function showSnapshot() {
+      if (!details.open) return;
+      const value = diagnosticText(monitor.marchSnapshot());
+      if (data.textContent !== value) data.textContent = value;
+    }
+    details.ontoggle = showSnapshot;
     let previous;
     function updateMonitor() {
       const { time, rows } = monitor.read();
       if (root.hidden) return;
+      showSnapshot();
       title.textContent = "캐릭터 상태 · " + time;
       const key = JSON.stringify([...rows]);
       if (key === previous) return;
@@ -77013,7 +77128,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return rows;
   }
   function bestDataComponent(root, wantedName = "") {
-    const wanted = wantedName.toLowerCase();
+    const wanted2 = wantedName.toLowerCase();
     const rows = [];
     for (const node of walk(root, 500)) {
       for (const component of components3(node)) {
@@ -77024,7 +77139,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         } catch {
         }
         let score = 0;
-        if (name.toLowerCase().includes(wanted)) score += 200;
+        if (name.toLowerCase().includes(wanted2)) score += 200;
         if (keys.some((key) => /configData|truckData|playerInfo|formation/i.test(key))) score += 100;
         if (keys.some((key) => /^_?data$/i.test(key))) score += 40;
         if (/Label|RichText|Sprite|Button|Layout|Widget|ScrollView/i.test(name)) score -= 100;
@@ -77035,17 +77150,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function findTruckPanel(scene, wantedName) {
     if (!scene) return null;
-    const wanted = wantedName.toLowerCase();
+    const wanted2 = wantedName.toLowerCase();
     const nodes2 = truckUiRoots(scene).flatMap((root) => walkVisible(root));
     for (const node of nodes2) {
       const component = components3(node).find((item) => {
         const name = componentName(item).toLowerCase();
-        return name === wanted || name.endsWith(wanted);
+        return name === wanted2 || name.endsWith(wanted2);
       });
       if (component) return { node, component, matchedBy: "component" };
     }
     for (const node of nodes2) {
-      if (String(node.name || "").toLowerCase().includes(wanted)) {
+      if (String(node.name || "").toLowerCase().includes(wanted2)) {
         return {
           node,
           component: bestDataComponent(node, wantedName),

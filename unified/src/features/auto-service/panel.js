@@ -1,3 +1,4 @@
+import { diagnosticText } from './march-diagnostic.js';
 import { createMonitor } from './monitor.js';
 import { createService } from './service.js';
 import { installGiftBoxAutomation } from '../gift-box/runtime.js';
@@ -42,11 +43,24 @@ export function servicePanel() {
   status.style.cssText = 'color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere';
   const title = document.createElement('h4'), list = document.createElement('div');
   title.style.cssText = 'margin:12px 0 5px;color:#eee;font-size:12px';
-  root.append(status, title, list);
+  const details = document.createElement('details'), summary = document.createElement('summary');
+  const data = document.createElement('pre');
+  summary.textContent = '대열 내부 진단 · ON 시점';
+  summary.style.cssText = 'cursor:pointer;color:#a5d9ff;padding:8px 0';
+  data.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-size:11px;line-height:1.5;color:#e2e8f0';
+  details.append(summary,data);
+  root.append(status, title, details, list);
+  function showSnapshot(){
+    if (!details.open) return;
+    const value = diagnosticText(monitor.marchSnapshot());
+    if(data.textContent!==value)data.textContent=value;
+  }
+  details.ontoggle = showSnapshot;
   let previous;
   function updateMonitor() {
     const {time,rows} = monitor.read();
     if (root.hidden) return;
+    showSnapshot();
     title.textContent = '캐릭터 상태 · ' + time;
     const key = JSON.stringify([...rows]);
     if (key === previous) return;
