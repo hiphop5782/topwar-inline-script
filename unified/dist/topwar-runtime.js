@@ -75420,7 +75420,24 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function labels2(node) {
     return (node._components || []).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]*>/g, "").trim()] : []);
   }
-  function readMarch(ui, dispatches = []) {
+  function marchActivity(m, now) {
+    if (!m) return "";
+    const left = (end) => {
+      const n = Math.floor(Number(end) - now);
+      if (!(n > 0 && Number.isFinite(n))) return "";
+      return " · " + [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60].map((x) => String(x).padStart(2, "0")).join(":");
+    };
+    if (m.returnStartTime > 0 && m.returnStartTime <= now && m.returnArriveTime > now)
+      return "귀환 중" + left(m.returnArriveTime);
+    if (+m.marchType === 26 && +m.marchState === 5 && m.gatherStartTime > 0 && m.gatherStartTime <= now && m.gatherSpeed > 0 && m.returnStartTime > now)
+      return "채집 중" + left(m.returnStartTime);
+    if (+m.autoHunt === 1) {
+      const until = +m.marchType === 42 && +m.marchState === 13 ? left(m.ctnTime) : "";
+      return "자동 사냥" + (until ? until + " (화면 타이머)" : "");
+    }
+    return "";
+  }
+  function readMarch(ui, dispatches = [], now = Math.floor(Date.now() / 1e3)) {
     const ratio = ui?.myMarchLabel?.string?.match(/(\d+)\s*\/\s*(\d+)/);
     if (!ratio || !+ratio[2] || +ratio[1] > +ratio[2]) return "월드 대열 확인 대기";
     const rows = ["출정 " + ratio[1] + " / " + ratio[2] + "  ·  여유 " + (ratio[2] - ratio[1])];
@@ -75434,7 +75451,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } catch {
       }
       const words = sceneNodes({}, cell.node).flatMap(labels2);
-      const action = [...words, info?.state, info?.status, info?.type, info?.marchType].find((v) => typeof v === "string" && /귀환|복귀|채집|사냥|집결|지원|주둔|공격|정찰|행군|방어|gather|hunt|return|rally|attack/i.test(v));
+      const action = marchActivity(info, now) || [...words, info?.state, info?.status, info?.type, info?.marchType].find((v) => typeof v === "string" && /귀환|복귀|채집|사냥|집결|지원|주둔|공격|정찰|행군|방어|gather|hunt|return|rally|attack/i.test(v));
       const known = dispatches.find((d) => d.marchId === String(cell._marchId) && d.status === "DISPATCH_CONFIRMED");
       const coords = [info?.target_tx, info?.target_ty].every(Number.isInteger) ? "  (" + info.target_tx + ", " + info.target_ty + ")" : "";
       rows.push("대열 " + seen.size + " · " + (action || (known ? known.name + " 채집 출정" : "임무 미확인")) + coords);

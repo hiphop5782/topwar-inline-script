@@ -70,3 +70,15 @@ test('default scanner without characterTools reads world then own profile and cl
   assert.match(m.read().rows.get('현재 계정'),/KID · S3222 · UID 123456789/);
   assert.equal(m.marchSnapshot().capacity,6);
 });
+test('infer activity from matching fields, never from the extra slot expiry',()=>{
+  const show=(info,word='4일')=>readMarch({myMarchLabel:{string:'1/7'},cells:[
+    {_marchId:1,node:node(word),getMarchInfo:()=>info}
+  ]},[],1798381866);
+  const m={marchType:26,marchState:5,gatherStartTime:1798375503,gatherSpeed:0.04161,returnStartTime:1798411192};
+  assert.match(show(m),/채집 중 · 08:08:46/);
+  assert.match(show({...m,returnStartTime:1798410980}),/08:05:14/);
+  assert.match(show({marchType:42,marchState:13,autoHunt:1,ctnTime:1798381882}),/자동 사냥 · 00:00:16/);
+  assert.doesNotMatch(show({marchType:42,marchState:13}),/자동 사냥/);
+  assert.doesNotMatch(show({...m,gatherSpeed:0}),/채집 중/);
+  assert.match(show({...m,returnStartTime:1798381865,returnArriveTime:1798381896}),/귀환 중 · 00:00:30/);
+});
