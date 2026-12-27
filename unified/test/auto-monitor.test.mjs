@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMonitor,readMarch,recordCityReward} from '../src/features/auto-service/monitor.js';
+const node = string => ({activeInHierarchy:true,_components:[{string}],children:[]});
+test('march status uses visible labels, counts partial rows and skips duplicates',()=>{
+  const cell = {_marchId:1,node:node('채집 중'),getMarchInfo:()=>({target_tx:12,target_ty:34})};
+  const ui = {myMarchLabel:{string:'3/5'},cells:[cell,cell,{_marchId:2,node:node('사냥')}]};
+  const s = readMarch(ui);
+  for(const part of ['여유 2','채집 중','(12, 34)','사냥','상세 미확인 1']) assert.ok(s.includes(part));
+  assert.match(readMarch(null),/대기/);
+});
+test('donation sample survives panel close and ignores reward targets',()=>{
+  let scene=node('기부 보상 목표 1/10');
+  const m=createMonitor({cc:{director:{getScene:()=>scene}}},[]);
+  const donation=()=>m.read().rows.get('기부 현황 · 화면 기록');
+  assert.match(donation(),/대기/);
+  scene=node('오늘 기부 3/10');
+  assert.match(donation(),/3\/10/);
+  scene=null;
+  assert.match(donation(),/3\/10/);
+});
+test('city receipts are unique and additional providers can detach',()=>{
+  const m=createMonitor({},[]);
+  recordCityReward('same'); recordCityReward('same');
+  const remove=m.register('extra',()=>42);
+  assert.equal(m.read().rows.get('extra'),'42');
+  remove();
+  assert.ok(!m.read().rows.has('extra'));
+  assert.match(m.read().rows.get('보상 수령 현황 · 이번 접속'),/도시 보상  1건/);
+});

@@ -74357,7 +74357,1620 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 /* Unified UI integration layer */
 
 (() => {
-  // unified/src/integration-ui/appearance-images.js
+  // src/features/gather-facility/planning.js
+  var FACILITY_LIFETIME_SECONDS = 10 * 60 * 60;
+  function readProfessionCell(cell) {
+    const label = String(cell?.titleLabel?.string || "").replace(/<[^>]*>/g, "").trim();
+    if (label === "기계 전문가" || /^Mechanic Master$/i.test(label))
+      return { role: "MM", careerId: 72002, label };
+    if (label === "전투 정예" || /^Combat Elite$/i.test(label))
+      return { role: "CE", careerId: 72001, label };
+    return null;
+  }
+
+  // src/features/gather-facility/runtime.js
+  var RESOURCE_TYPES = [{ type: 5, name: "석유" }, { type: 7, name: "식량" }, { type: 20, name: "오딘" }];
+  var visible = (n) => n?.activeInHierarchy === true && n.isValid !== false;
+  var zero = (value) => value != null && /^0+$/.test(String(value));
+  function nearbyCandidates(rows, home, since, now = Date.now()) {
+    const byPosition = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      const time = Date.parse(row.time);
+      if (Number(row.c) !== 901 || !Number.isFinite(time) || time < since || time > now + 1e3 || Number(row.serverId) !== home.serverId || ![4, 38].includes(Number(row.pointType)) || row.x == null || row.y == null || !Number.isFinite(Number(row.x)) || !Number.isFinite(Number(row.y))) continue;
+      const key = `${row.x}:${row.y}`;
+      if (!byPosition.has(key) || Date.parse(byPosition.get(key).time) <= time) byPosition.set(key, row);
+    }
+    return [...byPosition.values()].filter((row) => zero(row.r?.ownerId) && Number(row.r?.amount) > 0 && Number(row.r?.expireTime) * 1e3 > now).map((row) => ({
+      x: Number(row.x),
+      y: Number(row.y),
+      serverId: home.serverId,
+      itemId: String(row.r?.itemId ?? ""),
+      resourceKey: `${home.serverId}:${row.x}:${row.y}:${row.r?.itemId ?? ""}:${row.r?.expireTime ?? ""}`,
+      distance2: (Number(row.x) - home.x) ** 2 + (Number(row.y) - home.y) ** 2
+    })).sort((a, b) => a.distance2 - b.distance2 || a.x - b.x || a.y - b.y);
+  }
+  function resourceTypeIndex(env, learned = /* @__PURE__ */ new Map()) {
+    const types = new Map([["506", 5], ["706", 7], ["1603", 20], ...learned]);
+    const cache = env.cc?.loader?._cache;
+    const roots = cache?._map ? Object.values(cache._map) : Object.values(cache || {});
+    const stack = roots, seen = /* @__PURE__ */ new Set();
+    while (stack.length && seen.size < 6e4) {
+      const value = stack.pop();
+      if (!value || typeof value !== "object" || seen.has(value)) continue;
+      seen.add(value);
+      for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
+        if (!("value" in descriptor)) continue;
+        const row = descriptor.value;
+        if (!row || typeof row !== "object") continue;
+        if (row.resource_type != null && row.gather_speed != null) {
+          const id = String(row.id ?? key), type = Number(row.resource_type);
+          if (/^\d+$/.test(id) && Number.isFinite(type)) types.set(id, type);
+        }
+        if (!row.node && !row._components) stack.push(row);
+      }
+    }
+    return types;
+  }
+  function resourcePopupMatches(popup, target, type) {
+    const tile = popup?._tileInfo, resource = popup?._resInfo;
+    return !!(visible(popup?.node) && visible(popup.nobodyPopNode) && zero(tile?.extData?.ownerId) && !tile.extData.totem && resource && (!("ownerId" in resource) || zero(resource.ownerId)) && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId && (type == null || Number(resource.type) === type) && Number(resource.amount) > 0);
+  }
+  function sceneNodes(env, root = env.cc?.director?.getScene?.()) {
+    const out = [], seen = /* @__PURE__ */ new Set(), stack = [root];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n) || !visible(n)) continue;
+      seen.add(n);
+      out.push(n);
+      stack.push(...n.children || []);
+    }
+    return out;
+  }
+  function isFacilityDeployment(env, panel) {
+    const nodes2 = sceneNodes(env, panel?.node);
+    if (nodes2.some((n) => n._components?.some((c) => env.cc.js.getClassName(c) === "MarchCreatTowerTipsComponent"))) return true;
+    const labels2 = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
+    return labels2.includes("예상건설시간:") && labels2.includes("건설필요자원:");
+  }
+  function facilityCostConfirmButtons(env) {
+    const normalize = (value) => String(value || "").replace(/<[^>]*>/g, "").replace(/\s/g, "");
+    const buttons = /* @__PURE__ */ new Set();
+    for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ConfirmPanel")) {
+      const content = visible(dialog.richTextContent?.node) ? dialog.richTextContent.string : dialog.LabContent?.string;
+      if (!/^시설을건설하려면(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[KMBT])?(?:식량|석유|골드)(?:이|가)필요합니다[.!。]?건설하시겠습니까[?？]?$/i.test(normalize(content))) continue;
+      const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
+      const events = button?.clickEvents?.filter((e) => e.handler === "OnSureClick" && e.target === dialog.node);
+      if (visible(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
+        buttons.add(node);
+    }
+    return [...buttons];
+  }
+  function ownedResourceFacilities(items) {
+    const found = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      const type = Number(item?._cfg?.produce_type), data = item?._data;
+      if (!RESOURCE_TYPES.some((r) => r.type === type) || Number(data?.pt?.pointType) !== 24) continue;
+      if (data.bid == null || data.id == null || !Number.isInteger(data.pt.x) || !Number.isInteger(data.pt.y))
+        throw Error("기존 시설 상세 정보 확인 실패");
+      found.set(type, {
+        type,
+        x: data.pt.x,
+        y: data.pt.y,
+        serverId: Number(data.serverId),
+        facilityId: String(data.id),
+        remainingText: String(item.timeLeftLabel?.string || ""),
+        underConstruction: visible(item.buildingNode)
+      });
+    }
+    return found;
+  }
+  function createGatherFacility(env = globalThis) {
+    let running = false, cancelled = false, message = "준비", results = [], job = null, profession = null, facilityList = null;
+    const rejected = /* @__PURE__ */ new Set(), listRetriedTypes = /* @__PURE__ */ new Set();
+    const now = () => env.Date?.now?.() ?? Date.now();
+    const read3 = (type) => sceneNodes(env).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === type);
+    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled || env.TOPWAR_MARCH_LIVE_TEST?.running);
+    const safe = () => {
+      if (cancelled) throw Error("사용자 중지");
+      if (busy()) throw Error("다른 자동화 대기 중");
+    };
+    const wait = (ms) => new Promise((resolve) => env.setTimeout(resolve, ms));
+    async function until(check, reason, timeout = 1e4, retry = null) {
+      let nextNotice = now() + timeout;
+      for (; ; ) {
+        safe();
+        let value;
+        try {
+          value = check();
+        } catch (error) {
+          message = error.message + " · 다시 확인 중";
+        }
+        if (value) return value;
+        if (now() >= nextNotice) {
+          message = reason + " · 계속 대기 중";
+          if (retry) {
+            safe();
+            await retry();
+          }
+          nextNotice = now() + timeout;
+        }
+        await wait(150);
+      }
+    }
+    function marches() {
+      const ui = read3("NWorldMapUIMyMarchComponent");
+      const match = String(ui?.myMarchLabel?.string || "").match(/(\d+)\s*\/\s*(\d+)/);
+      if (!match || Number(match[2]) <= 0) throw Error("빈 대열 수를 확인하지 못했습니다");
+      const cells = (ui.cells || []).filter((c) => c?._marchId && c.node?.active !== false);
+      const ids = new Set(cells.map((c) => String(c._marchId)));
+      if (ids.size !== Number(match[1])) throw Error("내 출정 대열 목록 로딩 중 · 잠시 후 다시 실행해 주세요");
+      return { used: Number(match[1]), max: Number(match[2]), ids, cells };
+    }
+    function newMarch(before, target) {
+      let current;
+      try {
+        current = marches();
+      } catch {
+        return null;
+      }
+      const fresh = current.cells.filter((c) => !before.ids.has(String(c._marchId)));
+      for (const cell of fresh) {
+        const march = cell.getMarchInfo?.(cell._marchId);
+        if (march && Number(march.target_tx) === target.x && Number(march.target_ty) === target.y)
+          return String(cell._marchId);
+      }
+      return null;
+    }
+    async function closePopup() {
+      const popup = read3("NWorldResourcePopup");
+      if (!popup) return;
+      if (typeof popup.close !== "function") throw Error("자원 팝업을 닫을 수 없습니다");
+      safe();
+      popup.close();
+      await until(() => !read3("NWorldResourcePopup"), "자원 팝업 닫기 실패");
+    }
+    async function move(target, scale = 1) {
+      safe();
+      const result = await env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
+        serverId: target.serverId,
+        scale,
+        collectCache: false,
+        maxRetries: 0,
+        wait901Timeout: 3500
+      });
+      safe();
+      if (result?.ok && result.source === "network901") return;
+      const alreadyLoaded = result?.reason === "no network 901 and no cache objects" && Number(result.actualServerId) === target.serverId;
+      if (!alreadyLoaded) throw Error("지도 이동 확인 실패");
+    }
+    async function open(target) {
+      await closePopup();
+      await move(target);
+      safe();
+      env.TOPWAR.clickCanvasCenter();
+      const deadline = now() + 3e4;
+      const popup = await until(() => read3("NWorldResourcePopup") || now() >= deadline, "자원지 팝업 대기");
+      if (popup === true) return null;
+      return resourcePopupMatches(popup, target) ? popup : null;
+    }
+    function emitButton(node, handler, customData) {
+      const button = node?.getComponent?.(env.cc.Button);
+      const events = button?.clickEvents?.filter((e) => e.handler === handler && (customData == null || String(e.customEventData ?? "") === customData));
+      if (!visible(node) || button?.interactable === false || events?.length !== 1)
+        throw Error(`${handler}: 활성 버튼 연결 확인 실패`);
+      safe();
+      env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
+    }
+    async function closeFacilityList() {
+      const list = read3("ProfessionTowerListPrefabNew");
+      if (!list) return;
+      if (typeof list.close !== "function") throw Error("시설 목록 닫기 연결 확인 실패");
+      safe();
+      list.close();
+      await until(() => !read3("ProfessionTowerListPrefabNew"), "시설 목록 닫기 대기");
+    }
+    async function refreshOwnedFacilities(keepOpen = false) {
+      safe();
+      message = "내 시설 목록 갱신";
+      await closePopup();
+      facilityList = { checked: false, types: [], openMethod: "ALREADY_OPEN" };
+      if (!read3("ProfessionTowerListPrefabNew")) {
+        const world = read3("NWorldMapUIComponent");
+        if (typeof world?.onBtnTowerListClick !== "function") throw Error("필드 건물 목록 입구 확인 실패");
+        const buttons = sceneNodes(env, world.node).filter((n) => {
+          const b = n.getComponent?.(env.cc.Button);
+          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onBtnTowerListClick");
+        });
+        safe();
+        if (buttons.length === 1) {
+          facilityList.openMethod = "BUTTON";
+          emitButton(buttons[0], "onBtnTowerListClick");
+        } else if (!buttons.length) {
+          facilityList.openMethod = "HANDLER_WHEN_HIDDEN";
+          world.onBtnTowerListClick();
+        } else throw Error("시설 명단 버튼을 하나로 확인하지 못했습니다");
+      }
+      const list = await until(() => read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 열기 실패");
+      message = "시설 명단 열림 · 서버 목록 확인 중";
+      const content = list.content;
+      if (!content || typeof content.safetyDestroyAllChildren !== "function" || typeof list.initData !== "function" || typeof list.close !== "function")
+        throw Error("시설 목록 갱신 연결 확인 실패");
+      const original = content.safetyDestroyAllChildren;
+      let rendered = false;
+      const observeRender = function(...args) {
+        const value = original.apply(this, args);
+        rendered = true;
+        return value;
+      };
+      content.safetyDestroyAllChildren = observeRender;
+      try {
+        safe();
+        list.initData();
+        await until(() => rendered, "서버 시설 목록 갱신 확인 실패", 1e4, () => list.initData());
+        await wait(200);
+        safe();
+        const items = sceneNodes(env, content).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ProfessionTowerItemNew");
+        const actual = ownedResourceFacilities(items);
+        facilityList = { ...facilityList, checked: true, checkedAt: now(), types: [...actual.keys()] };
+        return actual;
+      } finally {
+        if (content.safetyDestroyAllChildren === observeRender) content.safetyDestroyAllChildren = original;
+        if (!cancelled && !keepOpen && typeof list.close === "function") {
+          safe();
+          list.close();
+          await until(() => !read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 닫기 실패");
+        }
+      }
+    }
+    function skipExisting(resource, facility) {
+      if (results.some((r) => r.type === resource.type)) return;
+      results.push({
+        name: resource.name,
+        type: resource.type,
+        status: "ALREADY_EXISTS",
+        x: facility.x,
+        y: facility.y,
+        facilityId: facility.facilityId,
+        underConstruction: facility.underConstruction,
+        profession: "MM"
+      });
+    }
+    async function dispatch(target, resource, popup = null) {
+      const before = marches();
+      if (before.used >= before.max) {
+        message = "빈 대열 대기 중";
+        await until(() => {
+          const q = marches();
+          return q.used < q.max;
+        }, "빈 대열 대기");
+        return dispatch(target, resource);
+      }
+      popup ||= await open(target);
+      if (!resourcePopupMatches(popup, target, resource.type)) return false;
+      const findBuild = (current) => sceneNodes(env, current.node).find((n) => {
+        const b = n.getComponent?.(env.cc.Button);
+        return b?.clickEvents?.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
+      });
+      let build = findBuild(popup);
+      if (!build && !listRetriedTypes.has(resource.type)) {
+        listRetriedTypes.add(resource.type);
+        const actual = await refreshOwnedFacilities();
+        if (actual.has(resource.type)) {
+          skipExisting(resource, actual.get(resource.type));
+          return true;
+        }
+        popup = await open(target);
+        if (!resourcePopupMatches(popup, target, resource.type)) return false;
+        build = findBuild(popup);
+      }
+      if (!build) return false;
+      emitButton(build, "onAttackBtnClick", "1");
+      const panel = await until(() => read3("BattleEmPanel"), "시설 병력 설정 화면 확인 실패");
+      await until(
+        () => read3("BattleEmPanel") === panel && isFacilityDeployment(env, panel),
+        "시설 건설 화면 확인 실패 · 직업과 출전 화면을 확인해 주세요",
+        8e3
+      );
+      return quickDispatch(panel, before, target, resource, "BUILD");
+    }
+    async function quickDispatch(panel, before, target, resource, action) {
+      const preexisting = new Set(facilityCostConfirmButtons(env));
+      const accepted = /* @__PURE__ */ new Set();
+      function confirmCost() {
+        if (action !== "BUILD") return false;
+        const buttons = facilityCostConfirmButtons(env).filter((n) => !preexisting.has(n) && !accepted.has(n));
+        if (!buttons.length) return false;
+        if (buttons.length !== 1 || accepted.size) throw Error("시설 건설 확인창이 반복되거나 여러 개여서 재확인 필요");
+        const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents.find((e) => e.handler === "OnSureClick");
+        safe();
+        accepted.add(button);
+        message = `${resource.name} · 건설 비용 확인`;
+        emitButton(button, event.handler, String(event.customEventData ?? ""));
+        return true;
+      }
+      const quick = await until(() => {
+        const buttons = sceneNodes(env, panel.node).filter((n) => n.name === "quickArmyNode" && n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onClick"));
+        return buttons.length === 1 && buttons[0];
+      }, "빠른 출정 버튼 확인 실패");
+      message = `${resource.name} · 빠른 출정`;
+      emitButton(quick, "onClick");
+      await wait(1e3);
+      safe();
+      const alreadyConfirmed = confirmCost();
+      let id = newMarch(before, target);
+      if (!id && !alreadyConfirmed && read3("BattleEmPanel") === panel) {
+        await until(
+          () => panel.getBattleParams?.()?.armyListNew?.some((unit) => Number(unit.armyNum) > 0),
+          "빠른 출정 병력 편성 확인 실패"
+        );
+        await until(
+          () => visible(panel.fightNode) && panel.fightNode.getComponent?.(env.cc.Button)?.interactable !== false,
+          "출정 버튼 준비 대기"
+        );
+        emitButton(panel.fightNode, "StartFight");
+      }
+      let closedAt;
+      id ||= await until(
+        () => {
+          confirmCost();
+          if (read3("BattleEmPanel") || facilityCostConfirmButtons(env).length) {
+            closedAt = null;
+            return false;
+          }
+          const found = newMarch(before, target);
+          if (found || action !== "BUILD") return found;
+          closedAt ??= now();
+          if (now() - closedAt < 2e4) return false;
+          const current = marches();
+          return current.cells.some((c) => {
+            if (before.ids.has(String(c._marchId))) return false;
+            const info = c.getMarchInfo?.(c._marchId);
+            return info?.target_tx == null || info?.target_ty == null;
+          }) ? false : "NO_MARCH";
+        },
+        `${resource.name}: 파견 결과 미확인 · 중복 파견 없이 결과 대기`,
+        15e3
+      );
+      if (id === "NO_MARCH") {
+        const actual = await refreshOwnedFacilities();
+        if (!actual.has(resource.type)) return false;
+        skipExisting(resource, actual.get(resource.type));
+        return true;
+      }
+      results.push({
+        resourceKey: target.resourceKey,
+        name: resource.name,
+        type: resource.type,
+        x: target.x,
+        y: target.y,
+        marchId: String(id),
+        status: "DISPATCH_CONFIRMED",
+        profession: profession?.role,
+        action,
+        troopMode: "GAME_QUICK_DEPLOY",
+        constructionCostConfirmed: accepted.size === 1
+      });
+      return true;
+    }
+    function labels2(root) {
+      return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
+    }
+    async function runCE() {
+      const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
+      safe();
+      if (!world?.ok) throw Error("CE 월드맵 진입 실패");
+      const initial = marches();
+      if (initial.used >= initial.max) throw Error("빈 대열 대기");
+      message = "CE · 시스템 건물 메시지 확인";
+      if (!read3("TLChatMainPrefab")) {
+        const chat2 = read3("MainUIChatCompent");
+        const buttons = sceneNodes(env, chat2?.node).filter((n) => n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onOpenChat"));
+        if (buttons.length !== 1) throw Error("채팅 입구를 하나로 확인하지 못했습니다");
+        emitButton(buttons[0], "onOpenChat");
+      }
+      const chat = await until(() => read3("TLChatMainPrefab"), "채팅 화면 진입 실패");
+      const header = await until(() => read3("TLChatHeadListPrefab"), "채팅 탭 확인 실패");
+      if (Number(header.currChannel) !== 98) {
+        const toggle = header.mainToggles?.find((t) => t.node?.name === "system");
+        safe();
+        if (toggle && typeof header.onClickMainToggle === "function") header.onClickMainToggle(toggle, 98);
+        else if (typeof header.onClickSubToggle === "function") header.onClickSubToggle(null, "98");
+        else throw Error("시스템 탭 전환 기능 확인 실패");
+      }
+      await until(() => Number(header.currChannel) === 98, "시스템 탭 선택 확인 실패");
+      const record = await until(() => read3("NAllianceRecordChatView"), "시스템 건물 메시지 목록 확인 실패");
+      if (record.filterPanel && typeof record.filterToggleClick === "function") {
+        if (!visible(record.filterPanel)) {
+          safe();
+          record.filterToggleClick();
+          await wait(150);
+        }
+        const building = sceneNodes(env, record.filterPanel).find((n) => {
+          const b = n.getComponent?.(env.cc.Button);
+          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels2(n).some((t) => /^(건물|건물메시지)$/.test(t));
+        });
+        if (building) emitButton(building, "onToggle");
+        if (visible(record.filterPanel)) {
+          safe();
+          record.filterToggleClick();
+        }
+      }
+      const target = await until(() => {
+        const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
+        for (const cell of rows) {
+          const text = labels2(cell.node).join(" ");
+          if (!/오딘/.test(text) || !/시설/.test(text)) continue;
+          const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
+          if (positions.length !== 1) continue;
+          const serverId = Number(env.TOPWAR.range?.()?.k);
+          if (!(serverId > 0)) throw Error("현재 서버 확인 실패");
+          return { x: Number(positions[0]._targetX), y: Number(positions[0]._targetY), serverId, position: positions[0] };
+        }
+        return null;
+      }, "현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다");
+      safe();
+      target.position.posClick(null, "0");
+      if (typeof chat.closeClick !== "function") throw Error("채팅 닫기 기능 확인 실패");
+      safe();
+      chat.closeClick();
+      await until(() => !read3("TLChatMainPrefab"), "채팅 닫기 실패");
+      await move(target);
+      safe();
+      env.TOPWAR.clickCanvasCenter();
+      const popup = await until(() => sceneNodes(env).flatMap((n) => n._components || []).find((c) => {
+        const tile = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
+        return c.ownerDialogFrame && visible(c.node) && Number(tile?.type ?? tile?.pointType) === 24 && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
+      }), "오딘 시설 팝업 위치 확인 실패");
+      const gather = sceneNodes(env, popup.node).filter((n) => {
+        const b = n.getComponent?.(env.cc.Button);
+        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels2(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
+      });
+      if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
+      const before = marches();
+      if (before.used >= before.max) throw Error("빈 대열 대기");
+      const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
+      emitButton(gather[0], event.handler, String(event.customEventData ?? ""));
+      const panel = await until(() => read3("BattleEmPanel"), "오딘 채집 병력 설정 화면 확인 실패");
+      await until(() => {
+        const tips = sceneNodes(env, panel.node).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === "MarchBattleTipsComponent");
+        return tips && !isFacilityDeployment(env, panel);
+      }, "시설 채집용 출전 화면 확인 실패");
+      await quickDispatch(panel, before, target, RESOURCE_TYPES.find((r) => r.type === 20), "GATHER");
+      message = "CE · 오딘 시설 채집 파견 확인 완료";
+    }
+    async function detectProfession() {
+      message = "사관학교 직업 확인";
+      const base = await env.TOPWAR_NAV.goto("BASE", { timeout: 15e3 });
+      safe();
+      if (!base?.ok) throw Error("직업 확인을 위한 기지 진입 실패");
+      if (!read3("ProfessionTalentMainNew")) {
+        const entries = sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "BuildingItem" && Number(c.GroupId ?? c._GroupId) === 7700 && typeof c.ProfessionTalentNewClick === "function");
+        if (entries.length !== 1) throw Error("사관학교 입구를 하나로 확인하지 못했습니다");
+        safe();
+        entries[0].ProfessionTalentNewClick();
+      }
+      const academy = await until(() => read3("ProfessionTalentMainNew"), "사관학교 화면 확인 실패");
+      const value = await until(() => {
+        const cell = academy.contentNode?.getChildByName?.("cell1")?.getComponent?.("ProfessionTalentMainItem");
+        return readProfessionCell(cell);
+      }, "사관학교 두 번째 항목의 직업명을 읽지 못했습니다");
+      if (typeof academy.close !== "function") throw Error("사관학교 닫기 기능 확인 실패");
+      safe();
+      academy.close();
+      await until(() => !read3("ProfessionTalentMainNew"), "사관학교 닫기 실패");
+      return value;
+    }
+    async function locateHome(baseReady = false) {
+      message = "기지 진입 → 월드 중심 복귀";
+      if (!baseReady) {
+        const base = await env.TOPWAR_NAV.goto("BASE", { timeout: 15e3 });
+        safe();
+        if (!base?.ok) throw Error("기지 진입 실패");
+      }
+      const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
+      safe();
+      if (!world?.ok) throw Error("월드맵 복귀 실패");
+      await wait(600);
+      safe();
+      env.TOPWAR.clickCanvasCenter();
+      const found = await until(() => {
+        const entries = sceneNodes(env).flatMap((n) => n._components || []).map((component) => ({
+          component,
+          tile: component.tileInfo
+        })).filter(({ component, tile }) => env.cc.js.getClassName(component) === "NWorldCityPopup" && component.ownerDialogFrame && typeof component.close === "function" && Number(tile?.type ?? tile?.pointType) === 1 && Number.isInteger(tile?.tileX) && Number.isInteger(tile?.tileY) && Number(tile?.serverId) > 0);
+        const coordinates = new Set(entries.map(({ tile }) => `${tile.serverId}:${tile.tileX}:${tile.tileY}`));
+        return coordinates.size === 1 && entries[0];
+      }, "월드 중심의 내 기지 좌표를 확인하지 못했습니다");
+      const home = {
+        x: found.tile.tileX,
+        y: found.tile.tileY,
+        serverId: Number(found.tile.serverId),
+        playerId: found.tile.extData?.pid == null ? null : String(found.tile.extData.pid)
+      };
+      safe();
+      found.component.close();
+      await until(() => !visible(found.component.node), "기지 팝업 닫기 실패");
+      return home;
+    }
+    async function targetBuildEvidence(result, home, current) {
+      const cell = current.cells.find((c) => String(c._marchId) === result.marchId);
+      const march = cell?.getMarchInfo?.(cell._marchId);
+      if (march && (Number(march.returnStartTime) > 0 && Number(march.returnStartTime) <= now() / 1e3 || Number(march.target_tx) === home.x && Number(march.target_ty) === home.y))
+        return "RETURNING_WITHOUT_FACILITY";
+      if (march && typeof cell.checkMarchGathering === "function" && cell.checkMarchGathering(march))
+        return "GATHERING_WITHOUT_OWN_FACILITY";
+      await move({ x: result.x, y: result.y, serverId: home.serverId });
+      const towers = sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "NWorldModelTower");
+      for (const tower of towers) {
+        const tile = tower._tileInfo;
+        if (Number(tile?.type) !== 24 || Number(tile.serverId) !== home.serverId || Number(tile.tileX) !== result.x || Number(tile.tileY) !== result.y || !tile.extData?.id) continue;
+        const owner = tile.extData.pid;
+        if (home.playerId && owner != null && !zero(owner))
+          return String(owner) === home.playerId ? null : "OTHER_PLAYER_FACILITY";
+        return "TOWER_WITHOUT_OWN_LIST_ENTRY";
+      }
+      return null;
+    }
+    const learnedTypes = /* @__PURE__ */ new Map();
+    async function run() {
+      safe();
+      if (!env.TOPWAR?.moveMapToStableUnified || !env.TOPWAR?.clickCanvasCenter || !env.TOPWAR_NAV?.goto)
+        throw Error("지도 이동 도구 준비 전");
+      if (read3("BattleEmPanel")) throw Error("열린 병력 설정 화면을 먼저 닫아 주세요");
+      await closePopup();
+      profession ||= await detectProfession();
+      if (profession.role === "CE") {
+        await runCE();
+        return;
+      }
+      const since = now() - 1e3;
+      const home = await locateHome(false);
+      const existing = await refreshOwnedFacilities();
+      const completed = /* @__PURE__ */ new Set([...existing.keys(), ...results.filter((r) => r.status === "DISPATCH_CONFIRMED").map((r) => r.type)]);
+      for (const resource of RESOURCE_TYPES) if (existing.has(resource.type)) skipExisting(resource, existing.get(resource.type));
+      if (existing.size === 3) {
+        message = "시설 3종 확인 완료";
+        return;
+      }
+      const types = resourceTypeIndex(env, learnedTypes);
+      const missingObserved = /* @__PURE__ */ new Map();
+      for (; ; ) {
+        safe();
+        await closeFacilityList();
+        if (completed.size < 3) {
+          message = "기지 주변 미보유 자원 확인";
+          await move(home, 0.27);
+        }
+        const targets = completed.size === 3 ? [] : nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter((target) => {
+          const type = types.get(target.itemId);
+          return !rejected.has(target.resourceKey) && !!target.itemId && (type == null || RESOURCE_TYPES.some((r) => r.type === type) && !completed.has(type));
+        }).sort((a, b) => Number(!types.has(a.itemId)) - Number(!types.has(b.itemId)));
+        let unknownChecked = false;
+        for (let index = 0; index < targets.length && completed.size < 3; index++) {
+          const target = targets[index], knownType = types.get(target.itemId);
+          if (knownType != null && (!RESOURCE_TYPES.some((r) => r.type === knownType) || completed.has(knownType))) continue;
+          if (knownType == null) {
+            if (unknownChecked) continue;
+            unknownChecked = true;
+          }
+          const queue = await until(() => marches(), "대열 정보 갱신 대기");
+          if (queue.used >= queue.max) {
+            message = "빈 대열 대기 중";
+            break;
+          }
+          safe();
+          message = "미보유 자원 후보 확인 " + (index + 1) + "/" + targets.length;
+          const popup = await open(target);
+          if (!popup) {
+            rejected.add(target.resourceKey);
+            await closePopup();
+            continue;
+          }
+          const type = Number(popup._resInfo?.type);
+          if (target.itemId && Number.isFinite(type)) {
+            learnedTypes.set(target.itemId, type);
+            types.set(target.itemId, type);
+          }
+          const resource = RESOURCE_TYPES.find((r) => r.type === type);
+          if (resource && !completed.has(type)) {
+            message = resource.name + " 시설 파견 준비";
+            if (await dispatch(target, resource, popup)) completed.add(type);
+            else {
+              rejected.add(target.resourceKey);
+              message = resource.name + " · 건설 불가 자원 제외, 다음 후보 확인";
+              await closePopup();
+            }
+          } else await closePopup();
+        }
+        if (completed.size === 3 || results.some((r) => r.status === "DISPATCH_CONFIRMED" && !facilityList?.types.includes(r.type))) {
+          for (; ; ) {
+            const actual = await refreshOwnedFacilities(true);
+            for (const resource of RESOURCE_TYPES) {
+              if (actual.has(resource.type)) {
+                completed.add(resource.type);
+                skipExisting(resource, actual.get(resource.type));
+              } else if (results.some((r) => r.type === resource.type && r.status === "ALREADY_EXISTS")) {
+                results = results.filter((r) => r.type !== resource.type);
+                completed.delete(resource.type);
+              }
+            }
+            if (RESOURCE_TYPES.every((r) => actual.has(r.type))) {
+              await closeFacilityList();
+              message = "시설 3종 명단 확인 완료";
+              return;
+            }
+            const current = await until(() => marches(), "대열 정보 갱신 대기");
+            let lost = false;
+            for (const result of results.filter((r) => r.status === "DISPATCH_CONFIRMED")) {
+              if (actual.has(result.type)) {
+                missingObserved.delete(result.type);
+                continue;
+              }
+              if (!missingObserved.has(result.type)) {
+                missingObserved.set(result.type, now());
+                continue;
+              }
+              if (now() - missingObserved.get(result.type) < 2e4) continue;
+              const evidence = current.ids.has(result.marchId) ? await targetBuildEvidence(result, home, current) : "MARCH_ENDED_WITHOUT_FACILITY";
+              if (!evidence) continue;
+              rejected.add(result.resourceKey);
+              results = results.filter((r) => r !== result);
+              completed.delete(result.type);
+              missingObserved.delete(result.type);
+              message = result.name + " · 내 시설 건설 실패 확인, 다른 자원지 선택";
+              lost = true;
+            }
+            if (lost) {
+              await closeFacilityList();
+              break;
+            }
+            if (completed.size < 3 && current.used < current.max) {
+              await wait(1e4);
+              break;
+            }
+            message = "파견 진행 중 · 실제 시설 명단 반영 대기";
+            await wait(1e4);
+            safe();
+          }
+        } else {
+          message = "다음 미점유 자원 대기 · 실패한 자원지는 제외";
+          await wait(1e4);
+          safe();
+        }
+      }
+    }
+    return {
+      start() {
+        if (running) return job;
+        running = true;
+        cancelled = false;
+        rejected.clear();
+        listRetriedTypes.clear();
+        results = [];
+        profession = null;
+        facilityList = null;
+        job = (async () => {
+          while (!cancelled) {
+            try {
+              await run();
+              return;
+            } catch (error) {
+              if (cancelled) return;
+              message = error.message + " · 재확인 대기 중";
+              await wait(3e3);
+            }
+          }
+        })().finally(() => {
+          running = false;
+        });
+        return job;
+      },
+      stop(reason = "사용자 중지") {
+        cancelled = true;
+        message = reason;
+      },
+      state: () => ({ running, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+    };
+  }
+  function installGatherFacility(env = globalThis) {
+    if (env.TOPWAR_GATHER_FACILITY) return env.TOPWAR_GATHER_FACILITY;
+    const api = createGatherFacility(env);
+    return env.TOPWAR_GATHER_FACILITY = api;
+  }
+
+  // src/features/auto-service/monitor.js
+  var received = /* @__PURE__ */ new Set();
+  function recordCityReward(key) {
+    received.add(key);
+  }
+  function labels(node) {
+    return (node._components || []).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]*>/g, "").trim()] : []);
+  }
+  function readMarch(ui, dispatches = []) {
+    const ratio = ui?.myMarchLabel?.string?.match(/(\d+)\s*\/\s*(\d+)/);
+    if (!ratio || !+ratio[2] || +ratio[1] > +ratio[2]) return "월드 대열 확인 대기";
+    const rows = ["출정 " + ratio[1] + " / " + ratio[2] + "  ·  여유 " + (ratio[2] - ratio[1])];
+    const seen = /* @__PURE__ */ new Set();
+    for (const cell of ui.cells || []) {
+      if (!cell?.node?.activeInHierarchy || !cell._marchId || seen.has(cell._marchId) || seen.size >= +ratio[1]) continue;
+      seen.add(cell._marchId);
+      let info;
+      try {
+        info = cell.getMarchInfo?.(cell._marchId);
+      } catch {
+      }
+      const words = sceneNodes({}, cell.node).flatMap(labels);
+      const action = [...words, info?.state, info?.status, info?.type, info?.marchType].find((v) => typeof v === "string" && /귀환|복귀|채집|사냥|집결|지원|주둔|공격|정찰|행군|방어|gather|hunt|return|rally|attack/i.test(v));
+      const known = dispatches.find((d) => d.marchId === String(cell._marchId) && d.status === "DISPATCH_CONFIRMED");
+      const coords = [info?.target_tx, info?.target_ty].every(Number.isInteger) ? "  (" + info.target_tx + ", " + info.target_ty + ")" : "";
+      rows.push("• " + (action || (known ? known.name + " 채집 출정" : "임무 미확인")) + coords);
+    }
+    if (seen.size < +ratio[1]) rows.push("상세 미확인 " + (+ratio[1] - seen.size) + "개 대열");
+    return rows.join("\n");
+  }
+  function createMonitor(env, tasks) {
+    let donation, lastMarch;
+    const providers = /* @__PURE__ */ new Map();
+    function read3() {
+      const time = (/* @__PURE__ */ new Date()).toLocaleTimeString("ko-KR", { hour12: false });
+      let march = "월드 대열 확인 대기";
+      try {
+        const nodes2 = sceneNodes(env);
+        const donations = /* @__PURE__ */ new Set();
+        let ui;
+        for (const node of nodes2) {
+          for (const c of node._components || []) if (c?.myMarchLabel) ui = c;
+          for (const line of labels(node)) {
+            if (line.length <= 90 && /기부|기증|donation/i.test(line) && /\d+\s*\/\s*\d+|\d+\s*회|기부\s*완료|donation complete/i.test(line) && !/보상|목표|랭킹|순위|연맹 전체|reward|ranking/i.test(line)) donations.add(line);
+          }
+        }
+        if (donations.size) donation = [...donations].join("\n") + "\n마지막 확인 " + time;
+        march = readMarch(ui, env.TOPWAR_GATHER_FACILITY?.state()?.results);
+        if (march.startsWith("출정")) lastMarch = march + "\n마지막 확인 " + time;
+      } catch {
+        march = "대열 조회 실패";
+      }
+      const rows = /* @__PURE__ */ new Map([
+        ["부대 현황", march.startsWith("출정") ? march : [march, lastMarch].filter(Boolean).join("\n")],
+        ["보상 수령 현황 · 이번 접속", ["도시 보상  " + received.size + "건", ...tasks.map((t) => {
+          const s = t.state();
+          return t.name + "  " + s.count + "건 · 확인 중 " + s.waiting + " · 미확인 " + s.unconfirmed;
+        })].join("\n")],
+        ["기부 현황 · 화면 기록", donation || "기부 횟수가 표시된 화면 확인 대기"]
+      ]);
+      for (const [name, provider] of providers) {
+        try {
+          rows.set(name, String(provider() ?? "확인 대기"));
+        } catch {
+          rows.set(name, "조회 실패");
+        }
+      }
+      return { time, rows };
+    }
+    return { read: read3, register(name, provider) {
+      providers.set(name, provider);
+      return () => providers.delete(name);
+    } };
+  }
+
+  // src/features/auto-service/service.js
+  function createService(tasks, busy, clock = globalThis) {
+    let timer = null, current, index, due, started, baseline, selected;
+    let message = "대기", results = {};
+    function stop(reason = "직접 중지") {
+      if (timer !== null) clock.clearInterval(timer);
+      timer = null;
+      const task = current;
+      current = null;
+      message = reason;
+      if (task?.state().enabled) task.off(reason);
+    }
+    function tick() {
+      if (timer === null) return;
+      try {
+        const now = clock.Date.now();
+        if (busy() || tasks.some((t) => t !== current && t.state().enabled)) {
+          if (current) stop("다른 작업 감지");
+          else message = "다른 작업 종료 대기";
+          return;
+        }
+        if (!current) {
+          if (now < due) {
+            message = "다음 점검 대기";
+            return;
+          }
+          current = selected[index];
+          baseline = current.state();
+          started = now;
+          current.on();
+        }
+        const s = current.state();
+        message = current.name + " · " + s.message;
+        const result = results[current.name] = {
+          confirmed: s.count - baseline.count,
+          unconfirmed: s.unconfirmed - baseline.unconfirmed,
+          status: s.message
+        };
+        if (!s.enabled || result.unconfirmed) return stop(message);
+        if (now - started >= 12e4) return stop(message + " · 시간 초과");
+        if (!s.idle || s.waiting) return;
+        result.status = "점검 완료";
+        current.off(result.status);
+        current = null;
+        index = (index + 1) % selected.length;
+        due = now + (index ? 500 : 3e4);
+        message = index ? "다음 작업 준비" : "점검 완료";
+      } catch (error) {
+        stop("오류 · " + error.message);
+      }
+    }
+    return {
+      start(names) {
+        if (timer !== null) return;
+        selected = tasks.filter((t) => names.includes(t.name));
+        if (!selected.length) {
+          message = "작업을 선택하세요";
+          return;
+        }
+        results = {};
+        index = due = 0;
+        timer = clock.setInterval(tick, 250);
+        tick();
+      },
+      stop,
+      state: () => ({ enabled: timer !== null, active: current?.name, message, results: structuredClone(results) })
+    };
+  }
+
+  // src/features/world-window-cleanup.js
+  function createWindowCleanup(env = globalThis) {
+    let deadline = 0, retryAt = 0;
+    const now = () => env.Date?.now?.() ?? Date.now();
+    return {
+      reset() {
+        deadline = 0;
+        retryAt = 0;
+      },
+      step({ panels = [], closers = [], frames = [], popups = [] }, keep = null) {
+        const active2 = (c) => c && c.isValid !== false && c.node?.activeInHierarchy !== false;
+        const candidates = [.../* @__PURE__ */ new Set([...panels, ...closers])].filter((c) => active2(c) && c !== keep && !(keep?.ownerDialogFrame && c.ownerDialogFrame === keep.ownerDialogFrame));
+        const otherFrames = frames.filter((f) => active2(f) && f !== keep?.ownerDialogFrame);
+        const blocked = candidates.length || otherFrames.length || popups.length > (keep ? 1 : 0);
+        if (!blocked) {
+          deadline = 0;
+          retryAt = 0;
+          return true;
+        }
+        if (!deadline) deadline = now() + 15e3;
+        if (now() >= deadline) throw new Error("열린 창을 닫지 못해 중지");
+        if (now() < retryAt) return false;
+        retryAt = now() + 500;
+        const frame = otherFrames[0];
+        const panel = frame ? candidates.find((c) => c.ownerDialogFrame === frame) : candidates[0];
+        if (typeof panel?.close === "function") panel.close();
+        else if (typeof frame?.onMaskNodeClick === "function") frame.onMaskNodeClick();
+        return false;
+      }
+    };
+  }
+
+  // src/features/rewards/user-interruption.js
+  function installUserInterruption(target, { active: active2, stop }) {
+    const interrupt = (event) => {
+      if (!event.isTrusted || !active2()) return;
+      const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
+      if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
+      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
+      stop(event);
+    };
+    const events = ["pointerdown", "wheel", "keydown"];
+    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
+    return () => {
+      for (const name of events) target.removeEventListener(name, interrupt, true);
+    };
+  }
+
+  // src/features/gift-box/runtime.js
+  var ICON = "image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding";
+  var visible2 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var isRobotGift = (c) => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
+  function giftKey(tile) {
+    const e = tile?.extData;
+    if (!e?.marchIdStr || e.luckyBagNum == null || !Number.isInteger(Number(e.luckyBagNum))) return null;
+    return `${tile.serverId}:${tile.subMap ?? 0}:${e.marchIdStr}:${e.luckyBagNum}`;
+  }
+  function inspectGiftScene(env) {
+    const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
+    const boxes = [], panels = [], frames = [], closers = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
+      seen.add(n);
+      stack.push(...n.children || []);
+      for (const c of n._components || []) {
+        const type = env.cc?.js?.getClassName?.(c);
+        if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
+        if (type === "WIItemDrop" && isRobotGift(c)) boxes.push(c);
+        if (type === "WorldItemDropPop") panels.push(c);
+        if (type === "DialogFrameComponent") frames.push(c);
+      }
+    }
+    return { sceneName: scene?.name, boxes, panels, frames, closers };
+  }
+  function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
+    let enabled = false, timer = null, generation = 0, task = null, pending = null;
+    let worldPrepared = false;
+    const cleanup = createWindowCleanup(env);
+    let count = 0, unconfirmed = 0, message = "꺼짐";
+    const receipts = /* @__PURE__ */ new Map();
+    const visited = /* @__PURE__ */ new Set(), queue = /* @__PURE__ */ new Map(), retries = /* @__PURE__ */ new Map(), cooldowns = /* @__PURE__ */ new Map();
+    const now = () => env.Date?.now?.() ?? Date.now();
+    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled);
+    function off(reason = "꺼짐") {
+      enabled = false;
+      generation++;
+      pending = null;
+      task = null;
+      queue.clear();
+      message = reason;
+      if (timer !== null) env.clearInterval(timer);
+      timer = null;
+    }
+    function remember(key) {
+      visited.add(key);
+      queue.delete(key);
+      if (visited.size > 2e3) visited.delete(visited.values().next().value);
+    }
+    function recover(reason) {
+      if (!pending) return;
+      const target = pending;
+      const attempts = (retries.get(target.key) || 0) + 1;
+      retries.set(target.key, attempts);
+      pending = null;
+      cleanup.reset();
+      if (attempts >= 3) {
+        cooldowns.set(target.key, now() + 3e4);
+        retries.delete(target.key);
+        message = `${reason} · 다른 상자 탐색 후 30초 뒤 재시도`;
+      } else message = `${reason} · 위치 재정렬 후 재시도 ${attempts}/3`;
+    }
+    function run(action, done) {
+      const gen = generation;
+      const job = Promise.resolve().then(() => {
+        if (enabled && gen === generation && !busy()) return action();
+      }).then((result) => {
+        if (!enabled || gen !== generation) return;
+        if (busy()) return off("다른 조사 실행으로 중지");
+        if (!result?.ok) return off("지도 이동 확인 실패");
+        done();
+      }).catch((error) => {
+        if (enabled && gen === generation) off(`오류로 중지: ${error.message}`);
+      }).finally(() => {
+        if (task === job) task = null;
+      });
+      task = job;
+    }
+    const expired = (c) => /^0+(:0+)*$/.test(String(c.timeLab?.string || "").trim());
+    let idle = false;
+    function tick() {
+      idle = false;
+      if (!enabled) return;
+      try {
+        if (busy()) return off("다른 조사 실행으로 중지");
+        const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
+        for (const [key, r] of receipts) {
+          const current = panels.find((c) => giftKey(c._tileInfo) === key);
+          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible2(c.receivedTip));
+          if (confirmed) {
+            count++;
+            receipts.delete(key);
+          } else if (now() > r.deadline) {
+            unconfirmed++;
+            receipts.delete(key);
+          }
+        }
+        if (task) return;
+        const panel = panels[0];
+        const matchesTarget = panel && isRobotGift(panel) && (!pending || giftKey(panel._tileInfo) === pending.key && Number(panel._tileInfo.tileX) === pending.x && Number(panel._tileInfo.tileY) === pending.y);
+        const wrongSelection = pending && (panel && !matchesTarget || frames.some((f) => f !== panel?.ownerDialogFrame) || closers.some((c) => c !== panel && c.ownerDialogFrame !== panel?.ownerDialogFrame));
+        if (wrongSelection) recover("장애물 또는 다른 대상 선택 감지");
+        if (!cleanup.step({ panels, frames, closers }, worldPrepared && matchesTarget ? panel : null)) {
+          message = "열린 창 닫고 월드맵 준비 중";
+          return;
+        }
+        const state = env.TOPWAR_NAV?.detect?.()?.state;
+        const inWorld = state ? state === "WORLD" : sceneName === "NWorldMap";
+        if (!worldPrepared || !inWorld) {
+          pending = null;
+          if (!env.TOPWAR_NAV?.goto) {
+            if (!inWorld) return off("월드맵 이동 기능 준비 전");
+            worldPrepared = true;
+          } else {
+            message = "월드맵으로 이동 중";
+            run(() => env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 }), () => {
+              const arrived = env.TOPWAR_NAV?.detect?.()?.state;
+              if (arrived ? arrived !== "WORLD" : inspect().sceneName !== "NWorldMap") return off("월드맵 진입 확인 실패");
+              worldPrepared = true;
+              message = "월드맵 진입 완료 · 상자 대기";
+            });
+            return;
+          }
+        }
+        if (panels.length > 1) return off("상자 창이 여러 개여서 중지");
+        for (const c of boxes) {
+          const tile = c._tileInfo, key = giftKey(tile);
+          if (!key || visited.has(key) || expired(c)) continue;
+          if (visible2(c.receivedTip)) {
+            remember(key);
+            continue;
+          }
+          if (![tile.tileX, tile.tileY, tile.serverId].every((v) => v != null && v !== "" && Number.isFinite(Number(v)))) continue;
+          if (queue.size < 200) queue.set(key, {
+            key,
+            x: Number(tile.tileX),
+            y: Number(tile.tileY),
+            serverId: Number(tile.serverId),
+            subMap: Number(tile.subMap ?? 0),
+            end: Number(tile.extData.endSecsTime)
+          });
+        }
+        if (panel) {
+          if (!isRobotGift(panel)) return off("다른 종류의 상자 창 · 중지");
+          const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
+          if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off("상자 수령 정보 확인 실패");
+          if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
+            return off("이동한 상자와 수령창이 달라 중지");
+          if (Number(limit.lastCount) <= 0) return off("일일 수령 가능 횟수 소진");
+          if (typeof panel.close !== "function") return off("상자 창 닫기 기능 확인 실패");
+          if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
+            remember(key);
+            pending = null;
+            panel.close();
+            message = "처리했거나 만료된 상자 건너뛰기";
+            return;
+          }
+          const remaining = String(panel.residueNumLab?.string || "").match(/(\d+)\s*$/);
+          if (!remaining) {
+            message = "남은 상자 보상 수량 확인 중";
+            return;
+          }
+          if (Number(remaining[1]) === 0) {
+            remember(key);
+            pending = null;
+            panel.close();
+            return;
+          }
+          if (!visible2(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
+            return off("상자 수령 버튼 확인 실패");
+          remember(key);
+          retries.delete(key);
+          cooldowns.delete(key);
+          pending = null;
+          receipts.set(key, { deadline: now() + 12e4 });
+          message = "상자 수령 요청 · 부대 도착 후 획득 확인";
+          panel.onClickGetReward();
+          return;
+        }
+        if (pending) {
+          if (now() > pending.deadline) {
+            recover("상자 선택 시간 초과");
+            return;
+          }
+          if (now() < pending.clickAt) return;
+          if (!boxes.some((c) => giftKey(c._tileInfo) === pending.key)) {
+            message = "대상 상자 로딩 대기";
+            return;
+          }
+          if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 선택 기능 준비 전");
+          pending.clickAt = now() + 700;
+          env.TOPWAR.clickCanvasCenter();
+          message = "상자 선택 · 수령창 대기";
+          return;
+        }
+        for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1e3 <= now()) queue.delete(key);
+        const target = [...queue.values()].find((row) => (cooldowns.get(row.key) || 0) <= now());
+        if (!target) {
+          idle = true;
+          message = receipts.size ? "부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색" : "다음 상자 대기 · 약 30초 간격으로 등장";
+          return;
+        }
+        if (!env.TOPWAR?.moveMapToStableUnified) return off("지도 이동 기능 준비 전");
+        message = "상자 위치로 이동 중";
+        run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
+          serverId: target.serverId,
+          subMap: target.subMap,
+          scale: 1,
+          collectCache: false
+        }), () => {
+          pending = { ...target, clickAt: now() + 400, deadline: now() + 15e3 };
+        });
+      } catch (error) {
+        off(`오류로 중지: ${error.message}`);
+      }
+    }
+    return {
+      on() {
+        if (enabled) return;
+        env.TOPWAR_TITAN_MAP_AUTO?.off?.("상자먹기 시작으로 OFF");
+        enabled = true;
+        generation++;
+        worldPrepared = false;
+        cleanup.reset();
+        message = "월드맵·상자 확인 중";
+        timer = env.setInterval(tick, 200);
+        tick();
+      },
+      off,
+      tick,
+      state: () => ({ idle: enabled && idle, enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
+    };
+  }
+  function installGiftBoxAutomation(env = globalThis) {
+    if (env.TOPWAR_GIFT_BOX_AUTO) return env.TOPWAR_GIFT_BOX_AUTO;
+    const api = createGiftBoxAutomation(env);
+    if (env.document?.addEventListener) installUserInterruption(env.document, {
+      active: () => api.state().enabled,
+      stop: (event) => {
+        if (event.target?.closest?.("[data-service-toggle]") || event.target?.closest?.("[data-gift-box-toggle]")) return;
+        api.off("사용자 조작으로 OFF");
+      }
+    });
+    return env.TOPWAR_GIFT_BOX_AUTO = api;
+  }
+
+  // src/features/titan-map/runtime.js
+  var POPUP = "WorldTiTanBlessingTreasurePop";
+  var visible3 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible3(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
+  function inspectTitanScene(env) {
+    const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
+    const components3 = [], popups = [], closers = [], frames = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
+      seen.add(n);
+      if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible3));
+      for (const c of n._components || []) {
+        if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
+        const type = env.cc?.js?.getClassName?.(c);
+        if (type === "DialogFrameComponent") frames.push(c);
+        if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) || type === "NWorldUIActBtn" && isTitanMapIcon(c)))
+          components3.push({ type, c });
+      }
+      stack.push(...n.children || []);
+    }
+    return { components: components3, popups, closers, frames, sceneName: scene?.name || "" };
+  }
+  function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
+    let enabled = false, timer = null, pending = null, count = 0, message = "꺼짐";
+    let nextSearchAt = 0;
+    let navigation = null, generation = 0, unconfirmed = 0;
+    let worldPrepared = false;
+    const cleanup = createWindowCleanup(env);
+    const receipts = /* @__PURE__ */ new Map();
+    const visited = /* @__PURE__ */ new Set();
+    const now = () => env.Date?.now?.() ?? Date.now();
+    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running);
+    function off(reason = "꺼짐") {
+      enabled = false;
+      message = reason;
+      pending = null;
+      generation++;
+      navigation = null;
+      if (timer !== null) env.clearInterval(timer);
+      timer = null;
+    }
+    function remember(key) {
+      visited.add(key);
+      if (visited.size > 1e3) visited.delete(visited.values().next().value);
+    }
+    let idle = false;
+    function tick() {
+      idle = false;
+      if (!enabled) return;
+      try {
+        if (busy()) {
+          if (pending) off("다른 조사 실행으로 중지");
+          else message = "다른 조사 종료 대기";
+          return;
+        }
+        const { components: components3, popups, closers = [], frames = [], sceneName } = inspect();
+        const panels = components3.filter((v) => v.type === POPUP).map((v) => v.c);
+        const panel = panels[0];
+        const units = components3.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
+        for (const [uuid, receipt] of receipts) {
+          const record = receipt.panel?._activityCfg?.extra?.rec_other_record;
+          const received2 = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible3(c.receivedNode)));
+          if (received2) {
+            count++;
+            receipts.delete(uuid);
+          } else if (now() > receipt.deadline) {
+            unconfirmed++;
+            receipts.delete(uuid);
+          }
+        }
+        if (navigation) return;
+        if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
+          off("월드 화면에서 ON을 눌러주세요");
+          return;
+        }
+        const navState = env.TOPWAR_NAV?.detect?.()?.state;
+        const hasSceneContext = sceneName !== void 0 || !!env.TOPWAR_NAV;
+        if (!env.titanMapWorldOnly && hasSceneContext && !cleanup.step({ panels, closers, frames, popups }, worldPrepared ? panel : null)) {
+          message = "열린 창 닫고 월드맵 준비 중";
+          return;
+        }
+        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
+        if (hasSceneContext && (!worldPrepared || (navState ? navState !== "WORLD" : sceneName !== "NWorldMap"))) {
+          if (typeof env.TOPWAR_NAV?.goto !== "function") return off("월드맵 이동 도구 준비 전");
+          const run = generation;
+          message = "월드맵으로 이동 중";
+          pending = null;
+          const job = Promise.resolve().then(() => {
+            if (!enabled || generation !== run) return;
+            return env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
+          }).then((result) => {
+            if (!enabled || generation !== run) return;
+            const arrived = env.TOPWAR_NAV?.detect?.()?.state;
+            if (!result?.ok || arrived && arrived !== "WORLD") off("월드맵 이동 실패 · 실제 월드 화면 확인 필요");
+            else {
+              worldPrepared = true;
+              message = "월드맵 진입 완료 · 지도 탐색 시작";
+            }
+          }).catch((error) => {
+            if (enabled && generation === run) off(`월드맵 이동 실패: ${error.message}`);
+          }).finally(() => {
+            if (navigation === job) navigation = null;
+          });
+          navigation = job;
+          return;
+        }
+        if (panel) {
+          if (popups.length > 1) {
+            message = "다른 창을 닫으면 계속합니다";
+            return;
+          }
+          const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
+          if (!ext?.uuid || !extra) return off("지도 정보 확인 실패");
+          if (pending?.source === "icon" && Number(panel._activityCfg.id) !== pending.activityId)
+            return off("찾은 지도와 수령창 이벤트가 달라 중지");
+          if (pending && pending.source !== "icon" && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
+            return off("이동한 지도와 수령창 위치가 달라 중지");
+          const uuid = String(ext.uuid);
+          const inFlight = receipts.get(uuid);
+          if (inFlight && now() < inFlight.closeAfter) return;
+          if (extra.rec_other_record?.[uuid] || visible3(panel.btnRewarded) || visible3(panel.selfTip) || visited.has(uuid)) {
+            message = "이미 처리했거나 내 지도 · 새 지도 대기";
+            panel.close();
+            pending = null;
+            nextSearchAt = now();
+            return;
+          }
+          if (!(Number(extra.left) > 0)) return off("이벤트 수령 가능 횟수가 없어 중지");
+          if (!(Number(ext.receive_max) > Number(ext.receive_cnt))) {
+            remember(uuid);
+            message = "소진된 지도 · 다음 지도 대기";
+            panel.close();
+            pending = null;
+            nextSearchAt = now();
+            return;
+          }
+          const remaining = String(panel.labEndTime?.string || "");
+          if (/^0+(:0+)*$/.test(remaining.trim())) return off("만료된 지도");
+          if (!visible3(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
+            return off("수령 버튼을 확인하지 못했습니다");
+          remember(uuid);
+          receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
+          pending = null;
+          nextSearchAt = now();
+          message = "수령 요청 · 다음 지도 계속 탐색";
+          panel.onGetRewardClick();
+          return;
+        }
+        if (popups.length) {
+          message = "열린 창을 닫으면 계속합니다";
+          return;
+        }
+        if (pending) {
+          if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
+          if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 20) {
+            if (!units.some((c) => visible3(c.mainNode))) {
+              message = "지도 찾기 응답·지도 표시 대기";
+              return;
+            }
+            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
+            pending.clicks++;
+            pending.clickAt = now() + 400;
+            pending.stage = "popup";
+            message = "지도 선택 · 수령창 대기";
+            env.TOPWAR.clickCanvasCenter();
+          } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
+            if (!units.some((c) => visible3(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
+            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
+            pending.stage = "popup";
+            message = "지도 선택 · 수령창 대기";
+            env.TOPWAR.clickCanvasCenter();
+          }
+          return;
+        }
+        if (now() < nextSearchAt) {
+          message = "다음 지도 검색 대기";
+          return;
+        }
+        const icon = components3.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
+        if (icon) {
+          pending = {
+            source: "icon",
+            stage: "move",
+            activityId: Number(icon._activityId),
+            clicks: 0,
+            clickAt: now() + 400,
+            deadline: now() + 15e3
+          };
+          message = "타이탄 지도 아이콘 클릭 · 지도 찾는 중";
+          icon.onBtnClick();
+          return;
+        }
+        const tip = components3.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible3(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
+        if (!tip) {
+          idle = true;
+          message = "보물 지도 아이콘 대기";
+          return;
+        }
+        const d = tip._data, x = Number(d.x), y = Number(d.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return off("지도 좌표 확인 실패");
+        const key = `tip:${x}:${y}:${d.endTime}`;
+        if (visited.has(key)) {
+          idle = true;
+          message = "다음 지도 아이콘 대기";
+          return;
+        }
+        remember(key);
+        pending = { stage: "move", x, y, clickAt: now() + 400, deadline: now() + 12e3 };
+        message = "보물 지도 위치로 이동 중";
+        tip.onJumpToClick();
+      } catch (error) {
+        off(`오류로 중지: ${error.message}`);
+      }
+    }
+    return {
+      on() {
+        if (enabled) return;
+        env.TOPWAR_GIFT_BOX_AUTO?.off?.("지도먹기 시작으로 OFF");
+        enabled = true;
+        generation++;
+        worldPrepared = false;
+        cleanup.reset();
+        message = "월드맵·지도 확인 중";
+        timer = env.setInterval(tick, 200);
+        tick();
+      },
+      off,
+      tick,
+      state: () => ({
+        idle: enabled && idle,
+        version: 4,
+        enabled,
+        message,
+        count,
+        waiting: receipts.size,
+        unconfirmed,
+        stage: navigation ? "world" : pending?.stage || "idle"
+      })
+    };
+  }
+  function installTitanMapAutomation(env = globalThis) {
+    if (env.TOPWAR_TITAN_MAP_AUTO) return env.TOPWAR_TITAN_MAP_AUTO;
+    const api = createTitanMapAutomation(env);
+    const target = env.document;
+    if (target?.addEventListener) installUserInterruption(target, {
+      active: () => api.state().enabled,
+      stop: (event) => {
+        if (event.target?.closest?.("[data-service-toggle]") || event.target?.closest?.("[data-titan-map-toggle]")) return;
+        if (event.target?.closest?.("#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]")) return;
+        api.off("사용자 조작으로 OFF");
+      }
+    });
+    return env.TOPWAR_TITAN_MAP_AUTO = api;
+  }
+
+  // src/features/rewards/collect.js
+  var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function components() {
+    const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
+    while (stack.length && seen.size < 6e4) {
+      const n = stack.pop();
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      if (n.activeInHierarchy !== false) out.push(...n._components || []);
+      stack.push(...n.children || []);
+    }
+    return out;
+  }
+  function rewardShareMatches(data, row) {
+    return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
+  }
+  var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
+  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read: read3 = components, wait = pause }) {
+    const owned = () => read3().filter((c) => !before.has(c) && (c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData || (globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent"));
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (stopped() || busy()) return false;
+      const current = owned();
+      if (!current.length) return true;
+      for (const c of current.slice().reverse()) {
+        if (stopped() || busy()) return false;
+        if (c.node?.activeInHierarchy === false) continue;
+        const method = c._chatShareLinkData ? "close" : c._params?.addNode?.scriptName === "UserItemCityRewardTips" ? "onMaskCloseClick" : "onMaskNodeClick";
+        try {
+          if (typeof c[method] === "function") c[method]();
+        } catch {
+        }
+      }
+      await wait(250);
+    }
+    return !owned().length;
+  }
+  async function collectAndShareReward(row, channel, options) {
+    const before = new Set(components());
+    try {
+      return await collectReward(row, channel, options);
+    } catch (error) {
+      if (options.stopped() || rewardAutomationBusy()) throw error;
+      options.status("수집 실패 · 열린 창 정리 중");
+      const cleaned = await cleanupRewardWindows(before, options);
+      error.canContinue = cleaned;
+      throw error;
+    }
+  }
+  async function collectReward(row, channel, { move, stopped, status, onReceived, beforeClaim = () => {
+  } }) {
+    const safe = () => {
+      if (stopped()) throw new Error("자동수집 중지");
+      if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
+    };
+    async function until(read3, message) {
+      for (let i = 0; i < 60; i++) {
+        safe();
+        const value = read3();
+        if (value) return value;
+        await pause(200);
+      }
+      throw new Error(message);
+    }
+    const api = globalThis.TOPWAR;
+    if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel || channel !== "공유 안 함" && !api?.clickNewChatListPanelButton)
+      throw new Error("보상 공유 기능이 준비되지 않았습니다.");
+    if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
+    const rewardPanel = () => components().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
+    if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
+    safe();
+    status("보상 위치로 이동 중");
+    await move(row);
+    safe();
+    const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
+    api.clickCanvasCenter();
+    const button = await until(() => components().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
+    safe();
+    if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+    beforeClaim();
+    status("보상 수령 요청 중");
+    button.awardClick();
+    const received2 = await until(() => {
+      if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
+      return rewardPanel();
+    }, "수령 성공을 확인하지 못했습니다.");
+    onReceived?.();
+    await pause(600);
+    safe();
+    received2.onMaskCloseClick();
+    await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
+    if (channel === "공유 안 함") {
+      status("보상 수령 완료 · 공유 안 함");
+      return;
+    }
+    const share = await until(() => components().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
+    safe();
+    status(`${channel} 공유 준비 중`);
+    share.awardClick();
+    const chat = await until(() => components().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
+    safe();
+    if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
+    if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
+    await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
+    status(`수령 완료 · ${channel} 공유 요청 완료`);
+  }
+
+  // src/features/auto-service/panel.js
+  function servicePanel() {
+    const tasks = [
+      { name: "상자먹기", ...installGiftBoxAutomation() },
+      { name: "지도먹기", ...installTitanMapAutomation() }
+    ];
+    const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(
+      tasks,
+      () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running
+    );
+    const root = document.createElement("section");
+    root.className = "tw-all-page";
+    root.dataset.page = "automation";
+    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.serviceToggle = "";
+    button.style.cssText = "width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer";
+    root.append(button);
+    const inputs = tasks.map((task) => {
+      const label = document.createElement("label"), input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = task.name;
+      label.style.cssText = "display:inline-flex;align-items:center;margin:8px 10px 6px 0;gap:4px";
+      label.append(input, task.name);
+      root.append(label);
+      return input;
+    });
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.style.cssText = "color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere";
+    const title = document.createElement("h4"), list = document.createElement("div");
+    title.style.cssText = "margin:12px 0 5px;color:#eee;font-size:12px";
+    root.append(status, title, list);
+    let previous;
+    function updateMonitor() {
+      const { time, rows } = monitor.read();
+      if (root.hidden) return;
+      title.textContent = "캐릭터 상태 · " + time;
+      const key = JSON.stringify([...rows]);
+      if (key === previous) return;
+      previous = key;
+      list.replaceChildren();
+      for (const [name, value] of rows) {
+        const card2 = document.createElement("div"), head = document.createElement("strong");
+        card2.style.cssText = "background:#202938;border:1px solid #38465b;border-radius:7px;padding:9px;margin:6px 0;color:#e2e8f0;white-space:pre-line;line-height:1.65;overflow-wrap:anywhere;font-size:12px";
+        head.style.cssText = "display:block;color:#91caff;margin-bottom:3px";
+        head.textContent = name;
+        card2.append(head, value);
+        list.append(card2);
+      }
+    }
+    root.onTabShow = updateMonitor;
+    const watch = setInterval(updateMonitor, 3e3);
+    function refresh() {
+      const s = api.state();
+      button.textContent = "올인원 자동화 " + (s.enabled ? "ON" : "OFF");
+      button.setAttribute("aria-pressed", String(s.enabled));
+      button.style.background = s.enabled ? "#a53030" : "#285b49";
+      button.style.color = "white";
+      inputs.forEach((i) => i.disabled = s.enabled);
+      status.textContent = [s.message, ...Object.entries(s.results).map(([name, r]) => name + " 확인 " + r.confirmed + "건 / 미확인 " + r.unconfirmed + "건")].join(" · ");
+    }
+    button.onclick = () => {
+      if (api.state().enabled) api.stop();
+      else api.start(inputs.filter((i) => i.checked).map((i) => i.value));
+      refresh();
+    };
+    const remove = installUserInterruption(document, {
+      active: () => api.state().enabled,
+      stop: (e) => {
+        if (!button.contains(e.target)) {
+          api.stop("사용자 조작");
+          refresh();
+        }
+      }
+    });
+    refresh();
+    const id = setInterval(() => {
+      if (root.isConnected) refresh();
+      else {
+        clearInterval(id);
+        clearInterval(watch);
+        remove();
+        api.stop("패널 종료");
+      }
+    }, 500);
+    return root;
+  }
+
+  // src/integration-ui/appearance-images.js
   async function collectAppearanceImages(nav, exporter, progress, cancelled, onFiles) {
     const check = () => {
       if (cancelled()) throw new Error("사용자 중지");
@@ -74587,300 +76200,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     host.replaceChildren(card);
   }
 
-  // unified/src/features/world-window-cleanup.js
-  function createWindowCleanup(env = globalThis) {
-    let deadline = 0, retryAt = 0;
-    const now = () => env.Date?.now?.() ?? Date.now();
-    return {
-      reset() {
-        deadline = 0;
-        retryAt = 0;
-      },
-      step({ panels = [], closers = [], frames = [], popups = [] }, keep = null) {
-        const active2 = (c) => c && c.isValid !== false && c.node?.activeInHierarchy !== false;
-        const candidates = [.../* @__PURE__ */ new Set([...panels, ...closers])].filter((c) => active2(c) && c !== keep && !(keep?.ownerDialogFrame && c.ownerDialogFrame === keep.ownerDialogFrame));
-        const otherFrames = frames.filter((f) => active2(f) && f !== keep?.ownerDialogFrame);
-        const blocked = candidates.length || otherFrames.length || popups.length > (keep ? 1 : 0);
-        if (!blocked) {
-          deadline = 0;
-          retryAt = 0;
-          return true;
-        }
-        if (!deadline) deadline = now() + 15e3;
-        if (now() >= deadline) throw new Error("열린 창을 닫지 못해 중지");
-        if (now() < retryAt) return false;
-        retryAt = now() + 500;
-        const frame = otherFrames[0];
-        const panel = frame ? candidates.find((c) => c.ownerDialogFrame === frame) : candidates[0];
-        if (typeof panel?.close === "function") panel.close();
-        else if (typeof frame?.onMaskNodeClick === "function") frame.onMaskNodeClick();
-        return false;
-      }
-    };
-  }
-
-  // unified/src/features/rewards/user-interruption.js
-  function installUserInterruption(target, { active: active2, stop }) {
-    const interrupt = (event) => {
-      if (!event.isTrusted || !active2()) return;
-      const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
-      if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
-      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
-      stop(event);
-    };
-    const events = ["pointerdown", "wheel", "keydown"];
-    for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
-    return () => {
-      for (const name of events) target.removeEventListener(name, interrupt, true);
-    };
-  }
-
-  // unified/src/features/gift-box/runtime.js
-  var ICON = "image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding";
-  var visible = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
-  var isRobotGift = (c) => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
-  function giftKey(tile) {
-    const e = tile?.extData;
-    if (!e?.marchIdStr || e.luckyBagNum == null || !Number.isInteger(Number(e.luckyBagNum))) return null;
-    return `${tile.serverId}:${tile.subMap ?? 0}:${e.marchIdStr}:${e.luckyBagNum}`;
-  }
-  function inspectGiftScene(env) {
-    const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const boxes = [], panels = [], frames = [], closers = [];
-    while (stack.length && seen.size < 6e4) {
-      const n = stack.pop();
-      if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
-      seen.add(n);
-      stack.push(...n.children || []);
-      for (const c of n._components || []) {
-        const type = env.cc?.js?.getClassName?.(c);
-        if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
-        if (type === "WIItemDrop" && isRobotGift(c)) boxes.push(c);
-        if (type === "WorldItemDropPop") panels.push(c);
-        if (type === "DialogFrameComponent") frames.push(c);
-      }
-    }
-    return { sceneName: scene?.name, boxes, panels, frames, closers };
-  }
-  function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
-    let enabled = false, timer = null, generation = 0, task = null, pending = null;
-    let worldPrepared = false;
-    const cleanup = createWindowCleanup(env);
-    let count = 0, unconfirmed = 0, message = "꺼짐";
-    const receipts = /* @__PURE__ */ new Map();
-    const visited = /* @__PURE__ */ new Set(), queue = /* @__PURE__ */ new Map(), retries = /* @__PURE__ */ new Map(), cooldowns = /* @__PURE__ */ new Map();
-    const now = () => env.Date?.now?.() ?? Date.now();
-    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled);
-    function off(reason = "꺼짐") {
-      enabled = false;
-      generation++;
-      pending = null;
-      task = null;
-      queue.clear();
-      message = reason;
-      if (timer !== null) env.clearInterval(timer);
-      timer = null;
-    }
-    function remember(key) {
-      visited.add(key);
-      queue.delete(key);
-      if (visited.size > 2e3) visited.delete(visited.values().next().value);
-    }
-    function recover(reason) {
-      if (!pending) return;
-      const target = pending;
-      const attempts = (retries.get(target.key) || 0) + 1;
-      retries.set(target.key, attempts);
-      pending = null;
-      cleanup.reset();
-      if (attempts >= 3) {
-        cooldowns.set(target.key, now() + 3e4);
-        retries.delete(target.key);
-        message = `${reason} · 다른 상자 탐색 후 30초 뒤 재시도`;
-      } else message = `${reason} · 위치 재정렬 후 재시도 ${attempts}/3`;
-    }
-    function run(action, done) {
-      const gen = generation;
-      const job = Promise.resolve().then(() => {
-        if (enabled && gen === generation && !busy()) return action();
-      }).then((result) => {
-        if (!enabled || gen !== generation) return;
-        if (busy()) return off("다른 조사 실행으로 중지");
-        if (!result?.ok) return off("지도 이동 확인 실패");
-        done();
-      }).catch((error) => {
-        if (enabled && gen === generation) off(`오류로 중지: ${error.message}`);
-      }).finally(() => {
-        if (task === job) task = null;
-      });
-      task = job;
-    }
-    const expired = (c) => /^0+(:0+)*$/.test(String(c.timeLab?.string || "").trim());
-    function tick() {
-      if (!enabled) return;
-      try {
-        if (busy()) return off("다른 조사 실행으로 중지");
-        const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
-        for (const [key, r] of receipts) {
-          const current = panels.find((c) => giftKey(c._tileInfo) === key);
-          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible(c.receivedTip));
-          if (confirmed) {
-            count++;
-            receipts.delete(key);
-          } else if (now() > r.deadline) {
-            unconfirmed++;
-            receipts.delete(key);
-          }
-        }
-        if (task) return;
-        const panel = panels[0];
-        const matchesTarget = panel && isRobotGift(panel) && (!pending || giftKey(panel._tileInfo) === pending.key && Number(panel._tileInfo.tileX) === pending.x && Number(panel._tileInfo.tileY) === pending.y);
-        const wrongSelection = pending && (panel && !matchesTarget || frames.some((f) => f !== panel?.ownerDialogFrame) || closers.some((c) => c !== panel && c.ownerDialogFrame !== panel?.ownerDialogFrame));
-        if (wrongSelection) recover("장애물 또는 다른 대상 선택 감지");
-        if (!cleanup.step({ panels, frames, closers }, worldPrepared && matchesTarget ? panel : null)) {
-          message = "열린 창 닫고 월드맵 준비 중";
-          return;
-        }
-        const state = env.TOPWAR_NAV?.detect?.()?.state;
-        const inWorld = state ? state === "WORLD" : sceneName === "NWorldMap";
-        if (!worldPrepared || !inWorld) {
-          pending = null;
-          if (!env.TOPWAR_NAV?.goto) {
-            if (!inWorld) return off("월드맵 이동 기능 준비 전");
-            worldPrepared = true;
-          } else {
-            message = "월드맵으로 이동 중";
-            run(() => env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 }), () => {
-              const arrived = env.TOPWAR_NAV?.detect?.()?.state;
-              if (arrived ? arrived !== "WORLD" : inspect().sceneName !== "NWorldMap") return off("월드맵 진입 확인 실패");
-              worldPrepared = true;
-              message = "월드맵 진입 완료 · 상자 대기";
-            });
-            return;
-          }
-        }
-        if (panels.length > 1) return off("상자 창이 여러 개여서 중지");
-        for (const c of boxes) {
-          const tile = c._tileInfo, key = giftKey(tile);
-          if (!key || visited.has(key) || expired(c)) continue;
-          if (visible(c.receivedTip)) {
-            remember(key);
-            continue;
-          }
-          if (![tile.tileX, tile.tileY, tile.serverId].every((v) => v != null && v !== "" && Number.isFinite(Number(v)))) continue;
-          if (queue.size < 200) queue.set(key, {
-            key,
-            x: Number(tile.tileX),
-            y: Number(tile.tileY),
-            serverId: Number(tile.serverId),
-            subMap: Number(tile.subMap ?? 0),
-            end: Number(tile.extData.endSecsTime)
-          });
-        }
-        if (panel) {
-          if (!isRobotGift(panel)) return off("다른 종류의 상자 창 · 중지");
-          const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
-          if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off("상자 수령 정보 확인 실패");
-          if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
-            return off("이동한 상자와 수령창이 달라 중지");
-          if (Number(limit.lastCount) <= 0) return off("일일 수령 가능 횟수 소진");
-          if (typeof panel.close !== "function") return off("상자 창 닫기 기능 확인 실패");
-          if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
-            remember(key);
-            pending = null;
-            panel.close();
-            message = "처리했거나 만료된 상자 건너뛰기";
-            return;
-          }
-          const remaining = String(panel.residueNumLab?.string || "").match(/(\d+)\s*$/);
-          if (!remaining) {
-            message = "남은 상자 보상 수량 확인 중";
-            return;
-          }
-          if (Number(remaining[1]) === 0) {
-            remember(key);
-            pending = null;
-            panel.close();
-            return;
-          }
-          if (!visible(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
-            return off("상자 수령 버튼 확인 실패");
-          remember(key);
-          retries.delete(key);
-          cooldowns.delete(key);
-          pending = null;
-          receipts.set(key, { deadline: now() + 12e4 });
-          message = "상자 수령 요청 · 부대 도착 후 획득 확인";
-          panel.onClickGetReward();
-          return;
-        }
-        if (pending) {
-          if (now() > pending.deadline) {
-            recover("상자 선택 시간 초과");
-            return;
-          }
-          if (now() < pending.clickAt) return;
-          if (!boxes.some((c) => giftKey(c._tileInfo) === pending.key)) {
-            message = "대상 상자 로딩 대기";
-            return;
-          }
-          if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 선택 기능 준비 전");
-          pending.clickAt = now() + 700;
-          env.TOPWAR.clickCanvasCenter();
-          message = "상자 선택 · 수령창 대기";
-          return;
-        }
-        for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1e3 <= now()) queue.delete(key);
-        const target = [...queue.values()].find((row) => (cooldowns.get(row.key) || 0) <= now());
-        if (!target) {
-          message = receipts.size ? "부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색" : "다음 상자 대기 · 약 30초 간격으로 등장";
-          return;
-        }
-        if (!env.TOPWAR?.moveMapToStableUnified) return off("지도 이동 기능 준비 전");
-        message = "상자 위치로 이동 중";
-        run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
-          serverId: target.serverId,
-          subMap: target.subMap,
-          scale: 1,
-          collectCache: false
-        }), () => {
-          pending = { ...target, clickAt: now() + 400, deadline: now() + 15e3 };
-        });
-      } catch (error) {
-        off(`오류로 중지: ${error.message}`);
-      }
-    }
-    return {
-      on() {
-        if (enabled) return;
-        env.TOPWAR_TITAN_MAP_AUTO?.off?.("상자먹기 시작으로 OFF");
-        enabled = true;
-        generation++;
-        worldPrepared = false;
-        cleanup.reset();
-        message = "월드맵·상자 확인 중";
-        timer = env.setInterval(tick, 200);
-        tick();
-      },
-      off,
-      tick,
-      state: () => ({ enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
-    };
-  }
-  function installGiftBoxAutomation(env = globalThis) {
-    if (env.TOPWAR_GIFT_BOX_AUTO) return env.TOPWAR_GIFT_BOX_AUTO;
-    const api = createGiftBoxAutomation(env);
-    if (env.document?.addEventListener) installUserInterruption(env.document, {
-      active: () => api.state().enabled,
-      stop: (event) => {
-        if (event.target?.closest?.("[data-gift-box-toggle]")) return;
-        api.off("사용자 조작으로 OFF");
-      }
-    });
-    return env.TOPWAR_GIFT_BOX_AUTO = api;
-  }
-
-  // unified/src/features/gift-box/settings.js
+  // src/features/gift-box/settings.js
   function createGiftBoxSettings() {
     const api = installGiftBoxAutomation();
     const root = document.createElement("section");
@@ -74926,728 +76246,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return root;
   }
 
-  // unified/src/features/gather-facility/planning.js
-  var FACILITY_LIFETIME_SECONDS = 10 * 60 * 60;
-  function readProfessionCell(cell) {
-    const label = String(cell?.titleLabel?.string || "").replace(/<[^>]*>/g, "").trim();
-    if (label === "기계 전문가" || /^Mechanic Master$/i.test(label))
-      return { role: "MM", careerId: 72002, label };
-    if (label === "전투 정예" || /^Combat Elite$/i.test(label))
-      return { role: "CE", careerId: 72001, label };
-    return null;
-  }
-
-  // unified/src/features/gather-facility/runtime.js
-  var RESOURCE_TYPES = [{ type: 5, name: "석유" }, { type: 7, name: "식량" }, { type: 20, name: "오딘" }];
-  var visible2 = (n) => n?.activeInHierarchy === true && n.isValid !== false;
-  var zero = (value) => value != null && /^0+$/.test(String(value));
-  function nearbyCandidates(rows, home, since, now = Date.now()) {
-    const byPosition = /* @__PURE__ */ new Map();
-    for (const row of rows) {
-      const time = Date.parse(row.time);
-      if (Number(row.c) !== 901 || !Number.isFinite(time) || time < since || time > now + 1e3 || Number(row.serverId) !== home.serverId || ![4, 38].includes(Number(row.pointType)) || row.x == null || row.y == null || !Number.isFinite(Number(row.x)) || !Number.isFinite(Number(row.y))) continue;
-      const key = `${row.x}:${row.y}`;
-      if (!byPosition.has(key) || Date.parse(byPosition.get(key).time) <= time) byPosition.set(key, row);
-    }
-    return [...byPosition.values()].filter((row) => zero(row.r?.ownerId) && Number(row.r?.amount) > 0 && Number(row.r?.expireTime) * 1e3 > now).map((row) => ({
-      x: Number(row.x),
-      y: Number(row.y),
-      serverId: home.serverId,
-      itemId: String(row.r?.itemId ?? ""),
-      resourceKey: `${home.serverId}:${row.x}:${row.y}:${row.r?.itemId ?? ""}:${row.r?.expireTime ?? ""}`,
-      distance2: (Number(row.x) - home.x) ** 2 + (Number(row.y) - home.y) ** 2
-    })).sort((a, b) => a.distance2 - b.distance2 || a.x - b.x || a.y - b.y);
-  }
-  function resourceTypeIndex(env, learned = /* @__PURE__ */ new Map()) {
-    const types = new Map([["506", 5], ["706", 7], ["1603", 20], ...learned]);
-    const cache = env.cc?.loader?._cache;
-    const roots = cache?._map ? Object.values(cache._map) : Object.values(cache || {});
-    const stack = roots, seen = /* @__PURE__ */ new Set();
-    while (stack.length && seen.size < 6e4) {
-      const value = stack.pop();
-      if (!value || typeof value !== "object" || seen.has(value)) continue;
-      seen.add(value);
-      for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
-        if (!("value" in descriptor)) continue;
-        const row = descriptor.value;
-        if (!row || typeof row !== "object") continue;
-        if (row.resource_type != null && row.gather_speed != null) {
-          const id = String(row.id ?? key), type = Number(row.resource_type);
-          if (/^\d+$/.test(id) && Number.isFinite(type)) types.set(id, type);
-        }
-        if (!row.node && !row._components) stack.push(row);
-      }
-    }
-    return types;
-  }
-  function resourcePopupMatches(popup, target, type) {
-    const tile = popup?._tileInfo, resource = popup?._resInfo;
-    return !!(visible2(popup?.node) && visible2(popup.nobodyPopNode) && zero(tile?.extData?.ownerId) && !tile.extData.totem && resource && (!("ownerId" in resource) || zero(resource.ownerId)) && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId && (type == null || Number(resource.type) === type) && Number(resource.amount) > 0);
-  }
-  function sceneNodes(env, root = env.cc?.director?.getScene?.()) {
-    const out = [], seen = /* @__PURE__ */ new Set(), stack = [root];
-    while (stack.length && seen.size < 6e4) {
-      const n = stack.pop();
-      if (!n || seen.has(n) || !visible2(n)) continue;
-      seen.add(n);
-      out.push(n);
-      stack.push(...n.children || []);
-    }
-    return out;
-  }
-  function isFacilityDeployment(env, panel) {
-    const nodes2 = sceneNodes(env, panel?.node);
-    if (nodes2.some((n) => n._components?.some((c) => env.cc.js.getClassName(c) === "MarchCreatTowerTipsComponent"))) return true;
-    const labels = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
-    return labels.includes("예상건설시간:") && labels.includes("건설필요자원:");
-  }
-  function facilityCostConfirmButtons(env) {
-    const normalize = (value) => String(value || "").replace(/<[^>]*>/g, "").replace(/\s/g, "");
-    const buttons = /* @__PURE__ */ new Set();
-    for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ConfirmPanel")) {
-      const content = visible2(dialog.richTextContent?.node) ? dialog.richTextContent.string : dialog.LabContent?.string;
-      if (!/^시설을건설하려면(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[KMBT])?(?:식량|석유|골드)(?:이|가)필요합니다[.!。]?건설하시겠습니까[?？]?$/i.test(normalize(content))) continue;
-      const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
-      const events = button?.clickEvents?.filter((e) => e.handler === "OnSureClick" && e.target === dialog.node);
-      if (visible2(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
-        buttons.add(node);
-    }
-    return [...buttons];
-  }
-  function ownedResourceFacilities(items) {
-    const found = /* @__PURE__ */ new Map();
-    for (const item of items) {
-      const type = Number(item?._cfg?.produce_type), data = item?._data;
-      if (!RESOURCE_TYPES.some((r) => r.type === type) || Number(data?.pt?.pointType) !== 24) continue;
-      if (data.bid == null || data.id == null || !Number.isInteger(data.pt.x) || !Number.isInteger(data.pt.y))
-        throw Error("기존 시설 상세 정보 확인 실패");
-      found.set(type, {
-        type,
-        x: data.pt.x,
-        y: data.pt.y,
-        serverId: Number(data.serverId),
-        facilityId: String(data.id),
-        remainingText: String(item.timeLeftLabel?.string || ""),
-        underConstruction: visible2(item.buildingNode)
-      });
-    }
-    return found;
-  }
-  function createGatherFacility(env = globalThis) {
-    let running = false, cancelled = false, message = "준비", results = [], job = null, profession = null, facilityList = null;
-    const rejected = /* @__PURE__ */ new Set(), listRetriedTypes = /* @__PURE__ */ new Set();
-    const now = () => env.Date?.now?.() ?? Date.now();
-    const read3 = (type) => sceneNodes(env).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === type);
-    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled || env.TOPWAR_MARCH_LIVE_TEST?.running);
-    const safe = () => {
-      if (cancelled) throw Error("사용자 중지");
-      if (busy()) throw Error("다른 자동화 대기 중");
-    };
-    const wait = (ms) => new Promise((resolve) => env.setTimeout(resolve, ms));
-    async function until(check, reason, timeout = 1e4, retry = null) {
-      let nextNotice = now() + timeout;
-      for (; ; ) {
-        safe();
-        let value;
-        try {
-          value = check();
-        } catch (error) {
-          message = error.message + " · 다시 확인 중";
-        }
-        if (value) return value;
-        if (now() >= nextNotice) {
-          message = reason + " · 계속 대기 중";
-          if (retry) {
-            safe();
-            await retry();
-          }
-          nextNotice = now() + timeout;
-        }
-        await wait(150);
-      }
-    }
-    function marches() {
-      const ui = read3("NWorldMapUIMyMarchComponent");
-      const match = String(ui?.myMarchLabel?.string || "").match(/(\d+)\s*\/\s*(\d+)/);
-      if (!match || Number(match[2]) <= 0) throw Error("빈 대열 수를 확인하지 못했습니다");
-      const cells = (ui.cells || []).filter((c) => c?._marchId && c.node?.active !== false);
-      const ids = new Set(cells.map((c) => String(c._marchId)));
-      if (ids.size !== Number(match[1])) throw Error("내 출정 대열 목록 로딩 중 · 잠시 후 다시 실행해 주세요");
-      return { used: Number(match[1]), max: Number(match[2]), ids, cells };
-    }
-    function newMarch(before, target) {
-      let current;
-      try {
-        current = marches();
-      } catch {
-        return null;
-      }
-      const fresh = current.cells.filter((c) => !before.ids.has(String(c._marchId)));
-      for (const cell of fresh) {
-        const march = cell.getMarchInfo?.(cell._marchId);
-        if (march && Number(march.target_tx) === target.x && Number(march.target_ty) === target.y)
-          return String(cell._marchId);
-      }
-      return null;
-    }
-    async function closePopup() {
-      const popup = read3("NWorldResourcePopup");
-      if (!popup) return;
-      if (typeof popup.close !== "function") throw Error("자원 팝업을 닫을 수 없습니다");
-      safe();
-      popup.close();
-      await until(() => !read3("NWorldResourcePopup"), "자원 팝업 닫기 실패");
-    }
-    async function move(target, scale = 1) {
-      safe();
-      const result = await env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
-        serverId: target.serverId,
-        scale,
-        collectCache: false,
-        maxRetries: 0,
-        wait901Timeout: 3500
-      });
-      safe();
-      if (result?.ok && result.source === "network901") return;
-      const alreadyLoaded = result?.reason === "no network 901 and no cache objects" && Number(result.actualServerId) === target.serverId;
-      if (!alreadyLoaded) throw Error("지도 이동 확인 실패");
-    }
-    async function open(target) {
-      await closePopup();
-      await move(target);
-      safe();
-      env.TOPWAR.clickCanvasCenter();
-      const deadline = now() + 3e4;
-      const popup = await until(() => read3("NWorldResourcePopup") || now() >= deadline, "자원지 팝업 대기");
-      if (popup === true) return null;
-      return resourcePopupMatches(popup, target) ? popup : null;
-    }
-    function emitButton(node, handler, customData) {
-      const button = node?.getComponent?.(env.cc.Button);
-      const events = button?.clickEvents?.filter((e) => e.handler === handler && (customData == null || String(e.customEventData ?? "") === customData));
-      if (!visible2(node) || button?.interactable === false || events?.length !== 1)
-        throw Error(`${handler}: 활성 버튼 연결 확인 실패`);
-      safe();
-      env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
-    }
-    async function closeFacilityList() {
-      const list = read3("ProfessionTowerListPrefabNew");
-      if (!list) return;
-      if (typeof list.close !== "function") throw Error("시설 목록 닫기 연결 확인 실패");
-      safe();
-      list.close();
-      await until(() => !read3("ProfessionTowerListPrefabNew"), "시설 목록 닫기 대기");
-    }
-    async function refreshOwnedFacilities(keepOpen = false) {
-      safe();
-      message = "내 시설 목록 갱신";
-      await closePopup();
-      facilityList = { checked: false, types: [], openMethod: "ALREADY_OPEN" };
-      if (!read3("ProfessionTowerListPrefabNew")) {
-        const world = read3("NWorldMapUIComponent");
-        if (typeof world?.onBtnTowerListClick !== "function") throw Error("필드 건물 목록 입구 확인 실패");
-        const buttons = sceneNodes(env, world.node).filter((n) => {
-          const b = n.getComponent?.(env.cc.Button);
-          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onBtnTowerListClick");
-        });
-        safe();
-        if (buttons.length === 1) {
-          facilityList.openMethod = "BUTTON";
-          emitButton(buttons[0], "onBtnTowerListClick");
-        } else if (!buttons.length) {
-          facilityList.openMethod = "HANDLER_WHEN_HIDDEN";
-          world.onBtnTowerListClick();
-        } else throw Error("시설 명단 버튼을 하나로 확인하지 못했습니다");
-      }
-      const list = await until(() => read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 열기 실패");
-      message = "시설 명단 열림 · 서버 목록 확인 중";
-      const content = list.content;
-      if (!content || typeof content.safetyDestroyAllChildren !== "function" || typeof list.initData !== "function" || typeof list.close !== "function")
-        throw Error("시설 목록 갱신 연결 확인 실패");
-      const original = content.safetyDestroyAllChildren;
-      let rendered = false;
-      const observeRender = function(...args) {
-        const value = original.apply(this, args);
-        rendered = true;
-        return value;
-      };
-      content.safetyDestroyAllChildren = observeRender;
-      try {
-        safe();
-        list.initData();
-        await until(() => rendered, "서버 시설 목록 갱신 확인 실패", 1e4, () => list.initData());
-        await wait(200);
-        safe();
-        const items = sceneNodes(env, content).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ProfessionTowerItemNew");
-        const actual = ownedResourceFacilities(items);
-        facilityList = { ...facilityList, checked: true, checkedAt: now(), types: [...actual.keys()] };
-        return actual;
-      } finally {
-        if (content.safetyDestroyAllChildren === observeRender) content.safetyDestroyAllChildren = original;
-        if (!cancelled && !keepOpen && typeof list.close === "function") {
-          safe();
-          list.close();
-          await until(() => !read3("ProfessionTowerListPrefabNew"), "필드 건물 목록 닫기 실패");
-        }
-      }
-    }
-    function skipExisting(resource, facility) {
-      if (results.some((r) => r.type === resource.type)) return;
-      results.push({
-        name: resource.name,
-        type: resource.type,
-        status: "ALREADY_EXISTS",
-        x: facility.x,
-        y: facility.y,
-        facilityId: facility.facilityId,
-        underConstruction: facility.underConstruction,
-        profession: "MM"
-      });
-    }
-    async function dispatch(target, resource, popup = null) {
-      const before = marches();
-      if (before.used >= before.max) {
-        message = "빈 대열 대기 중";
-        await until(() => {
-          const q = marches();
-          return q.used < q.max;
-        }, "빈 대열 대기");
-        return dispatch(target, resource);
-      }
-      popup ||= await open(target);
-      if (!resourcePopupMatches(popup, target, resource.type)) return false;
-      const findBuild = (current) => sceneNodes(env, current.node).find((n) => {
-        const b = n.getComponent?.(env.cc.Button);
-        return b?.clickEvents?.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
-      });
-      let build = findBuild(popup);
-      if (!build && !listRetriedTypes.has(resource.type)) {
-        listRetriedTypes.add(resource.type);
-        const actual = await refreshOwnedFacilities();
-        if (actual.has(resource.type)) {
-          skipExisting(resource, actual.get(resource.type));
-          return true;
-        }
-        popup = await open(target);
-        if (!resourcePopupMatches(popup, target, resource.type)) return false;
-        build = findBuild(popup);
-      }
-      if (!build) return false;
-      emitButton(build, "onAttackBtnClick", "1");
-      const panel = await until(() => read3("BattleEmPanel"), "시설 병력 설정 화면 확인 실패");
-      await until(
-        () => read3("BattleEmPanel") === panel && isFacilityDeployment(env, panel),
-        "시설 건설 화면 확인 실패 · 직업과 출전 화면을 확인해 주세요",
-        8e3
-      );
-      return quickDispatch(panel, before, target, resource, "BUILD");
-    }
-    async function quickDispatch(panel, before, target, resource, action) {
-      const preexisting = new Set(facilityCostConfirmButtons(env));
-      const accepted = /* @__PURE__ */ new Set();
-      function confirmCost() {
-        if (action !== "BUILD") return false;
-        const buttons = facilityCostConfirmButtons(env).filter((n) => !preexisting.has(n) && !accepted.has(n));
-        if (!buttons.length) return false;
-        if (buttons.length !== 1 || accepted.size) throw Error("시설 건설 확인창이 반복되거나 여러 개여서 재확인 필요");
-        const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents.find((e) => e.handler === "OnSureClick");
-        safe();
-        accepted.add(button);
-        message = `${resource.name} · 건설 비용 확인`;
-        emitButton(button, event.handler, String(event.customEventData ?? ""));
-        return true;
-      }
-      const quick = await until(() => {
-        const buttons = sceneNodes(env, panel.node).filter((n) => n.name === "quickArmyNode" && n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onClick"));
-        return buttons.length === 1 && buttons[0];
-      }, "빠른 출정 버튼 확인 실패");
-      message = `${resource.name} · 빠른 출정`;
-      emitButton(quick, "onClick");
-      await wait(1e3);
-      safe();
-      const alreadyConfirmed = confirmCost();
-      let id = newMarch(before, target);
-      if (!id && !alreadyConfirmed && read3("BattleEmPanel") === panel) {
-        await until(
-          () => panel.getBattleParams?.()?.armyListNew?.some((unit) => Number(unit.armyNum) > 0),
-          "빠른 출정 병력 편성 확인 실패"
-        );
-        await until(
-          () => visible2(panel.fightNode) && panel.fightNode.getComponent?.(env.cc.Button)?.interactable !== false,
-          "출정 버튼 준비 대기"
-        );
-        emitButton(panel.fightNode, "StartFight");
-      }
-      let closedAt;
-      id ||= await until(
-        () => {
-          confirmCost();
-          if (read3("BattleEmPanel") || facilityCostConfirmButtons(env).length) {
-            closedAt = null;
-            return false;
-          }
-          const found = newMarch(before, target);
-          if (found || action !== "BUILD") return found;
-          closedAt ??= now();
-          if (now() - closedAt < 2e4) return false;
-          const current = marches();
-          return current.cells.some((c) => {
-            if (before.ids.has(String(c._marchId))) return false;
-            const info = c.getMarchInfo?.(c._marchId);
-            return info?.target_tx == null || info?.target_ty == null;
-          }) ? false : "NO_MARCH";
-        },
-        `${resource.name}: 파견 결과 미확인 · 중복 파견 없이 결과 대기`,
-        15e3
-      );
-      if (id === "NO_MARCH") {
-        const actual = await refreshOwnedFacilities();
-        if (!actual.has(resource.type)) return false;
-        skipExisting(resource, actual.get(resource.type));
-        return true;
-      }
-      results.push({
-        resourceKey: target.resourceKey,
-        name: resource.name,
-        type: resource.type,
-        x: target.x,
-        y: target.y,
-        marchId: String(id),
-        status: "DISPATCH_CONFIRMED",
-        profession: profession?.role,
-        action,
-        troopMode: "GAME_QUICK_DEPLOY",
-        constructionCostConfirmed: accepted.size === 1
-      });
-      return true;
-    }
-    function labels(root) {
-      return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
-    }
-    async function runCE() {
-      const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
-      safe();
-      if (!world?.ok) throw Error("CE 월드맵 진입 실패");
-      const initial = marches();
-      if (initial.used >= initial.max) throw Error("빈 대열 대기");
-      message = "CE · 시스템 건물 메시지 확인";
-      if (!read3("TLChatMainPrefab")) {
-        const chat2 = read3("MainUIChatCompent");
-        const buttons = sceneNodes(env, chat2?.node).filter((n) => n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onOpenChat"));
-        if (buttons.length !== 1) throw Error("채팅 입구를 하나로 확인하지 못했습니다");
-        emitButton(buttons[0], "onOpenChat");
-      }
-      const chat = await until(() => read3("TLChatMainPrefab"), "채팅 화면 진입 실패");
-      const header = await until(() => read3("TLChatHeadListPrefab"), "채팅 탭 확인 실패");
-      if (Number(header.currChannel) !== 98) {
-        const toggle = header.mainToggles?.find((t) => t.node?.name === "system");
-        safe();
-        if (toggle && typeof header.onClickMainToggle === "function") header.onClickMainToggle(toggle, 98);
-        else if (typeof header.onClickSubToggle === "function") header.onClickSubToggle(null, "98");
-        else throw Error("시스템 탭 전환 기능 확인 실패");
-      }
-      await until(() => Number(header.currChannel) === 98, "시스템 탭 선택 확인 실패");
-      const record = await until(() => read3("NAllianceRecordChatView"), "시스템 건물 메시지 목록 확인 실패");
-      if (record.filterPanel && typeof record.filterToggleClick === "function") {
-        if (!visible2(record.filterPanel)) {
-          safe();
-          record.filterToggleClick();
-          await wait(150);
-        }
-        const building = sceneNodes(env, record.filterPanel).find((n) => {
-          const b = n.getComponent?.(env.cc.Button);
-          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels(n).some((t) => /^(건물|건물메시지)$/.test(t));
-        });
-        if (building) emitButton(building, "onToggle");
-        if (visible2(record.filterPanel)) {
-          safe();
-          record.filterToggleClick();
-        }
-      }
-      const target = await until(() => {
-        const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
-        for (const cell of rows) {
-          const text = labels(cell.node).join(" ");
-          if (!/오딘/.test(text) || !/시설/.test(text)) continue;
-          const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
-          if (positions.length !== 1) continue;
-          const serverId = Number(env.TOPWAR.range?.()?.k);
-          if (!(serverId > 0)) throw Error("현재 서버 확인 실패");
-          return { x: Number(positions[0]._targetX), y: Number(positions[0]._targetY), serverId, position: positions[0] };
-        }
-        return null;
-      }, "현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다");
-      safe();
-      target.position.posClick(null, "0");
-      if (typeof chat.closeClick !== "function") throw Error("채팅 닫기 기능 확인 실패");
-      safe();
-      chat.closeClick();
-      await until(() => !read3("TLChatMainPrefab"), "채팅 닫기 실패");
-      await move(target);
-      safe();
-      env.TOPWAR.clickCanvasCenter();
-      const popup = await until(() => sceneNodes(env).flatMap((n) => n._components || []).find((c) => {
-        const tile = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
-        return c.ownerDialogFrame && visible2(c.node) && Number(tile?.type ?? tile?.pointType) === 24 && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
-      }), "오딘 시설 팝업 위치 확인 실패");
-      const gather = sceneNodes(env, popup.node).filter((n) => {
-        const b = n.getComponent?.(env.cc.Button);
-        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
-      });
-      if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
-      const before = marches();
-      if (before.used >= before.max) throw Error("빈 대열 대기");
-      const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
-      emitButton(gather[0], event.handler, String(event.customEventData ?? ""));
-      const panel = await until(() => read3("BattleEmPanel"), "오딘 채집 병력 설정 화면 확인 실패");
-      await until(() => {
-        const tips = sceneNodes(env, panel.node).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === "MarchBattleTipsComponent");
-        return tips && !isFacilityDeployment(env, panel);
-      }, "시설 채집용 출전 화면 확인 실패");
-      await quickDispatch(panel, before, target, RESOURCE_TYPES.find((r) => r.type === 20), "GATHER");
-      message = "CE · 오딘 시설 채집 파견 확인 완료";
-    }
-    async function detectProfession() {
-      message = "사관학교 직업 확인";
-      const base = await env.TOPWAR_NAV.goto("BASE", { timeout: 15e3 });
-      safe();
-      if (!base?.ok) throw Error("직업 확인을 위한 기지 진입 실패");
-      if (!read3("ProfessionTalentMainNew")) {
-        const entries = sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "BuildingItem" && Number(c.GroupId ?? c._GroupId) === 7700 && typeof c.ProfessionTalentNewClick === "function");
-        if (entries.length !== 1) throw Error("사관학교 입구를 하나로 확인하지 못했습니다");
-        safe();
-        entries[0].ProfessionTalentNewClick();
-      }
-      const academy = await until(() => read3("ProfessionTalentMainNew"), "사관학교 화면 확인 실패");
-      const value = await until(() => {
-        const cell = academy.contentNode?.getChildByName?.("cell1")?.getComponent?.("ProfessionTalentMainItem");
-        return readProfessionCell(cell);
-      }, "사관학교 두 번째 항목의 직업명을 읽지 못했습니다");
-      if (typeof academy.close !== "function") throw Error("사관학교 닫기 기능 확인 실패");
-      safe();
-      academy.close();
-      await until(() => !read3("ProfessionTalentMainNew"), "사관학교 닫기 실패");
-      return value;
-    }
-    async function locateHome(baseReady = false) {
-      message = "기지 진입 → 월드 중심 복귀";
-      if (!baseReady) {
-        const base = await env.TOPWAR_NAV.goto("BASE", { timeout: 15e3 });
-        safe();
-        if (!base?.ok) throw Error("기지 진입 실패");
-      }
-      const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
-      safe();
-      if (!world?.ok) throw Error("월드맵 복귀 실패");
-      await wait(600);
-      safe();
-      env.TOPWAR.clickCanvasCenter();
-      const found = await until(() => {
-        const entries = sceneNodes(env).flatMap((n) => n._components || []).map((component) => ({
-          component,
-          tile: component.tileInfo
-        })).filter(({ component, tile }) => env.cc.js.getClassName(component) === "NWorldCityPopup" && component.ownerDialogFrame && typeof component.close === "function" && Number(tile?.type ?? tile?.pointType) === 1 && Number.isInteger(tile?.tileX) && Number.isInteger(tile?.tileY) && Number(tile?.serverId) > 0);
-        const coordinates = new Set(entries.map(({ tile }) => `${tile.serverId}:${tile.tileX}:${tile.tileY}`));
-        return coordinates.size === 1 && entries[0];
-      }, "월드 중심의 내 기지 좌표를 확인하지 못했습니다");
-      const home = {
-        x: found.tile.tileX,
-        y: found.tile.tileY,
-        serverId: Number(found.tile.serverId),
-        playerId: found.tile.extData?.pid == null ? null : String(found.tile.extData.pid)
-      };
-      safe();
-      found.component.close();
-      await until(() => !visible2(found.component.node), "기지 팝업 닫기 실패");
-      return home;
-    }
-    async function targetBuildEvidence(result, home, current) {
-      const cell = current.cells.find((c) => String(c._marchId) === result.marchId);
-      const march = cell?.getMarchInfo?.(cell._marchId);
-      if (march && (Number(march.returnStartTime) > 0 && Number(march.returnStartTime) <= now() / 1e3 || Number(march.target_tx) === home.x && Number(march.target_ty) === home.y))
-        return "RETURNING_WITHOUT_FACILITY";
-      if (march && typeof cell.checkMarchGathering === "function" && cell.checkMarchGathering(march))
-        return "GATHERING_WITHOUT_OWN_FACILITY";
-      await move({ x: result.x, y: result.y, serverId: home.serverId });
-      const towers = sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "NWorldModelTower");
-      for (const tower of towers) {
-        const tile = tower._tileInfo;
-        if (Number(tile?.type) !== 24 || Number(tile.serverId) !== home.serverId || Number(tile.tileX) !== result.x || Number(tile.tileY) !== result.y || !tile.extData?.id) continue;
-        const owner = tile.extData.pid;
-        if (home.playerId && owner != null && !zero(owner))
-          return String(owner) === home.playerId ? null : "OTHER_PLAYER_FACILITY";
-        return "TOWER_WITHOUT_OWN_LIST_ENTRY";
-      }
-      return null;
-    }
-    const learnedTypes = /* @__PURE__ */ new Map();
-    async function run() {
-      safe();
-      if (!env.TOPWAR?.moveMapToStableUnified || !env.TOPWAR?.clickCanvasCenter || !env.TOPWAR_NAV?.goto)
-        throw Error("지도 이동 도구 준비 전");
-      if (read3("BattleEmPanel")) throw Error("열린 병력 설정 화면을 먼저 닫아 주세요");
-      await closePopup();
-      profession ||= await detectProfession();
-      if (profession.role === "CE") {
-        await runCE();
-        return;
-      }
-      const since = now() - 1e3;
-      const home = await locateHome(false);
-      const existing = await refreshOwnedFacilities();
-      const completed = /* @__PURE__ */ new Set([...existing.keys(), ...results.filter((r) => r.status === "DISPATCH_CONFIRMED").map((r) => r.type)]);
-      for (const resource of RESOURCE_TYPES) if (existing.has(resource.type)) skipExisting(resource, existing.get(resource.type));
-      if (existing.size === 3) {
-        message = "시설 3종 확인 완료";
-        return;
-      }
-      const types = resourceTypeIndex(env, learnedTypes);
-      const missingObserved = /* @__PURE__ */ new Map();
-      for (; ; ) {
-        safe();
-        await closeFacilityList();
-        if (completed.size < 3) {
-          message = "기지 주변 미보유 자원 확인";
-          await move(home, 0.27);
-        }
-        const targets = completed.size === 3 ? [] : nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter((target) => {
-          const type = types.get(target.itemId);
-          return !rejected.has(target.resourceKey) && !!target.itemId && (type == null || RESOURCE_TYPES.some((r) => r.type === type) && !completed.has(type));
-        }).sort((a, b) => Number(!types.has(a.itemId)) - Number(!types.has(b.itemId)));
-        let unknownChecked = false;
-        for (let index = 0; index < targets.length && completed.size < 3; index++) {
-          const target = targets[index], knownType = types.get(target.itemId);
-          if (knownType != null && (!RESOURCE_TYPES.some((r) => r.type === knownType) || completed.has(knownType))) continue;
-          if (knownType == null) {
-            if (unknownChecked) continue;
-            unknownChecked = true;
-          }
-          const queue = await until(() => marches(), "대열 정보 갱신 대기");
-          if (queue.used >= queue.max) {
-            message = "빈 대열 대기 중";
-            break;
-          }
-          safe();
-          message = "미보유 자원 후보 확인 " + (index + 1) + "/" + targets.length;
-          const popup = await open(target);
-          if (!popup) {
-            rejected.add(target.resourceKey);
-            await closePopup();
-            continue;
-          }
-          const type = Number(popup._resInfo?.type);
-          if (target.itemId && Number.isFinite(type)) {
-            learnedTypes.set(target.itemId, type);
-            types.set(target.itemId, type);
-          }
-          const resource = RESOURCE_TYPES.find((r) => r.type === type);
-          if (resource && !completed.has(type)) {
-            message = resource.name + " 시설 파견 준비";
-            if (await dispatch(target, resource, popup)) completed.add(type);
-            else {
-              rejected.add(target.resourceKey);
-              message = resource.name + " · 건설 불가 자원 제외, 다음 후보 확인";
-              await closePopup();
-            }
-          } else await closePopup();
-        }
-        if (completed.size === 3 || results.some((r) => r.status === "DISPATCH_CONFIRMED" && !facilityList?.types.includes(r.type))) {
-          for (; ; ) {
-            const actual = await refreshOwnedFacilities(true);
-            for (const resource of RESOURCE_TYPES) {
-              if (actual.has(resource.type)) {
-                completed.add(resource.type);
-                skipExisting(resource, actual.get(resource.type));
-              } else if (results.some((r) => r.type === resource.type && r.status === "ALREADY_EXISTS")) {
-                results = results.filter((r) => r.type !== resource.type);
-                completed.delete(resource.type);
-              }
-            }
-            if (RESOURCE_TYPES.every((r) => actual.has(r.type))) {
-              await closeFacilityList();
-              message = "시설 3종 명단 확인 완료";
-              return;
-            }
-            const current = await until(() => marches(), "대열 정보 갱신 대기");
-            let lost = false;
-            for (const result of results.filter((r) => r.status === "DISPATCH_CONFIRMED")) {
-              if (actual.has(result.type)) {
-                missingObserved.delete(result.type);
-                continue;
-              }
-              if (!missingObserved.has(result.type)) {
-                missingObserved.set(result.type, now());
-                continue;
-              }
-              if (now() - missingObserved.get(result.type) < 2e4) continue;
-              const evidence = current.ids.has(result.marchId) ? await targetBuildEvidence(result, home, current) : "MARCH_ENDED_WITHOUT_FACILITY";
-              if (!evidence) continue;
-              rejected.add(result.resourceKey);
-              results = results.filter((r) => r !== result);
-              completed.delete(result.type);
-              missingObserved.delete(result.type);
-              message = result.name + " · 내 시설 건설 실패 확인, 다른 자원지 선택";
-              lost = true;
-            }
-            if (lost) {
-              await closeFacilityList();
-              break;
-            }
-            if (completed.size < 3 && current.used < current.max) {
-              await wait(1e4);
-              break;
-            }
-            message = "파견 진행 중 · 실제 시설 명단 반영 대기";
-            await wait(1e4);
-            safe();
-          }
-        } else {
-          message = "다음 미점유 자원 대기 · 실패한 자원지는 제외";
-          await wait(1e4);
-          safe();
-        }
-      }
-    }
-    return {
-      start() {
-        if (running) return job;
-        running = true;
-        cancelled = false;
-        rejected.clear();
-        listRetriedTypes.clear();
-        results = [];
-        profession = null;
-        facilityList = null;
-        job = (async () => {
-          while (!cancelled) {
-            try {
-              await run();
-              return;
-            } catch (error) {
-              if (cancelled) return;
-              message = error.message + " · 재확인 대기 중";
-              await wait(3e3);
-            }
-          }
-        })().finally(() => {
-          running = false;
-        });
-        return job;
-      },
-      stop(reason = "사용자 중지") {
-        cancelled = true;
-        message = reason;
-      },
-      state: () => ({ running, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
-    };
-  }
-  function installGatherFacility(env = globalThis) {
-    if (env.TOPWAR_GATHER_FACILITY) return env.TOPWAR_GATHER_FACILITY;
-    const api = createGatherFacility(env);
-    return env.TOPWAR_GATHER_FACILITY = api;
-  }
-
-  // unified/src/features/gather-facility/settings.js
+  // src/features/gather-facility/settings.js
   function createGatherFacilitySettings() {
     const api = installGatherFacility();
     const root = document.createElement("section");
@@ -75689,258 +76288,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return root;
   }
 
-  // unified/src/features/titan-map/runtime.js
-  var POPUP = "WorldTiTanBlessingTreasurePop";
-  var visible3 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
-  var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible3(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
-  function inspectTitanScene(env) {
-    const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const components3 = [], popups = [], closers = [], frames = [];
-    while (stack.length && seen.size < 6e4) {
-      const n = stack.pop();
-      if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
-      seen.add(n);
-      if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible3));
-      for (const c of n._components || []) {
-        if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
-        const type = env.cc?.js?.getClassName?.(c);
-        if (type === "DialogFrameComponent") frames.push(c);
-        if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) || type === "NWorldUIActBtn" && isTitanMapIcon(c)))
-          components3.push({ type, c });
-      }
-      stack.push(...n.children || []);
-    }
-    return { components: components3, popups, closers, frames, sceneName: scene?.name || "" };
-  }
-  function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
-    let enabled = false, timer = null, pending = null, count = 0, message = "꺼짐";
-    let nextSearchAt = 0;
-    let navigation = null, generation = 0, unconfirmed = 0;
-    let worldPrepared = false;
-    const cleanup = createWindowCleanup(env);
-    const receipts = /* @__PURE__ */ new Map();
-    const visited = /* @__PURE__ */ new Set();
-    const now = () => env.Date?.now?.() ?? Date.now();
-    const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running);
-    function off(reason = "꺼짐") {
-      enabled = false;
-      message = reason;
-      pending = null;
-      generation++;
-      navigation = null;
-      if (timer !== null) env.clearInterval(timer);
-      timer = null;
-    }
-    function remember(key) {
-      visited.add(key);
-      if (visited.size > 1e3) visited.delete(visited.values().next().value);
-    }
-    function tick() {
-      if (!enabled) return;
-      try {
-        if (busy()) {
-          if (pending) off("다른 조사 실행으로 중지");
-          else message = "다른 조사 종료 대기";
-          return;
-        }
-        const { components: components3, popups, closers = [], frames = [], sceneName } = inspect();
-        const panels = components3.filter((v) => v.type === POPUP).map((v) => v.c);
-        const panel = panels[0];
-        const units = components3.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
-        for (const [uuid, receipt] of receipts) {
-          const record = receipt.panel?._activityCfg?.extra?.rec_other_record;
-          const received = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible3(c.receivedNode)));
-          if (received) {
-            count++;
-            receipts.delete(uuid);
-          } else if (now() > receipt.deadline) {
-            unconfirmed++;
-            receipts.delete(uuid);
-          }
-        }
-        if (navigation) return;
-        if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
-          off("월드 화면에서 ON을 눌러주세요");
-          return;
-        }
-        const navState = env.TOPWAR_NAV?.detect?.()?.state;
-        const hasSceneContext = sceneName !== void 0 || !!env.TOPWAR_NAV;
-        if (!env.titanMapWorldOnly && hasSceneContext && !cleanup.step({ panels, closers, frames, popups }, worldPrepared ? panel : null)) {
-          message = "열린 창 닫고 월드맵 준비 중";
-          return;
-        }
-        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
-        if (hasSceneContext && (!worldPrepared || (navState ? navState !== "WORLD" : sceneName !== "NWorldMap"))) {
-          if (typeof env.TOPWAR_NAV?.goto !== "function") return off("월드맵 이동 도구 준비 전");
-          const run = generation;
-          message = "월드맵으로 이동 중";
-          pending = null;
-          const job = Promise.resolve().then(() => {
-            if (!enabled || generation !== run) return;
-            return env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
-          }).then((result) => {
-            if (!enabled || generation !== run) return;
-            const arrived = env.TOPWAR_NAV?.detect?.()?.state;
-            if (!result?.ok || arrived && arrived !== "WORLD") off("월드맵 이동 실패 · 실제 월드 화면 확인 필요");
-            else {
-              worldPrepared = true;
-              message = "월드맵 진입 완료 · 지도 탐색 시작";
-            }
-          }).catch((error) => {
-            if (enabled && generation === run) off(`월드맵 이동 실패: ${error.message}`);
-          }).finally(() => {
-            if (navigation === job) navigation = null;
-          });
-          navigation = job;
-          return;
-        }
-        if (panel) {
-          if (popups.length > 1) {
-            message = "다른 창을 닫으면 계속합니다";
-            return;
-          }
-          const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
-          if (!ext?.uuid || !extra) return off("지도 정보 확인 실패");
-          if (pending?.source === "icon" && Number(panel._activityCfg.id) !== pending.activityId)
-            return off("찾은 지도와 수령창 이벤트가 달라 중지");
-          if (pending && pending.source !== "icon" && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
-            return off("이동한 지도와 수령창 위치가 달라 중지");
-          const uuid = String(ext.uuid);
-          const inFlight = receipts.get(uuid);
-          if (inFlight && now() < inFlight.closeAfter) return;
-          if (extra.rec_other_record?.[uuid] || visible3(panel.btnRewarded) || visible3(panel.selfTip) || visited.has(uuid)) {
-            message = "이미 처리했거나 내 지도 · 새 지도 대기";
-            panel.close();
-            pending = null;
-            nextSearchAt = now();
-            return;
-          }
-          if (!(Number(extra.left) > 0)) return off("이벤트 수령 가능 횟수가 없어 중지");
-          if (!(Number(ext.receive_max) > Number(ext.receive_cnt))) {
-            remember(uuid);
-            message = "소진된 지도 · 다음 지도 대기";
-            panel.close();
-            pending = null;
-            nextSearchAt = now();
-            return;
-          }
-          const remaining = String(panel.labEndTime?.string || "");
-          if (/^0+(:0+)*$/.test(remaining.trim())) return off("만료된 지도");
-          if (!visible3(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
-            return off("수령 버튼을 확인하지 못했습니다");
-          remember(uuid);
-          receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
-          pending = null;
-          nextSearchAt = now();
-          message = "수령 요청 · 다음 지도 계속 탐색";
-          panel.onGetRewardClick();
-          return;
-        }
-        if (popups.length) {
-          message = "열린 창을 닫으면 계속합니다";
-          return;
-        }
-        if (pending) {
-          if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
-          if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 20) {
-            if (!units.some((c) => visible3(c.mainNode))) {
-              message = "지도 찾기 응답·지도 표시 대기";
-              return;
-            }
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
-            pending.clicks++;
-            pending.clickAt = now() + 400;
-            pending.stage = "popup";
-            message = "지도 선택 · 수령창 대기";
-            env.TOPWAR.clickCanvasCenter();
-          } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
-            if (!units.some((c) => visible3(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
-            pending.stage = "popup";
-            message = "지도 선택 · 수령창 대기";
-            env.TOPWAR.clickCanvasCenter();
-          }
-          return;
-        }
-        if (now() < nextSearchAt) {
-          message = "다음 지도 검색 대기";
-          return;
-        }
-        const icon = components3.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
-        if (icon) {
-          pending = {
-            source: "icon",
-            stage: "move",
-            activityId: Number(icon._activityId),
-            clicks: 0,
-            clickAt: now() + 400,
-            deadline: now() + 15e3
-          };
-          message = "타이탄 지도 아이콘 클릭 · 지도 찾는 중";
-          icon.onBtnClick();
-          return;
-        }
-        const tip = components3.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible3(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
-        if (!tip) {
-          message = "보물 지도 아이콘 대기";
-          return;
-        }
-        const d = tip._data, x = Number(d.x), y = Number(d.y);
-        if (!Number.isFinite(x) || !Number.isFinite(y)) return off("지도 좌표 확인 실패");
-        const key = `tip:${x}:${y}:${d.endTime}`;
-        if (visited.has(key)) {
-          message = "다음 지도 아이콘 대기";
-          return;
-        }
-        remember(key);
-        pending = { stage: "move", x, y, clickAt: now() + 400, deadline: now() + 12e3 };
-        message = "보물 지도 위치로 이동 중";
-        tip.onJumpToClick();
-      } catch (error) {
-        off(`오류로 중지: ${error.message}`);
-      }
-    }
-    return {
-      on() {
-        if (enabled) return;
-        env.TOPWAR_GIFT_BOX_AUTO?.off?.("지도먹기 시작으로 OFF");
-        enabled = true;
-        generation++;
-        worldPrepared = false;
-        cleanup.reset();
-        message = "월드맵·지도 확인 중";
-        timer = env.setInterval(tick, 200);
-        tick();
-      },
-      off,
-      tick,
-      state: () => ({
-        version: 4,
-        enabled,
-        message,
-        count,
-        waiting: receipts.size,
-        unconfirmed,
-        stage: navigation ? "world" : pending?.stage || "idle"
-      })
-    };
-  }
-  function installTitanMapAutomation(env = globalThis) {
-    if (env.TOPWAR_TITAN_MAP_AUTO) return env.TOPWAR_TITAN_MAP_AUTO;
-    const api = createTitanMapAutomation(env);
-    const target = env.document;
-    if (target?.addEventListener) installUserInterruption(target, {
-      active: () => api.state().enabled,
-      stop: (event) => {
-        if (event.target?.closest?.("[data-titan-map-toggle]")) return;
-        if (event.target?.closest?.("#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]")) return;
-        api.off("사용자 조작으로 OFF");
-      }
-    });
-    return env.TOPWAR_TITAN_MAP_AUTO = api;
-  }
-
-  // unified/src/features/titan-map/settings.js
+  // src/features/titan-map/settings.js
   function createTitanMapSettings() {
     const api = installTitanMapAutomation();
     const root = document.createElement("section");
@@ -75986,7 +76334,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return root;
   }
 
-  // unified/src/features/trucks/hero-filter.js
+  // src/features/trucks/hero-filter.js
   var normalizeName = (value) => String(value || "").normalize("NFKC").replace(/[\s·ㆍ._-]/g, "").toLowerCase();
   var EXCLUDED_HERO_NAMES = Object.freeze([
     "겐조",
@@ -76094,7 +76442,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { allowed: true };
   }
 
-  // unified/src/features/trucks/navigation.js
+  // src/features/trucks/navigation.js
   var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var className = (cc2, c) => cc2.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name || "";
   function nodes(cc2) {
@@ -76166,13 +76514,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return list.length && list;
     }, "트럭 탭 로딩 시간 초과");
     const matches = toggles.filter((toggle2) => {
-      const stack = [toggle2.node], labels = [];
+      const stack = [toggle2.node], labels2 = [];
       while (stack.length) {
         const n = stack.pop();
-        for (const c of n?._components || []) if (typeof c.string === "string") labels.push(c.string.trim());
+        for (const c of n?._components || []) if (typeof c.string === "string") labels2.push(c.string.trim());
         stack.push(...n?.children || []);
       }
-      return labels.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
+      return labels2.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
     });
     if (matches.length !== 1) throw new Error("강탈 기록 탭을 하나로 확인하지 못했습니다. 해당 탭을 연 뒤 다시 시작하세요.");
     const toggle = matches[0];
@@ -76185,7 +76533,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return main;
   }
 
-  // unified/src/features/trucks/item-finder-ui.js
+  // src/features/trucks/item-finder-ui.js
   function styleItemFinder(card2, explanation) {
     card2.classList.add("tw-item-finder");
     const style = document.createElement("style");
@@ -76262,7 +76610,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     result.replaceChildren(message, metrics);
   }
 
-  // unified/src/features/trucks/item-share.js
+  // src/features/trucks/item-share.js
   var TRUCK_ITEM_IDS = Object.freeze({
     highCatalystId: 820016,
     mediumCatalystId: 820015,
@@ -76354,7 +76702,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { dispatched: true, key };
   }
 
-  // unified/src/features/trucks/scanner.js
+  // src/features/trucks/scanner.js
   var API_NAME = "TOPWAR_TRUCK_SCANNER";
   var SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
   var MAIN_PANEL = "TruckMainPanel";
@@ -76366,7 +76714,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function active(node) {
     return !!node && node.active !== false && node.activeInHierarchy !== false;
   }
-  function components(node) {
+  function components2(node) {
     return Array.isArray(node?._components) ? node._components : [];
   }
   function walk(root, limit = 12e3) {
@@ -76421,7 +76769,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } catch {
       }
     }
-    for (const component of components(node)) {
+    for (const component of components2(node)) {
       for (const key of ["string", "_string", "text", "_text"]) {
         try {
           const value = component?.[key];
@@ -76444,7 +76792,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const wanted = wantedName.toLowerCase();
     const rows = [];
     for (const node of walk(root, 500)) {
-      for (const component of components(node)) {
+      for (const component of components2(node)) {
         const name = componentName(component);
         let keys = [];
         try {
@@ -76466,7 +76814,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const wanted = wantedName.toLowerCase();
     const nodes2 = truckUiRoots(scene).flatMap((root) => walkVisible(root));
     for (const node of nodes2) {
-      const component = components(node).find((item) => {
+      const component = components2(node).find((item) => {
         const name = componentName(item).toLowerCase();
         return name === wanted || name.endsWith(wanted);
       });
@@ -76488,7 +76836,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         let current = report.parent;
         let fallback = null;
         for (let depth = 0; current && depth < 10; depth++, current = current.parent) {
-          if (String(current.name || "").includes(MAIN_PANEL) || components(current).some((c) => componentName(c).endsWith(MAIN_PANEL))) break;
+          if (String(current.name || "").includes(MAIN_PANEL) || components2(current).some((c) => componentName(c).endsWith(MAIN_PANEL))) break;
           if (/^trucknode$/i.test(String(current.name || ""))) fallback = current;
           if (/truck.*(?:panel|popup|detail)/i.test(String(current.name || ""))) {
             return { node: current, component: bestDataComponent(current, "truck"), matchedBy: "report-structure" };
@@ -76508,7 +76856,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     for (let depth = 0; scope?.parent && depth < 12; depth++) {
       const parent = scope.parent;
       if (/^(?:Home|UICanvas|PopLayer)$/i.test(String(parent.name || ""))) break;
-      if (walk(parent, 2500).some((node) => node !== detailNode && (String(node.name || "") === MAIN_PANEL || components(node).some((c) => componentName(c).endsWith(MAIN_PANEL))))) break;
+      if (walk(parent, 2500).some((node) => node !== detailNode && (String(node.name || "") === MAIN_PANEL || components2(node).some((c) => componentName(c).endsWith(MAIN_PANEL))))) break;
       scope = parent;
       if (/^UIFrame/i.test(String(scope.name || ""))) break;
     }
@@ -76757,7 +77105,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function itemDataValue(root, specificPattern, genericPattern = null) {
     for (const node of walk(root, 120)) {
-      for (const component of components(node)) {
+      for (const component of components2(node)) {
         const specific = findDeepValue(component, specificPattern, 3);
         if (specific != null) return specific;
         if (!genericPattern) continue;
@@ -76773,7 +77121,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function itemIconKey(root) {
     const candidates = [];
     for (const node of walk(root, 120)) {
-      for (const component of components(node)) {
+      for (const component of components2(node)) {
         const frame = component?._spriteFrame || component?.spriteFrame;
         if (!frame) continue;
         const value = frame.name || frame._name || frame._uuid || frame._native;
@@ -76847,7 +77195,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } catch {
       }
       if (button) return { node: current, button, method: "button" };
-      if (components(current).some((component) => Array.isArray(component?.clickEvents) && component.clickEvents.length)) {
+      if (components2(current).some((component) => Array.isArray(component?.clickEvents) && component.clickEvents.length)) {
         return { node: current, button: null, method: "component-events" };
       }
       if (!fallback && /truck|car|item|cell|role/i.test(String(current.name || ""))) fallback = current;
@@ -76882,7 +77230,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       cc2.Component.EventHandler.emitEvents(button.clickEvents, node);
       return "button.clickEvents";
     }
-    for (const component of components(node)) {
+    for (const component of components2(node)) {
       if (component?.clickEvents?.length && cc2?.Component?.EventHandler?.emitEvents) {
         cc2.Component.EventHandler.emitEvents(component.clickEvents, node);
         return `${componentName(component)}.clickEvents`;
@@ -77024,9 +77372,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const main = findPanel(MAIN_PANEL);
     let current = detail?.node;
     for (let depth = 0; current && depth < 12; depth++, current = current.parent) {
-      if (components(current).some((component) => componentName(component).endsWith(MAIN_PANEL))) break;
+      if (components2(current).some((component) => componentName(component).endsWith(MAIN_PANEL))) break;
       if (main && walk(current, 1200).includes(main.node)) break;
-      for (const component of components(current)) {
+      for (const component of components2(current)) {
         if (componentName(component).endsWith("DialogFrameComponent") && typeof component.close === "function") candidates.push(() => component.close());
       }
       if (current === scope) break;
@@ -77067,7 +77415,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     for (const node of nodes2) {
       const path = nodePath(node);
       if (!/truck|PopLayer|UIFrame/i.test(path)) continue;
-      const types = components(node).map(componentName);
+      const types = components2(node).map(componentName);
       let button;
       try {
         button = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
@@ -77161,7 +77509,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           state.stats.opened++;
           await waitForDetailStable(detail, settings.detailDelayMs);
           if (settings.mode === "items") {
-            const controller = components(detail.node).find((c) => c._truckInfo && typeof c.onBtnClickShare === "function");
+            const controller = components2(detail.node).find((c) => c._truckInfo && typeof c.onBtnClickShare === "function");
             const match = matchTruckItems(controller?._truckInfo?.lootRewardResult, settings);
             if (match.matched) {
               state.stats.itemMatches = (state.stats.itemMatches || 0) + 1;
@@ -77453,9 +77801,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return api;
   }
 
-  // unified/src/features/server-war/ranking.js
+  // src/features/server-war/ranking.js
   var ACTIVITY_ID = 20200326;
-  var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   async function selectGameToggle(cc2, toggle, selected, label) {
     if (selected()) return;
     if (!toggle?.node?.activeInHierarchy || toggle.interactable === false)
@@ -77473,7 +77821,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const index = events.indexOf(probe);
       if (index >= 0) events.splice(index, 1);
     }
-    await pause(150);
+    await pause2(150);
     if (selected()) return;
     if (!emitted) {
       if (typeof toggle._emitToggleEvents === "function") toggle._emitToggleEvents();
@@ -77485,7 +77833,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const until = Date.now() + 12e3;
     while (Date.now() < until) {
       if (selected()) return;
-      await pause(150);
+      await pause2(150);
     }
     throw new Error(`${label}: 선택 이벤트 후 화면이 전환되지 않았습니다. (checkEvents ${events.length}개)`);
   }
@@ -77583,7 +77931,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       while (Date.now() < until) {
         const value = fn();
         if (value) return value;
-        await pause(150);
+        await pause2(150);
       }
       throw new Error(message);
     };
@@ -77755,7 +78103,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     status.textContent = "서버전 개인랭킹 도구 연결 완료";
   }
 
-  // unified/src/features/quick-reward/client.js
+  // src/features/quick-reward/client.js
   var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var newWorkerId = () => globalThis.crypto?.randomUUID?.() || `qr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   function createDispatchClient(settings, {
@@ -77817,7 +78165,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
   }
 
-  // unified/src/features/quick-reward/runner.js
+  // src/features/quick-reward/runner.js
   function successfullyScanned(result) {
     if (result?.ok !== true || result.completed !== true || result.stopped || Number(result.failCount || 0) > 0) return false;
     if (result.skipped === true && result.scanMode === "fort-fast-empty") return true;
@@ -78084,7 +78432,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
   }
 
-  // unified/src/features/quick-reward/index.js
+  // src/features/quick-reward/index.js
   var KEY = "TOPWAR_QUICK_REWARD_DISPATCH_SETTINGS_V1";
   function read() {
     let saved;
@@ -78199,7 +78547,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
-  // unified/src/features/quick-reward/progress.js
+  // src/features/quick-reward/progress.js
   function serverProgressItems(detail = {}) {
     const completed = new Set(detail.completedServerIds || []);
     const failed = new Set(detail.failedServerIds || []);
@@ -78234,7 +78582,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       failed: "background:#48272b;border-color:#a34f59;color:#fecaca",
       pending: "background:#2d3440;border-color:#485261;color:#bac3d1"
     };
-    const labels = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
+    const labels2 = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
     const symbols = { current: "▶ ", completed: "✓ ", failed: "! ", pending: "" };
     const render = (detail = {}) => {
       const items = serverProgressItems(detail);
@@ -78249,7 +78597,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         chip.dataset.state = item.state;
         chip.setAttribute("role", "listitem");
         chip.textContent = `${symbols[item.state]}S${item.serverId}`;
-        chip.title = `서버 ${item.serverId} · ${labels[item.state]}`;
+        chip.title = `서버 ${item.serverId} · ${labels2[item.state]}`;
         chip.style.cssText = "display:inline-flex;align-items:center;border:1px solid;border-radius:4px;padding:4px 5px;font-size:10px;line-height:13px;white-space:nowrap;" + colors[item.state];
         if (item.state === "current") {
           chip.setAttribute("aria-current", "step");
@@ -78271,7 +78619,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
-  // unified/src/features/full-scan/index.js
+  // src/features/full-scan/index.js
   var KEY2 = "TOPWAR_FULL_SCAN_DISPATCH_SETTINGS_V1";
   function read2() {
     let saved;
@@ -78470,7 +78818,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     getProgress: () => window.TOPWAR_FULL_SCAN_DISPATCH?.progress?.()
   });
 
-  // unified/src/features/thief/progress.js
+  // src/features/thief/progress.js
   var finite = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
   var bounded = (value, max) => Math.min(max, Math.max(0, finite(value)));
   function thiefProgressSnapshot(state) {
@@ -78575,112 +78923,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return group;
   }
 
-  // unified/src/features/rewards/collect.js
-  var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  function components2() {
-    const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
-    while (stack.length && seen.size < 6e4) {
-      const n = stack.pop();
-      if (!n || seen.has(n)) continue;
-      seen.add(n);
-      if (n.activeInHierarchy !== false) out.push(...n._components || []);
-      stack.push(...n.children || []);
-    }
-    return out;
-  }
-  function rewardShareMatches(data, row) {
-    return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
-  }
-  var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
-  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read: read3 = components2, wait = pause2 }) {
-    const owned = () => read3().filter((c) => !before.has(c) && (c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData || (globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent"));
-    for (let attempt = 0; attempt < 12; attempt++) {
-      if (stopped() || busy()) return false;
-      const current = owned();
-      if (!current.length) return true;
-      for (const c of current.slice().reverse()) {
-        if (stopped() || busy()) return false;
-        if (c.node?.activeInHierarchy === false) continue;
-        const method = c._chatShareLinkData ? "close" : c._params?.addNode?.scriptName === "UserItemCityRewardTips" ? "onMaskCloseClick" : "onMaskNodeClick";
-        try {
-          if (typeof c[method] === "function") c[method]();
-        } catch {
-        }
-      }
-      await wait(250);
-    }
-    return !owned().length;
-  }
-  async function collectAndShareReward(row, channel, options) {
-    const before = new Set(components2());
-    try {
-      return await collectReward(row, channel, options);
-    } catch (error) {
-      if (options.stopped() || rewardAutomationBusy()) throw error;
-      options.status("수집 실패 · 열린 창 정리 중");
-      const cleaned = await cleanupRewardWindows(before, options);
-      error.canContinue = cleaned;
-      throw error;
-    }
-  }
-  async function collectReward(row, channel, { move, stopped, status, beforeClaim = () => {
-  } }) {
-    const safe = () => {
-      if (stopped()) throw new Error("자동수집 중지");
-      if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
-    };
-    async function until(read3, message) {
-      for (let i = 0; i < 60; i++) {
-        safe();
-        const value = read3();
-        if (value) return value;
-        await pause2(200);
-      }
-      throw new Error(message);
-    }
-    const api = globalThis.TOPWAR;
-    if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel || channel !== "공유 안 함" && !api?.clickNewChatListPanelButton)
-      throw new Error("보상 공유 기능이 준비되지 않았습니다.");
-    if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
-    const rewardPanel = () => components2().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
-    if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
-    safe();
-    status("보상 위치로 이동 중");
-    await move(row);
-    safe();
-    const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
-    api.clickCanvasCenter();
-    const button = await until(() => components2().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
-    safe();
-    if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
-    beforeClaim();
-    status("보상 수령 요청 중");
-    button.awardClick();
-    const received = await until(() => {
-      if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
-      return rewardPanel();
-    }, "수령 성공을 확인하지 못했습니다.");
-    await pause2(600);
-    safe();
-    received.onMaskCloseClick();
-    await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
-    if (channel === "공유 안 함") {
-      status("보상 수령 완료 · 공유 안 함");
-      return;
-    }
-    const share = await until(() => components2().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
-    safe();
-    status(`${channel} 공유 준비 중`);
-    share.awardClick();
-    const chat = await until(() => components2().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
-    safe();
-    if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
-    if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
-    await until(() => !api.findNewChatListPanel(), "공유 창이 닫히지 않았습니다.");
-    status(`수령 완료 · ${channel} 공유 요청 완료`);
-  }
-
-  // unified/src/features/rewards/index.js
+  // src/features/rewards/index.js
   var REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
   var rewardKey = (row) => `${row.serverId}:${row.cityReward.instanceId ?? `${row.x}:${row.y}:${row.cityReward.itemId}:${row.end}`}`;
   var SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
@@ -78824,6 +79067,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         await collectAndShareReward(row, channel.value, {
           move,
           stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+          onReceived: () => recordCityReward(rewardKey(row)),
           beforeClaim: () => localStorage.setItem(id, String(row.end)),
           status: (message) => {
             status.textContent = message;
@@ -79056,7 +79300,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return page;
   }
 
-  // unified/src/integration-ui/panel-position.js
+  // src/integration-ui/panel-position.js
   function edgePlacement(side, ratio, height, panelHeight) {
     const handleTop = Math.max(8, Math.min(Math.max(8, height - 80), ratio * height));
     return {
@@ -79168,7 +79412,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     syncOpen();
   }
 
-  // unified/src/features/auto-translate/runtime.js
+  // src/features/auto-translate/runtime.js
   var TRANSLATOR_LANGUAGES = [
     { value: "en", label: "English", code: "EN" },
     { value: "de", label: "Deutsch", code: "DE" },
@@ -80530,7 +80774,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return state;
   }
 
-  // unified/src/features/auto-translate/settings.js
+  // src/features/auto-translate/settings.js
   function createAutoTranslateSettings() {
     const root = document.createElement("section");
     root.style.cssText = "padding:10px;border:1px solid #38485d;border-radius:8px;background:#182331;color:#dce8f7";
@@ -80582,7 +80826,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     return root;
   }
 
-  // unified/src/integration-ui/memory-badge.js
+  // src/integration-ui/memory-badge.js
   function installMemoryBadge(panel) {
     document.getElementById("tw-all-memory-badge")?.remove();
     const gauge = panel.querySelector("#tw26-memory-gauge");
@@ -80604,7 +80848,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     }
   }
 
-  // unified/src/integration-ui/main.js
+  // src/integration-ui/main.js
   installQuickRewardDispatch();
   installFullScanDispatch();
   var PANEL_ID = "topwar-unified-control-panel-v26";
@@ -80702,7 +80946,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -80892,7 +81136,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const originalChildren = [...body.children];
     const tabs = document.createElement("nav");
     tabs.id = "tw-all-tabs";
-    for (const [name, label] of [["survey", "조사"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
+    for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
       const button = document.createElement("button");
       button.dataset.tab = name;
       button.textContent = label;
@@ -80911,6 +81155,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const map = document.createElement("section");
     map.className = "tw-all-page";
     map.dataset.page = "map";
+    const automation = servicePanel();
     map.append(createTitanMapSettings());
     map.append(createGiftBoxSettings());
     map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
@@ -80943,7 +81188,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       advanced.open = false;
       settings.append(advanced);
     }
-    body.replaceChildren(tabs, survey, createRewardsPage(), map, tools, settings);
+    body.replaceChildren(tabs, survey, automation, createRewardsPage(), map, tools, settings);
     setTab(localStorage.getItem(TAB_KEY) || "survey");
     console.info("[TopWar All-in-One] existing components connected to unified UI");
     return true;

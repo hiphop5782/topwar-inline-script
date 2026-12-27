@@ -74,7 +74,9 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
     task = job;
   }
   const expired = c => /^0+(:0+)*$/.test(String(c.timeLab?.string || '').trim());
+  let idle = false;
   function tick() {
+    idle = false;
     if (!enabled) return;
     try {
       if (busy()) return off('다른 조사 실행으로 중지');
@@ -154,7 +156,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
       }
       for (const [key, row] of queue) if (Number.isFinite(row.end) && row.end * 1000 <= now()) queue.delete(key);
       const target = [...queue.values()].find(row => (cooldowns.get(row.key) || 0) <= now());
-      if (!target) { message = receipts.size ? '부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색' : '다음 상자 대기 · 약 30초 간격으로 등장'; return; }
+      if (!target) { idle = true; message = receipts.size ? '부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색' : '다음 상자 대기 · 약 30초 간격으로 등장'; return; }
       if (!env.TOPWAR?.moveMapToStableUnified) return off('지도 이동 기능 준비 전');
       message = '상자 위치로 이동 중';
       run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
@@ -169,7 +171,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
       enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·상자 확인 중';
       timer = env.setInterval(tick, 200); tick();
     }, off, tick,
-    state: () => ({ enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
+    state: () => ({ idle: enabled && idle, enabled, message, count, unconfirmed, waiting: receipts.size, queued: queue.size })
   };
 }
 export function installGiftBoxAutomation(env = globalThis) {
@@ -178,7 +180,7 @@ export function installGiftBoxAutomation(env = globalThis) {
   if (env.document?.addEventListener) installUserInterruption(env.document, {
     active: () => api.state().enabled,
     stop: event => {
-      if (event.target?.closest?.('[data-gift-box-toggle]')) return;
+      if (event.target?.closest?.('[data-service-toggle]') || event.target?.closest?.('[data-gift-box-toggle]')) return;
       api.off('사용자 조작으로 OFF');
     }
   });

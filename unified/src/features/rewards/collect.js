@@ -48,7 +48,7 @@ export async function collectAndShareReward(row, channel, options) {
   }
 }
 
-async function collectReward(row, channel, { move, stopped, status, beforeClaim = () => {} }) {
+async function collectReward(row, channel, { move, stopped, status, onReceived, beforeClaim = () => {} }) {
   const safe = () => {
     if (stopped()) throw new Error("자동수집 중지");
     if (rewardAutomationBusy()) throw new Error("다른 조사가 실행되어 자동수집을 중단했습니다.");
@@ -77,6 +77,7 @@ async function collectReward(row, channel, { move, stopped, status, beforeClaim 
     if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
     return rewardPanel();
   }, "수령 성공을 확인하지 못했습니다.");
+  onReceived?.();
   await pause(600); safe(); received.onMaskCloseClick();
   await until(() => !rewardPanel(), "수령 결과창을 닫지 못했습니다.");
   if (channel === "공유 안 함") { status("보상 수령 완료 · 공유 안 함"); return; }

@@ -1,3 +1,4 @@
+import { recordCityReward } from '../auto-service/monitor.js';
 import { collectAndShareReward, rewardAutomationBusy } from "./collect.js";
 import { installUserInterruption } from "./user-interruption.js";
 export const REWARD_TYPES = { 260617002: "보물상자", 260617003: "기갑상자", 260617004: "자원상자" };
@@ -125,6 +126,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     try {
       const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
       await collectAndShareReward(row, channel.value, { move, stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+        onReceived: () => recordCityReward(rewardKey(row)),
         beforeClaim: () => localStorage.setItem(id, String(row.end)),
         status: message => { status.textContent = message; } });
     } catch (error) {
