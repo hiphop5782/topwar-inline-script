@@ -8,12 +8,12 @@ export function nearbyCandidates(rows, home, since, now = Date.now()) {
   for (const row of rows) {
     const time = Date.parse(row.time);
     if (Number(row.c) !== 901 || !Number.isFinite(time) || time < since || time > now + 1000 ||
-        Number(row.serverId) !== home.serverId || ![4, 38].includes(Number(row.pointType)) ||
+        Number(row.serverId) !== home.serverId ||
         row.x == null || row.y == null || !Number.isFinite(Number(row.x)) || !Number.isFinite(Number(row.y))) continue;
     const key = `${row.x}:${row.y}`;
     if (!byPosition.has(key) || Date.parse(byPosition.get(key).time) <= time) byPosition.set(key, row);
   }
-  return [...byPosition.values()].filter(row => zero(row.r?.ownerId) && Number(row.r?.amount) > 0 &&
+  return [...byPosition.values()].filter(row => [4, 38].includes(Number(row.pointType)) && zero(row.r?.ownerId) && Number(row.r?.amount) > 0 &&
       Number(row.r?.expireTime) * 1000 > now)
     .map(row => ({ x: Number(row.x), y: Number(row.y), serverId: home.serverId,
       itemId: String(row.r?.itemId ?? ''),
@@ -171,12 +171,32 @@ export function createGatherFacility(env = globalThis) {
       Number(result.actualServerId) === target.serverId;
     if (!alreadyLoaded) throw Error('지도 이동 확인 실패');
   }
+  const retryAfter = new Map();
+  const position = target => target.serverId + ':' + target.x + ':' + target.y;
   async function open(target) {
     await closePopup(); await move(target);
+    // Zooming in can replace a free resource with an occupied tile or tower.
+    const stillFree = () => nearbyCandidates(env.TOPWAR.objects(), target, target.since, now())
+      .some(row => row.resourceKey === target.resourceKey);
+    if (!stillFree()) return null;
     safe(); env.TOPWAR.clickCanvasCenter();
-    const deadline = now() + 30000;
-    const popup = await until(() => read('NWorldResourcePopup') || now() >= deadline, '자원지 팝업 대기');
-    if (popup === true) return null;
+    const started = now();
+    const limit = target.hasAlternative ? 8000 : 25000;
+    let popup;
+    for (;;) {
+      safe();
+      popup = read('NWorldResourcePopup');
+      if (popup) break;
+      const elapsed = now() - started;
+      if (!stillFree()) return null;
+      if (elapsed >= limit) {
+        retryAfter.set(position(target), now() + 60000);
+        return null;
+      }
+      message = (target.label || '자원지') + ' (' + target.x + ', ' + target.y + ') · 팝업 대기 ' +
+        Math.floor(elapsed / 1000) + '/' + limit / 1000 + '초';
+      await wait(500);
+    }
     return resourcePopupMatches(popup, target) ? popup : null;
   }
   function emitButton(node, handler, customData) {
@@ -524,7 +544,7 @@ export function createGatherFacility(env = globalThis) {
       if (completed.size < 3) { message = '기지 주변 미보유 자원 확인'; await move(home, 0.27); }
       const targets = completed.size === 3 ? [] : nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter(target => {
         const type = types.get(target.itemId);
-        return !rejected.has(target.resourceKey) && !!target.itemId && (type == null ||
+        return !(retryAfter.get(position(target)) > now()) && !rejected.has(target.resourceKey) && !!target.itemId && (type == null ||
           (RESOURCE_TYPES.some(r => r.type === type) && !completed.has(type)));
       }).sort((a, b) => Number(!types.has(a.itemId)) - Number(!types.has(b.itemId)));
       let unknownChecked = false;
@@ -538,8 +558,11 @@ export function createGatherFacility(env = globalThis) {
         const queue = await until(() => marches(), '대열 정보 갱신 대기');
         if (queue.used >= queue.max) { message = '빈 대열 대기 중'; break; }
         safe(); message = '미보유 자원 후보 확인 ' + (index + 1) + '/' + targets.length;
+        target.since = since;
+        target.label = RESOURCE_TYPES.find(r => r.type === knownType)?.name;
+        target.hasAlternative = knownType != null && targets.slice(index + 1).some(t => types.get(t.itemId) === knownType);
         const popup = await open(target);
-        if (!popup) { rejected.add(target.resourceKey); await closePopup(); continue; }
+        if (!popup) { if (!(retryAfter.get(position(target)) > now())) rejected.add(target.resourceKey); await closePopup(); continue; }
         const type = Number(popup._resInfo?.type);
         if (target.itemId && Number.isFinite(type)) { learnedTypes.set(target.itemId, type); types.set(target.itemId, type); }
         const resource = RESOURCE_TYPES.find(r => r.type === type);
@@ -547,7 +570,7 @@ export function createGatherFacility(env = globalThis) {
           message = resource.name + ' 시설 파견 준비';
           if (await dispatch(target, resource, popup)) completed.add(type);
           else {
-            rejected.add(target.resourceKey);
+            if (!(retryAfter.get(position(target)) > now())) rejected.add(target.resourceKey);
             message = resource.name + ' · 건설 불가 자원 제외, 다음 후보 확인';
             await closePopup();
           }
@@ -604,7 +627,7 @@ export function createGatherFacility(env = globalThis) {
   return {
     start() {
       if (running) return job;
-      running = true; cancelled = false; rejected.clear(); listRetriedTypes.clear(); results = []; profession = null; facilityList = null;
+      running = true; cancelled = false; rejected.clear(); retryAfter.clear(); listRetriedTypes.clear(); results = []; profession = null; facilityList = null;
       job = (async () => {
         while (!cancelled) {
           try { await run(); return; }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.16
+// @version      0.3.17
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -72309,11 +72309,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const byPosition = /* @__PURE__ */ new Map();
     for (const row of rows) {
       const time = Date.parse(row.time);
-      if (Number(row.c) !== 901 || !Number.isFinite(time) || time < since || time > now + 1e3 || Number(row.serverId) !== home.serverId || ![4, 38].includes(Number(row.pointType)) || row.x == null || row.y == null || !Number.isFinite(Number(row.x)) || !Number.isFinite(Number(row.y))) continue;
+      if (Number(row.c) !== 901 || !Number.isFinite(time) || time < since || time > now + 1e3 || Number(row.serverId) !== home.serverId || row.x == null || row.y == null || !Number.isFinite(Number(row.x)) || !Number.isFinite(Number(row.y))) continue;
       const key = `${row.x}:${row.y}`;
       if (!byPosition.has(key) || Date.parse(byPosition.get(key).time) <= time) byPosition.set(key, row);
     }
-    return [...byPosition.values()].filter((row) => zero(row.r?.ownerId) && Number(row.r?.amount) > 0 && Number(row.r?.expireTime) * 1e3 > now).map((row) => ({
+    return [...byPosition.values()].filter((row) => [4, 38].includes(Number(row.pointType)) && zero(row.r?.ownerId) && Number(row.r?.amount) > 0 && Number(row.r?.expireTime) * 1e3 > now).map((row) => ({
       x: Number(row.x),
       y: Number(row.y),
       serverId: home.serverId,
@@ -72476,14 +72476,31 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const alreadyLoaded = result?.reason === "no network 901 and no cache objects" && Number(result.actualServerId) === target.serverId;
       if (!alreadyLoaded) throw Error("지도 이동 확인 실패");
     }
+    const retryAfter = /* @__PURE__ */ new Map();
+    const position = (target) => target.serverId + ":" + target.x + ":" + target.y;
     async function open(target) {
       await closePopup();
       await move(target);
+      const stillFree = () => nearbyCandidates(env.TOPWAR.objects(), target, target.since, now()).some((row) => row.resourceKey === target.resourceKey);
+      if (!stillFree()) return null;
       safe();
       env.TOPWAR.clickCanvasCenter();
-      const deadline = now() + 3e4;
-      const popup = await until(() => read3("NWorldResourcePopup") || now() >= deadline, "자원지 팝업 대기");
-      if (popup === true) return null;
+      const started = now();
+      const limit = target.hasAlternative ? 8e3 : 25e3;
+      let popup;
+      for (; ; ) {
+        safe();
+        popup = read3("NWorldResourcePopup");
+        if (popup) break;
+        const elapsed = now() - started;
+        if (!stillFree()) return null;
+        if (elapsed >= limit) {
+          retryAfter.set(position(target), now() + 6e4);
+          return null;
+        }
+        message = (target.label || "자원지") + " (" + target.x + ", " + target.y + ") · 팝업 대기 " + Math.floor(elapsed / 1e3) + "/" + limit / 1e3 + "초";
+        await wait(500);
+      }
       return resourcePopupMatches(popup, target) ? popup : null;
     }
     function emitButton(node, handler, customData) {
@@ -72876,7 +72893,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         const targets = completed.size === 3 ? [] : nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter((target) => {
           const type = types.get(target.itemId);
-          return !rejected.has(target.resourceKey) && !!target.itemId && (type == null || RESOURCE_TYPES.some((r) => r.type === type) && !completed.has(type));
+          return !(retryAfter.get(position(target)) > now()) && !rejected.has(target.resourceKey) && !!target.itemId && (type == null || RESOURCE_TYPES.some((r) => r.type === type) && !completed.has(type));
         }).sort((a, b) => Number(!types.has(a.itemId)) - Number(!types.has(b.itemId)));
         let unknownChecked = false;
         for (let index = 0; index < targets.length && completed.size < 3; index++) {
@@ -72893,9 +72910,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           safe();
           message = "미보유 자원 후보 확인 " + (index + 1) + "/" + targets.length;
+          target.since = since;
+          target.label = RESOURCE_TYPES.find((r) => r.type === knownType)?.name;
+          target.hasAlternative = knownType != null && targets.slice(index + 1).some((t) => types.get(t.itemId) === knownType);
           const popup = await open(target);
           if (!popup) {
-            rejected.add(target.resourceKey);
+            if (!(retryAfter.get(position(target)) > now())) rejected.add(target.resourceKey);
             await closePopup();
             continue;
           }
@@ -72909,7 +72929,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             message = resource.name + " 시설 파견 준비";
             if (await dispatch(target, resource, popup)) completed.add(type);
             else {
-              rejected.add(target.resourceKey);
+              if (!(retryAfter.get(position(target)) > now())) rejected.add(target.resourceKey);
               message = resource.name + " · 건설 불가 자원 제외, 다음 후보 확인";
               await closePopup();
             }
@@ -72978,6 +72998,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         running = true;
         cancelled = false;
         rejected.clear();
+        retryAfter.clear();
         listRetriedTypes.clear();
         results = [];
         profession = null;
@@ -73025,7 +73046,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.16)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.17)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button.addEventListener("click", () => {
@@ -73038,7 +73059,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.16)" : "자동채집 시작 (0.3.16)";
+      button.textContent = s.running ? "중지 (0.3.17)" : "자동채집 시작 (0.3.17)";
       button.setAttribute("aria-pressed", String(s.running));
       const names = { 5: "석유", 7: "식량", 20: "오딘" };
       const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";

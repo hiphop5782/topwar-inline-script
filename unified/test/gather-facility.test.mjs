@@ -18,6 +18,7 @@ test('nearest candidates exclude occupied, missing ownership, expired, stale, an
 
 test('newer occupied record at a coordinate invalidates its older free record', () => {
   const free = row(100, 101, { time: new Date(now - 500).toISOString() });
+  assert.deepEqual(nearbyCandidates([free, row(100, 101, { pointType: 24 })], home, now - 1000, now), []);
   assert.deepEqual(nearbyCandidates([free, row(100, 101, { r: { ownerId: '9' } })], home, now - 1000, now), []);
 });
 
@@ -56,6 +57,7 @@ test('resource table classifies exact IDs across levels without guessing ranges'
 });
 
 for (const scenario of [
+  ...['timeout', 'tower'].map(block => ({ name: 'food ' + block, existing: [5, 20], block })),
   { name: 'empty', existing: [], stale: false }, { name: 'loses simultaneous construction', existing: [], stale: false, race: true },
   ...['hidden', 'return', 'instant', 'swap'].map(activeRace => ({ name: 'race ' + activeRace, existing: [], stale: false, race: true, activeRace })),
   { name: 'loses construction but march keeps gathering', existing: [], stale: false, race: true, activeRace: 'gathering' },
@@ -106,6 +108,7 @@ for (const scenario of [
   } };
   root.children.push(node('school', [building]));
   const resources = [{ type: 1, x: 100, y: 101, serverId: 123 }, ...[5, 7, 20].map((type, index) => ({ type, x: 101 + index, y: 100, serverId: 123 }))];
+  if (scenario.block) resources.push({ type: 7, x: 105, y: 100, serverId: 123 });
   if (scenario.race) resources.push({ type: 5, x: 104, y: 100, serverId: 123 });
   const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
   const button = (name, handler, customEventData = '') => node(name, [{ type: 'Button',
@@ -165,7 +168,7 @@ for (const scenario of [
     TOPWAR_NAV: { goto: async state => { calls.push(['goto', state]); return { ok: true }; } },
     TOPWAR: {
       mapCtrl: () => ({ getWorldMapDataInstance: () => ({ status: {} }) }),
-      objects: () => [...resources, ...Array.from({ length: 130 }, (_, index) => ({ x: 110 + index, y: 110 }))].map(r => row(r.x, r.y, { time: new Date(clock).toISOString(),
+      objects: () => [...resources, ...Array.from({ length: 130 }, (_, index) => ({ x: 110 + index, y: 110 }))].map(r => row(r.x, r.y, { pointType: scenario.block === 'tower' && target?.x === 102 && r.x === 102 ? 24 : 4, time: new Date(clock).toISOString(),
         r: { itemId: ({ 1: '1401', 5: '506', 7: '706', 20: '1603' })[r.type] ?? '1401', ownerId: '0', amount: '10000', expireTime: started / 1000 + 10000 } })),
       moveMapToStableUnified: async (x, y) => { target = resources.find(r => r.x === x && r.y === y); return noNew901 ? { ok: false, actualServerId: 123, reason: 'no network 901 and no cache objects' } : { ok: true, source: 'network901' }; },
       clickCanvasCenter() {
@@ -177,6 +180,7 @@ for (const scenario of [
         }
         if (target.type === 7) assert.equal(calls.filter(c => c[0] === 'StartFight').length, scenario.existing.includes(5) ? 0 : 1, 'dispatch the first resource before probing the second');
         openedTypes.push(target.type); openedPositions.push(target.x);
+        if (scenario.block && target.x === 102) return;
         const popup = { type: 'NWorldResourcePopup', nobodyPopNode: { activeInHierarchy: true },
           _tileInfo: { tileX: target.x, tileY: target.y, serverId: 123, extData: { ownerId: '0' } },
           _resInfo: { type: target.type, amount: '10000' }, close() { remove(popupNode); } };
@@ -191,6 +195,10 @@ for (const scenario of [
   assert.deepEqual(api.state().results.slice().sort((a,b)=>a.type-b.type).map(r => r.name), ['석유', '식량', '오딘']);
   assert.equal(openedTypes.includes(1), false, 'gold is filtered before any click');
   for (const type of scenario.existing) assert.equal(openedTypes.includes(type), false, 'existing types are filtered before any click');
+  if (scenario.block) {
+    assert.deepEqual(openedPositions, scenario.block === 'tower' ? [105] : [102, 105]);
+    assert.ok(clock - started < 15000);
+  }
   if (scenario.race) {
     assert.equal(openedPositions.filter(x => x === 101).length, 1, 'never return to the lost construction target');
     assert.equal(api.state().results.find(r => r.type === 5).x, 104, 'replace the failed oil facility at another resource');
