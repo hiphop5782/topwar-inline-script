@@ -21,7 +21,7 @@
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.43';
+    const VERSION = '0.9.44';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -4526,7 +4526,7 @@
      * ============================================================ */
 
 
-    const VERSION = '0.9.43';
+    const VERSION = '0.9.44';
 
 
     const TAB_ORDER = [
@@ -6435,7 +6435,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.43';
+    const SALE_SCHEMA_VERSION = '0.9.44';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -23749,7 +23749,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.43',
+        integrationVersion: '0.9.44',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -24645,8 +24645,9 @@ function inspectCurrentProfileItems() {
     const saveResultButton=saleToolButton('전체 파일 저장',async()=>{
         saveResultButton.disabled=true;
         try{
-            const result=await window.TOPWAR_RESULT_EXPORT.save(getCharacterSaleData(),{
-                filename:'topwar-character-'+Date.now()+'.json',
+            if (!window.TOPWAR_CHARACTER_FILE?.save) throw Error('전용 파일 저장 모듈이 없습니다. 조사기를 업데이트해 주세요.');
+            const result=await window.TOPWAR_CHARACTER_FILE.save(getCharacterSaleData(),{
+                filename:'topwar-character-'+Date.now()+'.twchar',
                 onProgress:bytes=>{saveResultButton.textContent='저장 중 '+(bytes/1048576).toFixed(1)+'MB';}
             });
             log('전체 파일 저장',result);
