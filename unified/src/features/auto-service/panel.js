@@ -14,7 +14,8 @@ export function servicePanel() {
   const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
   const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(tasks,
     () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running, globalThis, async (signal, report) => {
-      await monitor.survey(signal, report);
+      try { await monitor.survey(signal, report); }
+      finally { if (root.isConnected) showSnapshot(); }
       signal.throwIfAborted();
       updateMonitor();
     });
@@ -52,7 +53,10 @@ export function servicePanel() {
   const note=document.createElement('div'), fallback=document.createElement('textarea');
   copy.type='button';
   copy.textContent='대열 진단 요약 복사';
-  copy.style.cssText='background:#285b49;color:white;padding:6px 9px;border:none;border-radius:5px;cursor:pointer';
+  copy.style.cssText='display:block!important;width:100%;margin:6px 0;background:#2563eb;color:white;padding:8px;border:0;border-radius:6px;cursor:pointer;font-weight:bold';
+  copy.disabled=true;
+  select.hidden=true;
+  select.style.cssText='width:100%;padding:4px;color:white;background:#263445';
   select.setAttribute('aria-label','복사할 진단 구간');
   note.setAttribute('role','status');
   note.style.cssText='color:#b9cadd;font-size:11px;margin:5px 0';
@@ -63,6 +67,7 @@ export function servicePanel() {
   let parts=[], stamp;
   select.onchange=()=>{fallback.hidden=true;note.textContent='선택한 구간을 복사하세요';};
   copy.onclick=async()=>{
+    showSnapshot();
     const index=select.selectedIndex, value=parts[index], captured=stamp;
     if(!value)return;
     fallback.hidden=true;
@@ -77,20 +82,21 @@ export function servicePanel() {
       note.textContent='자동 복사 차단 · 아래 선택된 내용을 Ctrl+C로 복사하세요';
     }
   };
-  details.append(summary,select,copy,note,fallback,data);
-  root.append(status, title, details, list);
+  details.append(summary,data);
+  root.append(status, title, select, copy, note, fallback, details, list);
   function showSnapshot(){
-    if (!details.open) return;
+
     const snapshot=monitor.marchSnapshot();
     if(stamp!==snapshot?.at || !snapshot){
       stamp=snapshot?.at;
       parts=marchSummaryParts(snapshot);
-      select.replaceChildren(...parts.map((_,i)=>new Option((i+1)+'/'+parts.length,i)));
+      select.replaceChildren(...parts.map((_,i)=>new Option('복사 구간 '+(i+1)+' / '+parts.length,i)));
       select.hidden=parts.length<2;
       copy.disabled=!parts.length;
       fallback.hidden=true;
       note.textContent=!parts.length?'ON으로 대열을 먼저 조사하세요':parts.length>1?'구간별로 복사해서 전달하세요':'행군 ID와 프로필 정보 제외';
     }
+    if (!details.open) return;
     const value = diagnosticText(snapshot);
     if(data.textContent!==value)data.textContent=value;
   }
@@ -123,7 +129,9 @@ export function servicePanel() {
     button.style.background = s.enabled ? '#a53030' : '#285b49';
     button.style.color = 'white';
     inputs.forEach(i => i.disabled = s.enabled);
-    status.textContent = [s.message, ...Object.entries(s.results).map(([name,r]) =>
+    const message = s.message.includes('AuthorBtn') && monitor.marchSnapshot()
+      ? '대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지' : s.message;
+    status.textContent = [message, ...Object.entries(s.results).map(([name,r]) =>
       name + ' 확인 ' + r.confirmed + '건 / 미확인 ' + r.unconfirmed + '건')].join(' · ');
   }
   button.onclick = () => {
@@ -137,7 +145,7 @@ export function servicePanel() {
   });
   refresh();
   const id = setInterval(() => {
-    if (root.isConnected) refresh();
+    if (root.isConnected) { refresh(); if (!root.hidden && copy.disabled) showSnapshot(); }
     else { clearInterval(id); clearInterval(watch); remove(); api.stop('패널 종료'); }
   }, 500);
   return root;
