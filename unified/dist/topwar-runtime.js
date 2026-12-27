@@ -37932,12 +37932,12 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
     const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
     const number = value => {const out = new Uint8Array(4); new DataView(out.buffer).setUint32(0, value); return out;};
     const concat = (...parts) => {const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) {out.set(p, at); at += p.length;} return out;};
-    async function save(data, {filename = 'topwar-character.twchar', onProgress = () => {}, picker = window.showSaveFilePicker, publicKeyUrl = endpoint} = {}) {
+    async function save(data, {filename = 'topwar-character.twchar', onProgress = () => {}, picker = window.showSaveFilePicker, asBlob = false, publicKeyUrl = endpoint} = {}) {
         if (!data) throw Error('저장할 조사 결과가 없습니다.');
         if (!window.crypto?.subtle) throw Error('암호화 저장을 지원하는 HTTPS 브라우저가 필요합니다.');
         if (!window.TOPWAR_RESULT_EXPORT?.tokens) throw Error('조사 결과 저장 모듈이 없습니다.');
         let writer = null;
-        if (picker) try {
+        if (picker && !asBlob) try {
             const handle = await picker.call(window, {suggestedName: filename, types: [{description: 'TopWar 캐릭터 조사 파일', accept: {'application/octet-stream': ['.twchar']}}]});
             writer = await handle.createWritable();
         } catch (e) {if (e.name === 'AbortError') throw e; if (!['SecurityError', 'NotAllowedError', 'TypeError'].includes(e.name)) throw e;}
@@ -37979,6 +37979,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
             }
             if (buffer) await flush();
             await frame(new Uint8Array(), true); // Authenticated terminator detects truncated files, including exact frame boundaries.
+            if (asBlob) return new Blob(parts, {type:'application/octet-stream'});
             if (writer) await writer.close();
             else {
                 const url = URL.createObjectURL(new Blob(parts, {type: 'application/octet-stream'})), a = document.createElement('a');
@@ -38136,7 +38137,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * WORLD_MINIMAP은 내부 중간 상태
      * ============================================================ */
 
-    const VERSION = '0.9.44';
+    const VERSION = '0.9.45';
 
     const UI_ID = 'topwar-nav-v093';
     const STYLE_ID = 'topwar-nav-v093-style';
@@ -42641,7 +42642,7 @@ window.TOPWAR_HT_CHIP_METADATA={"version":1,"options":{"930000":{"name":"전체 
      * ============================================================ */
 
 
-    const VERSION = '0.9.44';
+    const VERSION = '0.9.45';
 
 
     const TAB_ORDER = [
@@ -44550,7 +44551,7 @@ function inspectCurrentProfileItems() {
      *   window.TOPWAR_CHARACTER_SALE_DATA
      * ============================================================ */
 
-    const SALE_SCHEMA_VERSION = '0.9.44';
+    const SALE_SCHEMA_VERSION = '0.9.45';
 
     const SALE_PROGRESS_ITEMS = Object.freeze([
         { key: 'basePreparation', label: '기지 진입·화면 정리', implemented: true },
@@ -61864,7 +61865,7 @@ function inspectCurrentProfileItems() {
 
 
     const api = {
-        integrationVersion: '0.9.44',
+        integrationVersion: '0.9.45',
         hideGameButton, restoreGameButton, removeGameAction,
         getHiddenGameButtons: () => Object.fromEntries(hiddenGameButtons),
         listGameButtons,
@@ -62368,7 +62369,7 @@ function inspectCurrentProfileItems() {
         completedSummary.textContent = completedTools.open ? '도구 다시 숨기기' : '숨긴 도구 표시';
         try { localStorage.setItem(completedToolsKey, String(completedTools.open)); } catch {}
     }, {signal: uiEvents.signal});
-    const activeToolLabels = new Set(['판매 정보 수집', '요약 복사', '전체 파일 저장']);
+    const activeToolLabels = new Set(['판매 정보 수집', '요약 복사', '전체 파일 저장', '온라인 공유']);
 
     function saleToolButton(
         label,
@@ -62757,6 +62758,48 @@ function inspectCurrentProfileItems() {
     );
 
 
+    const shareBox = document.createElement('div');
+    shareBox.style.cssText = 'grid-column:1/-1;display:none;gap:6px;flex-wrap:wrap;align-items:center';
+    const shareRequest = async (route, body) => {
+        const response = await fetch('https://api.progamer.info/character-files/' + route, {method:'POST', body, headers:{'Content-Type':'application/octet-stream'}, credentials:'omit', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(90000)});
+        if (!response.ok) throw Error(response.status === 429 ? '잠시 후 다시 시도하세요.' : '공유 요청 실패 (' + response.status + ')');
+        return response.json();
+    };
+    const onlineButton = saleToolButton('온라인 공유', async () => {
+        if (saleCollectRunning) return alert('수집이 끝난 후 공유하세요.');
+        if (!confirm('암호화된 파일을 24시간 저장합니다. 링크가 있는 누구나 조사 결과를 열람할 수 있습니다. 공유할까요?')) return;
+        onlineButton.disabled = true;
+        try {
+            onlineButton.textContent = '암호화 중…';
+            const body = await window.TOPWAR_CHARACTER_FILE.save(getCharacterSaleData(), {asBlob:true});
+            if (!(body instanceof Blob)) throw Error('조사기를 새로고침해 주세요.');
+            onlineButton.textContent = '업로드 중…';
+            const {id, revoke, expires} = await shareRequest('share', body);
+            if (!id || !revoke) throw Error('링크를 만들지 못했습니다.');
+            const input = document.createElement('input'), copy = document.createElement('button'), stop = document.createElement('button'), info = document.createElement('small');
+            input.value = 'https://topwar.sysout.co.kr/ko/account/survey/#share=' + id;
+            input.readOnly = true;
+            input.style.cssText = 'width:100%;padding:6px;background:white;color:#162330';
+            input.onclick = () => input.select();
+            copy.className = stop.className = 'tool';
+            copy.textContent = '링크 복사';
+            stop.textContent = '공유 중지';
+            info.textContent = new Date(expires).toLocaleString() + ' 만료';
+            copy.onclick = async () => {
+                try {await navigator.clipboard.writeText(input.value); copy.textContent = '복사 완료';}
+                catch {input.select(); copy.textContent = '직접 복사';}
+            };
+            stop.onclick = async () => {
+                stop.disabled = true;
+                try {await shareRequest('revoke', id + ':' + revoke); shareBox.replaceChildren('공유 중지 완료 · 반영까지 약 1분'); onlineButton.disabled = false;}
+                catch (e) {stop.disabled = false; alert(e.message);}
+            };
+            shareBox.replaceChildren(input, copy, stop, info);
+            shareBox.style.display = 'flex';
+            await copy.onclick();
+        } catch (e) {onlineButton.disabled = false; alert(e.message);}
+        finally {onlineButton.textContent = '온라인 공유';}
+    });
     const saveResultButton=saleToolButton('전체 파일 저장',async()=>{
         saveResultButton.disabled=true;
         try{
@@ -62770,11 +62813,8 @@ function inspectCurrentProfileItems() {
         finally{saveResultButton.disabled=false;saveResultButton.textContent='전체 파일 저장';}
     });
 
-    const progressBox =
-        document.createElement(
-            'div'
-        );
-
+    saleButtons.appendChild(shareBox);
+    const progressBox = document.createElement('div');
     progressBox.style.cssText = [
         'margin-top:4px',
         'padding-top:7px',
