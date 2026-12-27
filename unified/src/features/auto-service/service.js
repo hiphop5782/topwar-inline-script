@@ -1,9 +1,11 @@
-export function createService(tasks, busy, clock = globalThis) {
+export function createService(tasks, busy, clock = globalThis, survey) {
+  let controller, pending, ready;
   let timer = null, current, index, due, started, baseline, selected;
   let message = '대기', results = {};
   function stop(reason = '직접 중지') {
     if (timer !== null) clock.clearInterval(timer);
     timer = null;
+    controller?.abort();
     const task = current;
     current = null;
     message = reason;
@@ -12,12 +14,29 @@ export function createService(tasks, busy, clock = globalThis) {
   function tick() {
     if (timer === null) return;
     try {
+      if (pending) return;
       const now = clock.Date.now();
       if (busy() || tasks.some(t => t !== current && t.state().enabled)) {
         if (current) stop('다른 작업 감지');
         else message = '다른 작업 종료 대기';
         return;
       }
+      if (!ready) {
+        const { signal } = controller;
+        message = '현재 계정 조사 중';
+        pending = Promise.resolve().then(() => survey(signal, text => {
+          if (!signal.aborted) message = text;
+        })).then(() => {
+          if (signal.aborted) return;
+          ready = true;
+          message = selected.length ? '계정 조사 완료 · 작업 준비' : '계정 조사 완료 · 상태 확인 중';
+          due = clock.Date.now() + 1000;
+        }).catch(error => {
+          if (!signal.aborted) stop('계정 조사 실패 · ' + error.message);
+        }).finally(() => { pending = null; });
+        return;
+      }
+      if (!selected.length) return;
       if (!current) {
         if (now < due) { message = '다음 점검 대기'; return; }
         current = selected[index];
@@ -43,10 +62,11 @@ export function createService(tasks, busy, clock = globalThis) {
     } catch (error) { stop('오류 · ' + error.message); }
   }
   return {
-    start(names) {
+    start(names = []) {
       if (timer !== null) return;
       selected = tasks.filter(t => names.includes(t.name));
-      if (!selected.length) { message = '작업을 선택하세요'; return; }
+      ready = !survey;
+      controller = new AbortController();
       results = {};
       index = due = 0;
       timer = clock.setInterval(tick, 250);

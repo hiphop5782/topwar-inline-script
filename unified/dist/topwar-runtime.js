@@ -75132,7 +75132,56 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return rows.join("\n");
   }
   function createMonitor(env, tasks) {
-    let donation, lastMarch;
+    let donation, lastMarch, account, lastUid;
+    let cityOffset = 0, offsets = [];
+    async function survey(signal, report) {
+      signal.throwIfAborted();
+      const nav = env.TOPWAR_NAV;
+      if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error("조사기 준비 대기");
+      account = null;
+      lastMarch = null;
+      report("내 프로필 조사 중");
+      const before = env.TOPWAR_SURVEY_CONTROL;
+      const inspection = nav.inspectAccountBasicInfo();
+      const control = env.TOPWAR_SURVEY_CONTROL;
+      const cancel = () => {
+        if (control && control !== before) control.cancelled = true;
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      let result;
+      try {
+        result = await inspection;
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
+      signal.throwIfAborted();
+      if (!result?.account) throw Error(result?.reason || "프로필 확인 불가");
+      const closed = await nav.closeOwnProfile();
+      signal.throwIfAborted();
+      if (!closed?.ok) throw Error("프로필 닫기 실패");
+      const a = result.account;
+      if (!a.uid) throw Error("UID 미확인");
+      if (lastUid && lastUid !== a.uid) {
+        donation = null;
+        offsets = tasks.map((t) => t.state().count);
+        cityOffset = received.size;
+      }
+      lastUid = a.uid;
+      account = [a.nickname || "이름 미확인", "S" + (a.server ?? "?"), "UID " + a.uid].join(" · ") + "\nLv. " + (a.level ?? "?") + " · VIP " + (a.vip ?? "?") + " · 전투력 " + (a.power?.toLocaleString() ?? "미확인");
+      report("월드 부대 · 보상 · 기부 상태 확인 중");
+      if (nav.detect?.()?.state !== "WORLD") {
+        const moved = await nav.goto("WORLD", { timeout: 15e3 });
+        signal.throwIfAborted();
+        if (!moved?.ok) throw Error("월드 이동 실패");
+      }
+      for (let i = 0; i < 10; i++) {
+        signal.throwIfAborted();
+        read3();
+        if (lastMarch) return;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      throw Error("출정 대열 미확인");
+    }
     const providers = /* @__PURE__ */ new Map();
     function read3() {
       const time = (/* @__PURE__ */ new Date()).toLocaleTimeString("ko-KR", { hour12: false });
@@ -75154,10 +75203,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         march = "대열 조회 실패";
       }
       const rows = /* @__PURE__ */ new Map([
+        ["현재 계정", account || "ON을 누르면 내 프로필을 조사합니다"],
         ["부대 현황", march.startsWith("출정") ? march : [march, lastMarch].filter(Boolean).join("\n")],
-        ["보상 수령 현황 · 이번 접속", ["도시 보상  " + received.size + "건", ...tasks.map((t) => {
+        ["보상 수령 현황 · 이번 접속", ["도시 보상  " + (received.size - cityOffset) + "건", ...tasks.map((t, i) => {
           const s = t.state();
-          return t.name + "  " + s.count + "건 · 확인 중 " + s.waiting + " · 미확인 " + s.unconfirmed;
+          return t.name + "  " + (s.count - (offsets[i] || 0)) + "건 · 확인 중 " + s.waiting + " · 미확인 " + s.unconfirmed;
         })].join("\n")],
         ["기부 현황 · 화면 기록", donation || "기부 횟수가 표시된 화면 확인 대기"]
       ]);
@@ -75170,19 +75220,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       return { time, rows };
     }
-    return { read: read3, register(name, provider) {
+    return { read: read3, survey, register(name, provider) {
       providers.set(name, provider);
       return () => providers.delete(name);
     } };
   }
 
   // src/features/auto-service/service.js
-  function createService(tasks, busy, clock = globalThis) {
+  function createService(tasks, busy, clock = globalThis, survey) {
+    let controller, pending, ready;
     let timer = null, current, index, due, started, baseline, selected;
     let message = "대기", results = {};
     function stop(reason = "직접 중지") {
       if (timer !== null) clock.clearInterval(timer);
       timer = null;
+      controller?.abort();
       const task = current;
       current = null;
       message = reason;
@@ -75191,12 +75243,31 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     function tick() {
       if (timer === null) return;
       try {
+        if (pending) return;
         const now = clock.Date.now();
         if (busy() || tasks.some((t) => t !== current && t.state().enabled)) {
           if (current) stop("다른 작업 감지");
           else message = "다른 작업 종료 대기";
           return;
         }
+        if (!ready) {
+          const { signal } = controller;
+          message = "현재 계정 조사 중";
+          pending = Promise.resolve().then(() => survey(signal, (text) => {
+            if (!signal.aborted) message = text;
+          })).then(() => {
+            if (signal.aborted) return;
+            ready = true;
+            message = selected.length ? "계정 조사 완료 · 작업 준비" : "계정 조사 완료 · 상태 확인 중";
+            due = clock.Date.now() + 1e3;
+          }).catch((error) => {
+            if (!signal.aborted) stop("계정 조사 실패 · " + error.message);
+          }).finally(() => {
+            pending = null;
+          });
+          return;
+        }
+        if (!selected.length) return;
         if (!current) {
           if (now < due) {
             message = "다음 점검 대기";
@@ -75228,13 +75299,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     }
     return {
-      start(names) {
+      start(names = []) {
         if (timer !== null) return;
         selected = tasks.filter((t) => names.includes(t.name));
-        if (!selected.length) {
-          message = "작업을 선택하세요";
-          return;
-        }
+        ready = !survey;
+        controller = new AbortController();
         results = {};
         index = due = 0;
         timer = clock.setInterval(tick, 250);
@@ -75909,19 +75978,28 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       { name: "상자먹기", ...installGiftBoxAutomation() },
       { name: "지도먹기", ...installTitanMapAutomation() }
     ];
+    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
     const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(
       tasks,
-      () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running
+      () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running,
+      globalThis,
+      async (signal, report) => {
+        await monitor.survey(signal, report);
+        signal.throwIfAborted();
+        updateMonitor();
+      }
     );
     const root = document.createElement("section");
     root.className = "tw-all-page";
     root.dataset.page = "automation";
-    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.serviceToggle = "";
     button.style.cssText = "width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer";
-    root.append(button);
+    const hint = document.createElement("div");
+    hint.textContent = "ON → 내 계정 조사 → 선택한 작업 실행 (선택 없이 조사 가능)";
+    hint.style.cssText = "margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5";
+    root.append(button, hint);
     const inputs = tasks.map((task) => {
       const label = document.createElement("label"), input = document.createElement("input");
       input.type = "checkbox";

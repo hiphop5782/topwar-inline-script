@@ -31,7 +31,52 @@ export function readMarch(ui, dispatches = []) {
 }
 
 export function createMonitor(env, tasks) {
-  let donation, lastMarch;
+  let donation, lastMarch, account, lastUid;
+  let cityOffset = 0, offsets = [];
+  async function survey(signal, report) {
+    signal.throwIfAborted();
+    const nav = env.TOPWAR_NAV;
+    if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error('조사기 준비 대기');
+    account = null;
+    lastMarch = null;
+    report('내 프로필 조사 중');
+    const before = env.TOPWAR_SURVEY_CONTROL;
+    const inspection = nav.inspectAccountBasicInfo();
+    const control = env.TOPWAR_SURVEY_CONTROL;
+    const cancel = () => { if (control && control !== before) control.cancelled = true; };
+    signal.addEventListener('abort', cancel, {once:true});
+    let result;
+    try { result = await inspection; }
+    finally { signal.removeEventListener('abort', cancel); }
+    signal.throwIfAborted();
+    if (!result?.account) throw Error(result?.reason || '프로필 확인 불가');
+    const closed = await nav.closeOwnProfile();
+    signal.throwIfAborted();
+    if (!closed?.ok) throw Error('프로필 닫기 실패');
+    const a = result.account;
+    if (!a.uid) throw Error('UID 미확인');
+    if (lastUid && lastUid !== a.uid) {
+      donation = null;
+      offsets = tasks.map(t => t.state().count);
+      cityOffset = received.size;
+    }
+    lastUid = a.uid;
+    account = [a.nickname || '이름 미확인', 'S' + (a.server ?? '?'), 'UID ' + a.uid].join(' · ') +
+      '\nLv. ' + (a.level ?? '?') + ' · VIP ' + (a.vip ?? '?') + ' · 전투력 ' + (a.power?.toLocaleString() ?? '미확인');
+    report('월드 부대 · 보상 · 기부 상태 확인 중');
+    if (nav.detect?.()?.state !== 'WORLD') {
+      const moved = await nav.goto('WORLD', {timeout:15000});
+      signal.throwIfAborted();
+      if (!moved?.ok) throw Error('월드 이동 실패');
+    }
+    for (let i=0; i<10; i++) {
+      signal.throwIfAborted();
+      read();
+      if (lastMarch) return;
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+    throw Error('출정 대열 미확인');
+  }
   const providers = new Map();
   function read() {
     const time = new Date().toLocaleTimeString('ko-KR', {hour12:false});
@@ -53,10 +98,11 @@ export function createMonitor(env, tasks) {
       if (march.startsWith('출정')) lastMarch = march + '\n마지막 확인 ' + time;
     } catch { march = '대열 조회 실패'; }
     const rows = new Map([
+      ['현재 계정', account || 'ON을 누르면 내 프로필을 조사합니다'],
       ['부대 현황', march.startsWith('출정') ? march : [march,lastMarch].filter(Boolean).join('\n')],
-      ['보상 수령 현황 · 이번 접속', ['도시 보상  ' + received.size + '건', ...tasks.map(t => {
+      ['보상 수령 현황 · 이번 접속', ['도시 보상  ' + (received.size - cityOffset) + '건', ...tasks.map((t,i) => {
         const s = t.state();
-        return t.name + '  ' + s.count + '건 · 확인 중 ' + s.waiting + ' · 미확인 ' + s.unconfirmed;
+        return t.name + '  ' + (s.count - (offsets[i] || 0)) + '건 · 확인 중 ' + s.waiting + ' · 미확인 ' + s.unconfirmed;
       })].join('\n')],
       ['기부 현황 · 화면 기록', donation || '기부 횟수가 표시된 화면 확인 대기']
     ]);
@@ -66,7 +112,7 @@ export function createMonitor(env, tasks) {
     }
     return {time, rows};
   }
-  return {read, register(name, provider) {
+  return {read, survey, register(name, provider) {
     providers.set(name, provider);
     return () => providers.delete(name);
   }};

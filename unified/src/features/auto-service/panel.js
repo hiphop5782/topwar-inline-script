@@ -10,17 +10,24 @@ export function servicePanel() {
     { name: '상자먹기', ...installGiftBoxAutomation() },
     { name: '지도먹기', ...installTitanMapAutomation() }
   ];
+  const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
   const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(tasks,
-    () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running);
+    () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running, globalThis, async (signal, report) => {
+      await monitor.survey(signal, report);
+      signal.throwIfAborted();
+      updateMonitor();
+    });
   const root = document.createElement('section');
   root.className = 'tw-all-page';
   root.dataset.page = 'automation';
-  const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.serviceToggle = '';
   button.style.cssText = 'width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer';
-  root.append(button);
+  const hint = document.createElement('div');
+  hint.textContent = 'ON → 내 계정 조사 → 선택한 작업 실행 (선택 없이 조사 가능)';
+  hint.style.cssText = 'margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5';
+  root.append(button, hint);
   const inputs = tasks.map(task => {
     const label = document.createElement('label'), input = document.createElement('input');
     input.type = 'checkbox';

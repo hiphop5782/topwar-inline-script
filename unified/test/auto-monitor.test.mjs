@@ -28,3 +28,17 @@ test('city receipts are unique and additional providers can detach',()=>{
   assert.ok(!m.read().rows.has('extra'));
   assert.match(m.read().rows.get('보상 수령 현황 · 이번 접속'),/도시 보상  1건/);
 });
+test('profile is read, closed and followed by world inspection',async()=>{
+  const scene=node('');
+  scene._components.push({myMarchLabel:{string:'0/5'}});
+  const calls=[];
+  const nav={
+    inspectAccountBasicInfo(){calls.push('inspect');return {account:{uid:'123',nickname:'KID',server:3222}}},
+    closeOwnProfile(){calls.push('close');return {ok:true}},
+    goto(name){calls.push(name);return {ok:true}}
+  };
+  const m=createMonitor({cc:{director:{getScene:()=>scene}},TOPWAR_NAV:nav},[]);
+  await m.survey(new AbortController().signal,()=>{});
+  assert.deepEqual(calls,['inspect','close','WORLD']);
+  assert.match(m.read().rows.get('현재 계정'),/KID · S3222 · UID 123/);
+});

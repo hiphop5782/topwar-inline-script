@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createService } from '../src/features/auto-service/service.js';
 
-function setup() {
+function setup(survey) {
   let now = 0, tick, busy = false;
   const tasks = ['a','b'].map(name => {
     const s = { enabled:false, idle:true, waiting:0, count:0, unconfirmed:0 };
@@ -10,7 +10,7 @@ function setup() {
   });
   const api = createService(tasks, ()=>busy, {
     Date:{now:()=>now}, setInterval(fn){ tick=fn; return 1; }, clearInterval(){}
-  });
+  },survey);
   return {api, tasks, step(ms){ now+=ms; tick(); }, block(){busy=true;}};
 }
 test('receipt gates handover and next cycle respects delay',()=>{
@@ -41,4 +41,45 @@ for(const reason of ['stop','busy','timeout','unconfirmed']) test('halts on '+re
   step(reason==='timeout'?120000:250);
   assert.equal(api.state().enabled,false);
   assert.ok(tasks.every(t=>!t.s.enabled));
+});
+const settle = () => new Promise(resolve=>setImmediate(resolve));
+test('ON without tasks surveys once and stays enabled',async()=>{
+  let calls=0;
+  const {api,step}=setup(async()=>{calls++});
+  api.start();
+  await settle();
+  step(30000);
+  assert.equal(calls,1);
+  assert.ok(api.state().enabled);
+  assert.equal(api.state().active,undefined);
+});
+test('failed survey prevents task execution',async()=>{
+  const {api,step}=setup(async()=>{throw Error('uid')});
+  api.start(['a']);
+  await settle();
+  step(30000);
+  assert.match(api.state().message,/uid/);
+  assert.equal(api.state().enabled,false);
+  assert.deepEqual(api.state().results,{});
+});
+test('OFF aborts pending inspection and prevents late starts',async()=>{
+  let finish, signal;
+  const {api,step}=setup(s=>{signal=s;return new Promise(r=>finish=r)});
+  api.start(['a']);
+  await settle();
+  api.stop();
+  assert.ok(signal.aborted);
+  finish();
+  await settle();
+  step(30000);
+  assert.deepEqual(api.state().results,{});
+});
+test('requires completed inspection before selected action',async()=>{
+  const {api,step,tasks}=setup(async()=>{});
+  tasks[0].s.idle=false;
+  api.start(['a']);
+  assert.equal(tasks[0].s.enabled,false);
+  await settle();
+  step(1000);
+  assert.equal(tasks[0].s.enabled,true);
 });
