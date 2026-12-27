@@ -91,3 +91,34 @@ export function diagnosticText(snapshot){
   }
   return lines.join('\n');
 }
+
+// Only the diagnostic subset is shared. Keep each clipboard operation bounded.
+export function marchSummaryParts(snapshot) {
+  if (!snapshot) return [];
+  const header = '대열 진단 ' + snapshot.at + ' · 출정 ' + snapshot.used + '/' + snapshot.capacity +
+    ' · 내부 정보 미확인 ' + snapshot.missing;
+  const parts=[];
+  let page='';
+  const clean = value => String(value).replace(/(?:uid|pid|닉네임|계정|서버)\s*[:=]?\s*\S+|\d{15,}/gi,'[숨김]').slice(0,80);
+  for (const [i,row] of snapshot.rows.entries()) {
+    const title='대열 '+(i+1);
+    const lines=[title+' · '+row.labels.map(clean).join(' / '),'아이콘 '+row.icons.map(clean).join(', ')];
+    const seen=new Map();
+    for (const [source,fields] of Object.entries(row.sources)) {
+      for (const [key,value] of Object.entries(fields)) {
+        if (/uid|pid|user|player|owner|guild|account|name|token|password|secret|march_?id|^id$/i.test(key) || seen.get(key)===value) continue;
+        seen.set(key,value);
+        lines.push(source+'.'+key+' = '+clean(value));
+      }
+    }
+    if (!seen.size) lines.push('내부 필드 미확인');
+    const size=lines.reduce((n,l)=>n+l.length+1,0);
+    if (page && page.length+size>5500) { parts.push(page);page=''; }
+    for(const line of lines){
+      if (page.length+line.length+1>5500) {parts.push(page);page=title+' (계속)\n';}
+      page+=line+'\n';
+    }
+  }
+  if(page || !parts.length) parts.push(page);
+  return parts.map((body,i)=>header+' ['+(i+1)+'/'+parts.length+']\n'+body);
+}

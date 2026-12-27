@@ -30,3 +30,15 @@ test('does not call getters or serialize unrelated fields and cycles',()=>{
   assert.deepEqual({...marchFields(m)},{status:0});
   assert.equal(accessed,false);
 });
+import {marchSummaryParts} from '../src/features/auto-service/march-diagnostic.js';
+test('share bounded march summaries without profile data or march ids',()=>{
+  assert.deepEqual(marchSummaryParts(null),[]);
+  const row={id:'PRIVATE',labels:['채집 중'],icons:['oil'],sources:{cell:{uid:'PRIVATE',state:3,marchId:'PRIVATE',
+    ...Object.fromEntries(Array.from({length:60},(_,i)=>['army.'+i+'.unitType',i]))}}};
+  const s={at:new Date().toISOString(),used:6,capacity:6,missing:0,rows:Array(6).fill(row),account:'PRIVATE'};
+  const parts=marchSummaryParts(s);
+  assert.ok(parts.length>1 && parts.every(p=>p.length<6000&&!p.includes('PRIVATE')));
+  assert.match(parts.join(''),/대열 6 · 채집 중/);
+  assert.equal(parts.join('').match(/cell.state = 3/g).length,6);
+  assert.match(marchSummaryParts({...s,used:0,rows:[]})[0],/출정 0\/6/);
+});

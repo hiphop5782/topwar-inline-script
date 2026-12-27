@@ -75200,6 +75200,40 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     return lines2.join("\n");
   }
+  function marchSummaryParts(snapshot) {
+    if (!snapshot) return [];
+    const header = "대열 진단 " + snapshot.at + " · 출정 " + snapshot.used + "/" + snapshot.capacity + " · 내부 정보 미확인 " + snapshot.missing;
+    const parts = [];
+    let page = "";
+    const clean = (value) => String(value).replace(/(?:uid|pid|닉네임|계정|서버)\s*[:=]?\s*\S+|\d{15,}/gi, "[숨김]").slice(0, 80);
+    for (const [i, row] of snapshot.rows.entries()) {
+      const title = "대열 " + (i + 1);
+      const lines2 = [title + " · " + row.labels.map(clean).join(" / "), "아이콘 " + row.icons.map(clean).join(", ")];
+      const seen = /* @__PURE__ */ new Map();
+      for (const [source, fields] of Object.entries(row.sources)) {
+        for (const [key, value] of Object.entries(fields)) {
+          if (/uid|pid|user|player|owner|guild|account|name|token|password|secret|march_?id|^id$/i.test(key) || seen.get(key) === value) continue;
+          seen.set(key, value);
+          lines2.push(source + "." + key + " = " + clean(value));
+        }
+      }
+      if (!seen.size) lines2.push("내부 필드 미확인");
+      const size = lines2.reduce((n, l) => n + l.length + 1, 0);
+      if (page && page.length + size > 5500) {
+        parts.push(page);
+        page = "";
+      }
+      for (const line of lines2) {
+        if (page.length + line.length + 1 > 5500) {
+          parts.push(page);
+          page = title + " (계속)\n";
+        }
+        page += line + "\n";
+      }
+    }
+    if (page || !parts.length) parts.push(page);
+    return parts.map((body, i) => header + " [" + (i + 1) + "/" + parts.length + "]\n" + body);
+  }
 
   // src/features/auto-service/profile.js
   function resolveAccountBasicInfo(labels3) {
@@ -76315,11 +76349,54 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     summary.textContent = "대열 내부 진단 · ON 시점";
     summary.style.cssText = "cursor:pointer;color:#a5d9ff;padding:8px 0";
     data.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-size:11px;line-height:1.5;color:#e2e8f0";
-    details.append(summary, data);
+    const copy = document.createElement("button"), select = document.createElement("select");
+    const note = document.createElement("div"), fallback = document.createElement("textarea");
+    copy.type = "button";
+    copy.textContent = "대열 진단 요약 복사";
+    copy.style.cssText = "background:#285b49;color:white;padding:6px 9px;border:none;border-radius:5px;cursor:pointer";
+    select.setAttribute("aria-label", "복사할 진단 구간");
+    note.setAttribute("role", "status");
+    note.style.cssText = "color:#b9cadd;font-size:11px;margin:5px 0";
+    fallback.readOnly = true;
+    fallback.hidden = true;
+    fallback.setAttribute("aria-label", "직접 복사할 대열 진단 요약");
+    fallback.style.cssText = "width:100%;height:90px;user-select:text";
+    let parts = [], stamp;
+    select.onchange = () => {
+      fallback.hidden = true;
+      note.textContent = "선택한 구간을 복사하세요";
+    };
+    copy.onclick = async () => {
+      const index = select.selectedIndex, value = parts[index], captured = stamp;
+      if (!value) return;
+      fallback.hidden = true;
+      try {
+        await navigator.clipboard.writeText(value);
+        if (captured === stamp) note.textContent = index + 1 + "/" + parts.length + " 복사 완료 · 채팅에 붙여넣으세요";
+      } catch {
+        if (captured !== stamp) return;
+        fallback.value = value;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+        note.textContent = "자동 복사 차단 · 아래 선택된 내용을 Ctrl+C로 복사하세요";
+      }
+    };
+    details.append(summary, select, copy, note, fallback, data);
     root.append(status, title, details, list);
     function showSnapshot() {
       if (!details.open) return;
-      const value = diagnosticText(monitor.marchSnapshot());
+      const snapshot = monitor.marchSnapshot();
+      if (stamp !== snapshot?.at || !snapshot) {
+        stamp = snapshot?.at;
+        parts = marchSummaryParts(snapshot);
+        select.replaceChildren(...parts.map((_, i) => new Option(i + 1 + "/" + parts.length, i)));
+        select.hidden = parts.length < 2;
+        copy.disabled = !parts.length;
+        fallback.hidden = true;
+        note.textContent = !parts.length ? "ON으로 대열을 먼저 조사하세요" : parts.length > 1 ? "구간별로 복사해서 전달하세요" : "행군 ID와 프로필 정보 제외";
+      }
+      const value = diagnosticText(snapshot);
       if (data.textContent !== value) data.textContent = value;
     }
     details.ontoggle = showSnapshot;
