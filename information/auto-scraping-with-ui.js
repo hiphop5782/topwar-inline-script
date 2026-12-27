@@ -4078,7 +4078,7 @@
                 () => {
 
                     if (disposed) return;
-                    if (!root.isConnected) (document.body || document.documentElement).appendChild(root);
+                    if (!root.isConnected && root.dataset.allInOneEmbedded !== 'true') (document.body || document.documentElement).appendChild(root);
                     if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
 
                     const current =
@@ -4397,6 +4397,8 @@
     header.addEventListener(
         'mousedown',
         event => {
+
+            if (root.dataset.allInOneEmbedded === 'true') return;
 
             if (
                 event.target.closest(

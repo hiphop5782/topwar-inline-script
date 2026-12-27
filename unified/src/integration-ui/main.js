@@ -133,6 +133,7 @@ function addStyles() {
     .tw-all-tool-status { color:#888;font-size:10px;margin-top:4px; }
     .tw-all-tool-host { margin-top:7px; }
     .tw-all-tool-host > * { position:static !important;inset:auto !important;width:100% !important;max-width:none !important;max-height:none !important;transform:none !important;box-shadow:none !important;margin:0 !important; }
+    .tw-all-tool-host > [data-all-in-one-embedded="true"] > .header { cursor:default !important; }
     .tw-all-embedded-tool { padding:7px;border:1px solid rgba(255,255,255,.1);border-radius:6px;background:rgba(255,255,255,.035); }
     .tw-all-embedded-tool > strong { display:block;margin-bottom:4px;color:#eee;font-size:11px; }
     .tw-all-embedded-tool > p { margin:0 0 6px;color:#999;font-size:10px;line-height:1.45; }
@@ -163,7 +164,10 @@ function setTab(name) {
 function mountExistingPanel(module, host) {
   for (const id of module.panelIds || []) {
     const child = document.getElementById(id);
-    if (child && child.parentElement !== host) host.append(child);
+    if (child) {
+      if (module.id === "characterTools") child.dataset.allInOneEmbedded = "true";
+      if (child.parentElement !== host) host.append(child);
+    }
   }
 }
 
@@ -237,6 +241,7 @@ function runModule(module, host, status) {
       status.textContent = module.oneShot ? "원본 기능 실행 완료" : "원본 UI 연결 완료";
     }
     if (!module.oneShot) {
+      mountExistingPanel(module, host);
       setTimeout(() => mountExistingPanel(module, host), 0);
       setTimeout(() => mountExistingPanel(module, host), 500);
     }
