@@ -1,3 +1,4 @@
+import {inspectProfile} from './profile.js';
 import { captureMarch } from './march-diagnostic.js';
 import { inspectEvents } from './events.js';
 import { sceneNodes } from '../gather-facility/runtime.js';
@@ -39,8 +40,14 @@ export function createMonitor(env, tasks) {
   let cityOffset = 0, offsets = [];
   async function survey(signal, report) {
     signal.throwIfAborted();
-    const nav = env.TOPWAR_NAV;
-    if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error('조사기 준비 대기');
+    let nav = env.TOPWAR_NAV;
+    for (let i=0; !nav?.goto && i<20; i++) {
+      report('월드 이동 기능 준비 중');
+      await new Promise(resolve=>setTimeout(resolve,250));
+      signal.throwIfAborted();
+      nav=env.TOPWAR_NAV;
+    }
+    if (!nav?.goto) throw Error('월드 이동 기능을 찾지 못했습니다');
     account = null;
     lastMarch = snapshot = null;
     events = claims = '조사 대기';
@@ -62,7 +69,7 @@ export function createMonitor(env, tasks) {
     signal.throwIfAborted();
     report('내 프로필 조사 중');
     const before = env.TOPWAR_SURVEY_CONTROL;
-    const inspection = nav.inspectAccountBasicInfo();
+    const inspection = inspectProfile(env, nav, signal);
     const control = env.TOPWAR_SURVEY_CONTROL;
     const cancel = () => { if (control && control !== before) control.cancelled = true; };
     signal.addEventListener('abort', cancel, {once:true});
@@ -108,7 +115,7 @@ export function createMonitor(env, tasks) {
       if (march.startsWith('출정')) lastMarch = march + '\n마지막 확인 ' + time;
     } catch { march = '대열 조회 실패'; }
     const rows = new Map([
-      ['현재 계정', account || 'ON을 누르면 내 프로필을 조사합니다'],
+      ['현재 계정', account || '프로필 미확인'],
       ['부대 현황', march.startsWith('출정') ? march : [march,lastMarch].filter(Boolean).join('\n')],
       ['일반 이벤트 · 화면 기준', events],
       ['미수령 아이템 · 수령 버튼 기준', claims],

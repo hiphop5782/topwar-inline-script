@@ -74431,8 +74431,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function isFacilityDeployment(env, panel) {
     const nodes2 = sceneNodes(env, panel?.node);
     if (nodes2.some((n) => n._components?.some((c) => env.cc.js.getClassName(c) === "MarchCreatTowerTipsComponent"))) return true;
-    const labels2 = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
-    return labels2.includes("예상건설시간:") && labels2.includes("건설필요자원:");
+    const labels3 = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
+    return labels3.includes("예상건설시간:") && labels3.includes("건설필요자원:");
   }
   function facilityCostConfirmButtons(env) {
     const normalize = (value) => String(value || "").replace(/<[^>]*>/g, "").replace(/\s/g, "");
@@ -74771,7 +74771,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       });
       return true;
     }
-    function labels2(root) {
+    function labels3(root) {
       return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
     }
     async function runCE() {
@@ -74806,7 +74806,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         const building = sceneNodes(env, record.filterPanel).find((n) => {
           const b = n.getComponent?.(env.cc.Button);
-          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels2(n).some((t) => /^(건물|건물메시지)$/.test(t));
+          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels3(n).some((t) => /^(건물|건물메시지)$/.test(t));
         });
         if (building) emitButton(building, "onToggle");
         if (visible(record.filterPanel)) {
@@ -74817,7 +74817,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const target = await until(() => {
         const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
         for (const cell of rows) {
-          const text = labels2(cell.node).join(" ");
+          const text = labels3(cell.node).join(" ");
           if (!/오딘/.test(text) || !/시설/.test(text)) continue;
           const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
           if (positions.length !== 1) continue;
@@ -74842,7 +74842,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }), "오딘 시설 팝업 위치 확인 실패");
       const gather = sceneNodes(env, popup.node).filter((n) => {
         const b = n.getComponent?.(env.cc.Button);
-        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels2(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
+        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels3(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
       });
       if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
       const before = marches();
@@ -75151,11 +75151,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const key = String(id);
       if (!id || key === "0" || seen.has(key) || rows.length >= used) return;
       seen.add(key);
-      const labels2 = /* @__PURE__ */ new Set(), icons = /* @__PURE__ */ new Set(), sources = {};
+      const labels3 = /* @__PURE__ */ new Set(), icons = /* @__PURE__ */ new Set(), sources = {};
       if (cell) {
         for (const node of sceneNodes(env, cell.node)) for (const c of node._components || []) {
           const text = typeof c?.string === "string" && c.string.replace(/<[^>]+>/g, "").trim();
-          if (text && labels2.size < 12) labels2.add(text.slice(0, 64));
+          if (text && labels3.size < 12) labels3.add(text.slice(0, 64));
           const icon = c?.spriteFrame?.name ?? c?.spriteFrame?._name;
           if (typeof icon === "string" && icons.size < 8) icons.add(icon.slice(0, 64));
         }
@@ -75169,7 +75169,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const entry = lookup(table, id);
         if (entry && typeof entry === "object") sources[name] = marchFields(entry);
       }
-      rows.push({ id: key, labels: [...labels2], icons: [...icons], sources });
+      rows.push({ id: key, labels: [...labels3], icons: [...icons], sources });
     }
     for (const cell of ui.cells || []) if (cell?.node?.activeInHierarchy) add(cell._marchId, cell);
     const own = groups.own;
@@ -75199,6 +75199,71 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!shown.size) lines2.push("내부 필드 미확인");
     }
     return lines2.join("\n");
+  }
+
+  // src/features/auto-service/profile.js
+  function resolveAccountBasicInfo(labels3) {
+    const rows = labels3 || [];
+    const evidence = {};
+    const textAt = (key, pattern) => {
+      const found = rows.filter((row) => pattern.test(row.path || ""));
+      const values = [...new Set(found.map((row) => String(row.text || "").replace(/<[^>]*>/g, "").trim()).filter(Boolean))];
+      evidence[key] = found;
+      return values.length === 1 ? values[0] : null;
+    };
+    const integer = (value) => {
+      if (value == null || !/^\d[\d,\s]*$/.test(value)) return null;
+      const number = Number(value.replace(/[,\s]/g, ""));
+      return Number.isSafeInteger(number) ? number : null;
+    };
+    const nickname = textAt("nickname", /\/NameLayout\/LabName$/);
+    const uidText = textAt("uid", /\/(?:desNode|titleBg1\/NewNode)\/idNode\/value$/);
+    const uid = uidText && /^\d+$/.test(uidText) ? uidText : null;
+    const serverText = textAt("server", /\/desNode\/serverNode\/value$/);
+    const level = integer(textAt("level", /\/desNode\/levelNode\/value$/));
+    const power = integer(textAt("power", /\/(?:desNode|titleBg1\/NewNode)\/powerNode\/value$/));
+    const vipRows = rows.filter((row) => /^vip-field:|^vip-sprite$/.test(row.type || "") || (row.type === "vip-label" || /vip/i.test(row.path || "")) && /^(?:VIP\s*)?\d{1,2}$/i.test(String(row.text || "").replace(/<[^>]*>/g, "").trim()));
+    const vipValues = [...new Set(vipRows.map((row) => Number(String(row.text).replace(/<[^>]*>/g, "").replace(/VIP/ig, "").trim())))];
+    evidence.vip = vipRows;
+    const vip = vipValues.length === 1 && Number.isInteger(vipValues[0]) ? vipValues[0] : null;
+    const serverMatch = serverText?.match(/^S\s*(\d+)$/i);
+    const account = { uid, nickname, server: serverMatch ? Number(serverMatch[1]) : null, level, vip, power };
+    return { ...account, missingFields: Object.keys(account).filter((key) => account[key] == null), evidence };
+  }
+  function labels(env, root) {
+    const rows = [];
+    for (const node of sceneNodes(env, root)) {
+      const parts = [];
+      for (let n = node; n && parts.length < 40; n = n.parent) {
+        parts.unshift(n.name);
+        if (n === root) break;
+      }
+      const path = "/" + parts.join("/");
+      for (const c of node._components || []) {
+        if (typeof c?.string === "string") rows.push({ path, text: c.string });
+      }
+    }
+    return rows;
+  }
+  async function inspectProfile(env, nav, signal, pause3 = (ms) => new Promise((r) => setTimeout(r, ms))) {
+    signal.throwIfAborted();
+    if (typeof nav.inspectAccountBasicInfo === "function") return nav.inspectAccountBasicInfo();
+    if (!nav.openOwnProfile || !nav.findProfileRoot || !nav.closeOwnProfile)
+      throw Error("내 프로필 열기 또는 닫기 기능 미확인");
+    const vip = labels(env, env.cc?.director?.getScene?.()).filter((r) => /vip/i.test(r.path) && /mainTopNode/i.test(r.path));
+    const opened = await nav.openOwnProfile({ timeout: 4e3 });
+    signal.throwIfAborted();
+    if (!opened?.ok) return opened;
+    let account = resolveAccountBasicInfo(vip);
+    for (let i = 0; i < 12; i++) {
+      await pause3(250);
+      signal.throwIfAborted();
+      const root = nav.findProfileRoot();
+      if (!root) continue;
+      account = resolveAccountBasicInfo([...labels(env, root), ...vip]);
+      if (i >= 2 && account.uid && account.nickname && account.server) break;
+    }
+    return { account };
   }
 
   // src/features/auto-service/events.js
@@ -75318,7 +75383,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function recordCityReward(key) {
     received.add(key);
   }
-  function labels(node) {
+  function labels2(node) {
     return (node._components || []).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]*>/g, "").trim()] : []);
   }
   function readMarch(ui, dispatches = []) {
@@ -75334,7 +75399,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         info = cell.getMarchInfo?.(cell._marchId);
       } catch {
       }
-      const words = sceneNodes({}, cell.node).flatMap(labels);
+      const words = sceneNodes({}, cell.node).flatMap(labels2);
       const action = [...words, info?.state, info?.status, info?.type, info?.marchType].find((v) => typeof v === "string" && /귀환|복귀|채집|사냥|집결|지원|주둔|공격|정찰|행군|방어|gather|hunt|return|rally|attack/i.test(v));
       const known = dispatches.find((d) => d.marchId === String(cell._marchId) && d.status === "DISPATCH_CONFIRMED");
       const coords = [info?.target_tx, info?.target_ty].every(Number.isInteger) ? "  (" + info.target_tx + ", " + info.target_ty + ")" : "";
@@ -75350,8 +75415,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     let cityOffset = 0, offsets = [];
     async function survey(signal, report) {
       signal.throwIfAborted();
-      const nav = env.TOPWAR_NAV;
-      if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error("조사기 준비 대기");
+      let nav = env.TOPWAR_NAV;
+      for (let i = 0; !nav?.goto && i < 20; i++) {
+        report("월드 이동 기능 준비 중");
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        signal.throwIfAborted();
+        nav = env.TOPWAR_NAV;
+      }
+      if (!nav?.goto) throw Error("월드 이동 기능을 찾지 못했습니다");
       account = null;
       lastMarch = snapshot = null;
       events = claims = "조사 대기";
@@ -75376,7 +75447,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       signal.throwIfAborted();
       report("내 프로필 조사 중");
       const before = env.TOPWAR_SURVEY_CONTROL;
-      const inspection = nav.inspectAccountBasicInfo();
+      const inspection = inspectProfile(env, nav, signal);
       const control = env.TOPWAR_SURVEY_CONTROL;
       const cancel = () => {
         if (control && control !== before) control.cancelled = true;
@@ -75414,7 +75485,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         let ui;
         for (const node of nodes2) {
           for (const c of node._components || []) if (c?.myMarchLabel) ui = c;
-          for (const line of labels(node)) {
+          for (const line of labels2(node)) {
             if (line.length <= 90 && /기부|기증|donation/i.test(line) && /\d+\s*\/\s*\d+|\d+\s*회|기부\s*완료|donation complete/i.test(line) && !/보상|목표|랭킹|순위|연맹 전체|reward|ranking/i.test(line)) donations.add(line);
           }
         }
@@ -75426,7 +75497,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         march = "대열 조회 실패";
       }
       const rows = /* @__PURE__ */ new Map([
-        ["현재 계정", account || "ON을 누르면 내 프로필을 조사합니다"],
+        ["현재 계정", account || "프로필 미확인"],
         ["부대 현황", march.startsWith("출정") ? march : [march, lastMarch].filter(Boolean).join("\n")],
         ["일반 이벤트 · 화면 기준", events],
         ["미수령 아이템 · 수령 버튼 기준", claims],
@@ -76853,13 +76924,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return list.length && list;
     }, "트럭 탭 로딩 시간 초과");
     const matches = toggles.filter((toggle2) => {
-      const stack = [toggle2.node], labels2 = [];
+      const stack = [toggle2.node], labels3 = [];
       while (stack.length) {
         const n = stack.pop();
-        for (const c of n?._components || []) if (typeof c.string === "string") labels2.push(c.string.trim());
+        for (const c of n?._components || []) if (typeof c.string === "string") labels3.push(c.string.trim());
         stack.push(...n?.children || []);
       }
-      return labels2.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
+      return labels3.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
     });
     if (matches.length !== 1) throw new Error("강탈 기록 탭을 하나로 확인하지 못했습니다. 해당 탭을 연 뒤 다시 시작하세요.");
     const toggle = matches[0];
@@ -78921,7 +78992,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       failed: "background:#48272b;border-color:#a34f59;color:#fecaca",
       pending: "background:#2d3440;border-color:#485261;color:#bac3d1"
     };
-    const labels2 = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
+    const labels3 = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
     const symbols = { current: "▶ ", completed: "✓ ", failed: "! ", pending: "" };
     const render = (detail = {}) => {
       const items = serverProgressItems(detail);
@@ -78936,7 +79007,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         chip.dataset.state = item.state;
         chip.setAttribute("role", "listitem");
         chip.textContent = `${symbols[item.state]}S${item.serverId}`;
-        chip.title = `서버 ${item.serverId} · ${labels2[item.state]}`;
+        chip.title = `서버 ${item.serverId} · ${labels3[item.state]}`;
         chip.style.cssText = "display:inline-flex;align-items:center;border:1px solid;border-radius:4px;padding:4px 5px;font-size:10px;line-height:13px;white-space:nowrap;" + colors[item.state];
         if (item.state === "current") {
           chip.setAttribute("aria-current", "step");

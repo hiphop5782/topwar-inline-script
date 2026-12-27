@@ -42,3 +42,31 @@ test('world inspection precedes profile',async()=>{
   assert.deepEqual(calls,['WORLD','inspect','close']);
   assert.match(m.read().rows.get('현재 계정'),/KID · S3222 · UID 123/);
 });
+test('default scanner without characterTools reads world then own profile and closes it',async()=>{
+  const scene=node('');
+  scene._components.push({myMarchLabel:{string:'0/6'}});
+  const root={...node(''),name:'UserInfoMainPanel'};
+  function field(path,value){
+    let parent=root;
+    for(const name of path.split('/')){
+      const next={...node(''),parent,name};
+      parent.children.push(next);parent=next;
+    }
+    parent._components[0].string=value;
+  }
+  field('NameLayout/LabName','KID');
+  field('desNode/idNode/value','123456789');
+  field('desNode/serverNode/value','S3222');
+  const calls=[];
+  const nav={
+    goto(name){calls.push(name);return {ok:true}},
+    openOwnProfile(){calls.push('open');return {ok:true}},
+    findProfileRoot:()=>root,
+    closeOwnProfile(){calls.push('close');return {ok:true}}
+  };
+  const m=createMonitor({cc:{director:{getScene:()=>scene}},TOPWAR_NAV:nav},[]);
+  await m.survey(new AbortController().signal,()=>{});
+  assert.deepEqual(calls,['WORLD','open','close']);
+  assert.match(m.read().rows.get('현재 계정'),/KID · S3222 · UID 123456789/);
+  assert.equal(m.marchSnapshot().capacity,6);
+});
