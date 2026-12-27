@@ -1,3 +1,4 @@
+import { inspectEvents } from './events.js';
 import { sceneNodes } from '../gather-facility/runtime.js';
 
 const received = new Set();
@@ -24,13 +25,14 @@ export function readMarch(ui, dispatches = []) {
     const known = dispatches.find(d => d.marchId === String(cell._marchId) && d.status === 'DISPATCH_CONFIRMED');
     const coords = [info?.target_tx, info?.target_ty].every(Number.isInteger)
       ? '  (' + info.target_tx + ', ' + info.target_ty + ')' : '';
-    rows.push('• ' + (action || (known ? known.name + ' 채집 출정' : '임무 미확인')) + coords);
+    rows.push('대열 ' + seen.size + ' · ' + (action || (known ? known.name + ' 채집 출정' : '임무 미확인')) + coords);
   }
   if (seen.size < +ratio[1]) rows.push('상세 미확인 ' + (+ratio[1] - seen.size) + '개 대열');
   return rows.join('\n');
 }
 
 export function createMonitor(env, tasks) {
+  let events = '조사 대기', claims = '조사 대기';
   let donation, lastMarch, account, lastUid;
   let cityOffset = 0, offsets = [];
   async function survey(signal, report) {
@@ -39,6 +41,23 @@ export function createMonitor(env, tasks) {
     if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error('조사기 준비 대기');
     account = null;
     lastMarch = null;
+    events = claims = '조사 대기';
+    report('월드 이동 · 출정 대열 확인 중');
+    if (nav.detect?.()?.state !== 'WORLD') {
+      const moved = await nav.goto('WORLD', {timeout:15000});
+      signal.throwIfAborted();
+      if (!moved?.ok) throw Error('월드 이동 실패');
+    }
+    for (let i=0; i<10; i++) {
+      signal.throwIfAborted();
+      read();
+      if (lastMarch) break;
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+    signal.throwIfAborted();
+    report('일반 이벤트 · 미수령 아이템 확인 중');
+    await inspectEvents(env,signal,report,(list,items)=>{ events=list; claims=items; });
+    signal.throwIfAborted();
     report('내 프로필 조사 중');
     const before = env.TOPWAR_SURVEY_CONTROL;
     const inspection = nav.inspectAccountBasicInfo();
@@ -63,19 +82,7 @@ export function createMonitor(env, tasks) {
     lastUid = a.uid;
     account = [a.nickname || '이름 미확인', 'S' + (a.server ?? '?'), 'UID ' + a.uid].join(' · ') +
       '\nLv. ' + (a.level ?? '?') + ' · VIP ' + (a.vip ?? '?') + ' · 전투력 ' + (a.power?.toLocaleString() ?? '미확인');
-    report('월드 부대 · 보상 · 기부 상태 확인 중');
-    if (nav.detect?.()?.state !== 'WORLD') {
-      const moved = await nav.goto('WORLD', {timeout:15000});
-      signal.throwIfAborted();
-      if (!moved?.ok) throw Error('월드 이동 실패');
-    }
-    for (let i=0; i<10; i++) {
-      signal.throwIfAborted();
-      read();
-      if (lastMarch) return;
-      await new Promise(resolve => setTimeout(resolve, 300));
-    }
-    throw Error('출정 대열 미확인');
+    if (!lastMarch) throw Error('출정 대열 미확인');
   }
   const providers = new Map();
   function read() {
@@ -100,6 +107,8 @@ export function createMonitor(env, tasks) {
     const rows = new Map([
       ['현재 계정', account || 'ON을 누르면 내 프로필을 조사합니다'],
       ['부대 현황', march.startsWith('출정') ? march : [march,lastMarch].filter(Boolean).join('\n')],
+      ['일반 이벤트 · 화면 기준', events],
+      ['미수령 아이템 · 수령 버튼 기준', claims],
       ['보상 수령 현황 · 이번 접속', ['도시 보상  ' + (received.size - cityOffset) + '건', ...tasks.map((t,i) => {
         const s = t.state();
         return t.name + '  ' + (s.count - (offsets[i] || 0)) + '건 · 확인 중 ' + s.waiting + ' · 미확인 ' + s.unconfirmed;

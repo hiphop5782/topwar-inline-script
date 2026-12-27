@@ -74474,7 +74474,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (cancelled) throw Error("사용자 중지");
       if (busy()) throw Error("다른 자동화 대기 중");
     };
-    const wait = (ms) => new Promise((resolve) => env.setTimeout(resolve, ms));
+    const wait2 = (ms) => new Promise((resolve) => env.setTimeout(resolve, ms));
     async function until(check, reason, timeout = 1e4, retry = null) {
       let nextNotice = now() + timeout;
       for (; ; ) {
@@ -74494,7 +74494,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           nextNotice = now() + timeout;
         }
-        await wait(150);
+        await wait2(150);
       }
     }
     function marches() {
@@ -74566,7 +74566,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           return null;
         }
         message = (target.label || "자원지") + " (" + target.x + ", " + target.y + ") · 팝업 대기 " + Math.floor(elapsed / 1e3) + "/" + limit / 1e3 + "초";
-        await wait(500);
+        await wait2(500);
       }
       return resourcePopupMatches(popup, target) ? popup : null;
     }
@@ -74624,7 +74624,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         safe();
         list.initData();
         await until(() => rendered, "서버 시설 목록 갱신 확인 실패", 1e4, () => list.initData());
-        await wait(200);
+        await wait2(200);
         safe();
         const items = sceneNodes(env, content).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ProfessionTowerItemNew");
         const actual = ownedResourceFacilities(items);
@@ -74711,7 +74711,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }, "빠른 출정 버튼 확인 실패");
       message = `${resource.name} · 빠른 출정`;
       emitButton(quick, "onClick");
-      await wait(1e3);
+      await wait2(1e3);
       safe();
       const alreadyConfirmed = confirmCost();
       let id = newMarch(before, target);
@@ -74800,7 +74800,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (!visible(record.filterPanel)) {
           safe();
           record.filterToggleClick();
-          await wait(150);
+          await wait2(150);
         }
         const building = sceneNodes(env, record.filterPanel).find((n) => {
           const b = n.getComponent?.(env.cc.Button);
@@ -74887,7 +74887,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
       safe();
       if (!world?.ok) throw Error("월드맵 복귀 실패");
-      await wait(600);
+      await wait2(600);
       safe();
       env.TOPWAR.clickCanvasCenter();
       const found = await until(() => {
@@ -75045,16 +75045,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
               break;
             }
             if (completed.size < 3 && current.used < current.max) {
-              await wait(1e4);
+              await wait2(1e4);
               break;
             }
             message = "파견 진행 중 · 실제 시설 명단 반영 대기";
-            await wait(1e4);
+            await wait2(1e4);
             safe();
           }
         } else {
           message = "다음 미점유 자원 대기 · 실패한 자원지는 제외";
-          await wait(1e4);
+          await wait2(1e4);
           safe();
         }
       }
@@ -75078,7 +75078,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             } catch (error) {
               if (cancelled) return;
               message = error.message + " · 재확인 대기 중";
-              await wait(3e3);
+              await wait2(3e3);
             }
           }
         })().finally(() => {
@@ -75097,6 +75097,118 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (env.TOPWAR_GATHER_FACILITY) return env.TOPWAR_GATHER_FACILITY;
     const api = createGatherFacility(env);
     return env.TOPWAR_GATHER_FACILITY = api;
+  }
+
+  // src/features/auto-service/events.js
+  var visible2 = (n) => n?.activeInHierarchy && n.isValid !== false;
+  var components = (n) => n?._components || [];
+  var lines = (n) => components(n).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]+>/g, "").trim()].filter(Boolean) : []);
+  var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var claim = /^(?:일괄\s*수령|모두\s*받기|전체\s*수령|수령(?:하기)?|보상\s*받기|받기|무료\s*받기|claim(?: all)?|collect(?: all)?|领取|一键领取|受け取る)$/i;
+  var excluded = /구매|결제|광고|충전|₩|\$|purchase|watch ad/i;
+  function readClaims(env, root, excludedNodes = /* @__PURE__ */ new Set()) {
+    const found = [];
+    for (const node of sceneNodes(env, root)) {
+      if (excludedNodes.has(node)) continue;
+      const button = node.getComponent?.(env.cc.Button);
+      if (!button || button.enabled === false || button.interactable === false || button.enabledInHierarchy === false) continue;
+      const words = sceneNodes(env, node).flatMap(lines);
+      if (!words.some((w) => claim.test(w)) || words.some((w) => excluded.test(w))) continue;
+      const row = node.parent;
+      const local = row && row !== root ? sceneNodes(env, row) : [];
+      const single = local.filter((n) => n.getComponent?.(env.cc.Button)).length === 1;
+      const items = single ? local.flatMap((n) => components(n).flatMap((c) => {
+        const item = c?._itemData ?? c?.itemData;
+        const name = item?.name ?? item?.itemName;
+        if (typeof name !== "string" || !name.trim()) return [];
+        const qty = Number(item.count ?? item.num);
+        return [name + (qty > 0 ? " × " + qty : "")];
+      })) : [];
+      found.push([...new Set(items)].join(", ") || "수령 가능 · 아이템명 미확인");
+    }
+    return found;
+  }
+  async function inspectEvents(env, signal, report, update, pause3 = wait) {
+    const cc2 = env.cc, nav = env.TOPWAR_NAV;
+    const check = () => signal.throwIfAborted();
+    const find2 = () => sceneNodes(env).flatMap(components).find((c) => cc2.js?.getClassName?.(c) === "ActivityComponent");
+    const poll = async (fn, n = 30) => {
+      for (let i = 0; i < n; i++) {
+        check();
+        const v = fn();
+        if (v) return v;
+        await pause3(150);
+      }
+      check();
+      return null;
+    };
+    const entries = sceneNodes(env).filter((n) => n.name === "IconActivityRegular");
+    const button = entries.length === 1 && entries[0].getComponent?.(cc2.Button);
+    if (find2() || !button?.clickEvents?.length || button.interactable === false) {
+      update("일반 이벤트 입구 미확인", "조사 불가");
+      return;
+    }
+    check();
+    cc2.Component.EventHandler.emitEvents(button.clickEvents, button);
+    const panel = await poll(find2, 60);
+    if (!panel) throw Error("이벤트 창 열기 시간 초과");
+    const results = [];
+    const publish = () => update(
+      results.map((r) => "• " + r.name + " · " + r.status).join("\n") || "이벤트 목록 확인 중",
+      results.flatMap((r) => r.claims.map((v) => r.name + " · " + v)).join("\n") || "수령 가능 버튼 미확인"
+    );
+    try {
+      const links = await poll(() => {
+        const group = panel._toggleHandlerByActivityId;
+        const pairs = group instanceof Map ? [...group] : Object.entries(group || {});
+        const active2 = pairs.filter(([, v]) => visible2(v?.toggleComponent?.node));
+        return active2.length ? active2 : null;
+      });
+      if (!links) {
+        update("이벤트 목록 미확인", "조사 불가");
+        return;
+      }
+      const tabs = new Set(links.flatMap(([, v]) => sceneNodes(env, v.toggleComponent.node)));
+      for (const [id, link] of links) {
+        check();
+        if (find2() !== panel) throw Error("이벤트 화면 변경");
+        const toggle = link.toggleComponent;
+        const nodes2 = sceneNodes(env, toggle.node);
+        const name = nodes2.flatMap(lines).find((v) => v.length <= 50 && /[가-힣A-Za-z一-龥]/.test(v) && !/남음|종료까지/.test(v)) || "이벤트 #" + id;
+        const dot = nodes2.some((n) => /red[_-]?(dot|point)|reddotnode/i.test(n.name));
+        const row = { name, claims: [], status: dot ? "알림 · 상세 미확인" : "상세 미확인" };
+        results.push(row);
+        publish();
+        report("이벤트 " + results.length + "/" + links.length + " · " + name);
+        if (!visible2(toggle.node) || toggle.interactable === false) continue;
+        const selected = () => String(panel._curShowActivityId) === String(id);
+        if (!selected()) {
+          if (typeof toggle.check === "function") toggle.check();
+          else toggle.isChecked = true;
+          if (!await poll(selected, 12)) continue;
+        }
+        await pause3(550);
+        check();
+        if (!selected() || find2() !== panel) continue;
+        const body = sceneNodes(env, panel.node).filter((n) => !tabs.has(n));
+        const text = body.flatMap(lines);
+        if (text.some((v) => /^(?:이벤트 종료|이벤트가 종료되었습니다\.?|진행 예정|종료됨|event ended|coming soon)$/i.test(v))) {
+          row.status = "종료 또는 예정";
+          publish();
+          continue;
+        }
+        row.claims = readClaims(env, panel.node, tabs);
+        row.status = row.claims.length ? "수령 가능 버튼 " + row.claims.length + "개" : dot ? "알림 있음 · 수령 여부 미확인" : "수령 버튼 미확인";
+        publish();
+      }
+    } finally {
+      if (!signal.aborted && find2() === panel) {
+        if (typeof panel.close === "function") panel.close();
+        else if (panel.node?.name && sceneNodes(env).filter((n) => n.name === panel.node.name).length === 1)
+          await nav.closeSalePanelByName?.(panel.node.name, { timeout: 3e3 });
+        if (!await poll(() => !find2(), 20)) throw Error("이벤트 창 닫기 미확인");
+      }
+    }
   }
 
   // src/features/auto-service/monitor.js
@@ -75124,12 +75236,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const action = [...words, info?.state, info?.status, info?.type, info?.marchType].find((v) => typeof v === "string" && /귀환|복귀|채집|사냥|집결|지원|주둔|공격|정찰|행군|방어|gather|hunt|return|rally|attack/i.test(v));
       const known = dispatches.find((d) => d.marchId === String(cell._marchId) && d.status === "DISPATCH_CONFIRMED");
       const coords = [info?.target_tx, info?.target_ty].every(Number.isInteger) ? "  (" + info.target_tx + ", " + info.target_ty + ")" : "";
-      rows.push("• " + (action || (known ? known.name + " 채집 출정" : "임무 미확인")) + coords);
+      rows.push("대열 " + seen.size + " · " + (action || (known ? known.name + " 채집 출정" : "임무 미확인")) + coords);
     }
     if (seen.size < +ratio[1]) rows.push("상세 미확인 " + (+ratio[1] - seen.size) + "개 대열");
     return rows.join("\n");
   }
   function createMonitor(env, tasks) {
+    let events = "조사 대기", claims = "조사 대기";
     let donation, lastMarch, account, lastUid;
     let cityOffset = 0, offsets = [];
     async function survey(signal, report) {
@@ -75138,6 +75251,26 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!nav?.inspectAccountBasicInfo || !nav.closeOwnProfile) throw Error("조사기 준비 대기");
       account = null;
       lastMarch = null;
+      events = claims = "조사 대기";
+      report("월드 이동 · 출정 대열 확인 중");
+      if (nav.detect?.()?.state !== "WORLD") {
+        const moved = await nav.goto("WORLD", { timeout: 15e3 });
+        signal.throwIfAborted();
+        if (!moved?.ok) throw Error("월드 이동 실패");
+      }
+      for (let i = 0; i < 10; i++) {
+        signal.throwIfAborted();
+        read3();
+        if (lastMarch) break;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      signal.throwIfAborted();
+      report("일반 이벤트 · 미수령 아이템 확인 중");
+      await inspectEvents(env, signal, report, (list, items) => {
+        events = list;
+        claims = items;
+      });
+      signal.throwIfAborted();
       report("내 프로필 조사 중");
       const before = env.TOPWAR_SURVEY_CONTROL;
       const inspection = nav.inspectAccountBasicInfo();
@@ -75166,19 +75299,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       lastUid = a.uid;
       account = [a.nickname || "이름 미확인", "S" + (a.server ?? "?"), "UID " + a.uid].join(" · ") + "\nLv. " + (a.level ?? "?") + " · VIP " + (a.vip ?? "?") + " · 전투력 " + (a.power?.toLocaleString() ?? "미확인");
-      report("월드 부대 · 보상 · 기부 상태 확인 중");
-      if (nav.detect?.()?.state !== "WORLD") {
-        const moved = await nav.goto("WORLD", { timeout: 15e3 });
-        signal.throwIfAborted();
-        if (!moved?.ok) throw Error("월드 이동 실패");
-      }
-      for (let i = 0; i < 10; i++) {
-        signal.throwIfAborted();
-        read3();
-        if (lastMarch) return;
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-      throw Error("출정 대열 미확인");
+      if (!lastMarch) throw Error("출정 대열 미확인");
     }
     const providers = /* @__PURE__ */ new Map();
     function read3() {
@@ -75203,6 +75324,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const rows = /* @__PURE__ */ new Map([
         ["현재 계정", account || "ON을 누르면 내 프로필을 조사합니다"],
         ["부대 현황", march.startsWith("출정") ? march : [march, lastMarch].filter(Boolean).join("\n")],
+        ["일반 이벤트 · 화면 기준", events],
+        ["미수령 아이템 · 수령 버튼 기준", claims],
         ["보상 수령 현황 · 이번 접속", ["도시 보상  " + (received.size - cityOffset) + "건", ...tasks.map((t, i) => {
           const s = t.state();
           return t.name + "  " + (s.count - (offsets[i] || 0)) + "건 · 확인 중 " + s.waiting + " · 미확인 " + s.unconfirmed;
@@ -75362,7 +75485,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/gift-box/runtime.js
   var ICON = "image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding";
-  var visible2 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var visible3 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
   var isRobotGift = (c) => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
   function giftKey(tile) {
     const e = tile?.extData;
@@ -75450,7 +75573,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
         for (const [key, r] of receipts) {
           const current = panels.find((c) => giftKey(c._tileInfo) === key);
-          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible2(c.receivedTip));
+          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible3(c.receivedTip));
           if (confirmed) {
             count++;
             receipts.delete(key);
@@ -75490,7 +75613,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         for (const c of boxes) {
           const tile = c._tileInfo, key = giftKey(tile);
           if (!key || visited.has(key) || expired(c)) continue;
-          if (visible2(c.receivedTip)) {
+          if (visible3(c.receivedTip)) {
             remember(key);
             continue;
           }
@@ -75530,7 +75653,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             panel.close();
             return;
           }
-          if (!visible2(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
+          if (!visible3(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
             return off("상자 수령 버튼 확인 실패");
           remember(key);
           retries.delete(key);
@@ -75610,26 +75733,26 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/titan-map/runtime.js
   var POPUP = "WorldTiTanBlessingTreasurePop";
-  var visible3 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
-  var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible3(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
+  var visible4 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible4(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
   function inspectTitanScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const components3 = [], popups = [], closers = [], frames = [];
+    const components4 = [], popups = [], closers = [], frames = [];
     while (stack.length && seen.size < 6e4) {
       const n = stack.pop();
       if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
       seen.add(n);
-      if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible3));
+      if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible4));
       for (const c of n._components || []) {
         if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
         const type = env.cc?.js?.getClassName?.(c);
         if (type === "DialogFrameComponent") frames.push(c);
         if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) || type === "NWorldUIActBtn" && isTitanMapIcon(c)))
-          components3.push({ type, c });
+          components4.push({ type, c });
       }
       stack.push(...n.children || []);
     }
-    return { components: components3, popups, closers, frames, sceneName: scene?.name || "" };
+    return { components: components4, popups, closers, frames, sceneName: scene?.name || "" };
   }
   function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
     let enabled = false, timer = null, pending = null, count = 0, message = "꺼짐";
@@ -75664,13 +75787,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           else message = "다른 조사 종료 대기";
           return;
         }
-        const { components: components3, popups, closers = [], frames = [], sceneName } = inspect();
-        const panels = components3.filter((v) => v.type === POPUP).map((v) => v.c);
+        const { components: components4, popups, closers = [], frames = [], sceneName } = inspect();
+        const panels = components4.filter((v) => v.type === POPUP).map((v) => v.c);
         const panel = panels[0];
-        const units = components3.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
+        const units = components4.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
         for (const [uuid, receipt] of receipts) {
           const record = receipt.panel?._activityCfg?.extra?.rec_other_record;
-          const received2 = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible3(c.receivedNode)));
+          const received2 = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible4(c.receivedNode)));
           if (received2) {
             count++;
             receipts.delete(uuid);
@@ -75729,7 +75852,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const uuid = String(ext.uuid);
           const inFlight = receipts.get(uuid);
           if (inFlight && now() < inFlight.closeAfter) return;
-          if (extra.rec_other_record?.[uuid] || visible3(panel.btnRewarded) || visible3(panel.selfTip) || visited.has(uuid)) {
+          if (extra.rec_other_record?.[uuid] || visible4(panel.btnRewarded) || visible4(panel.selfTip) || visited.has(uuid)) {
             message = "이미 처리했거나 내 지도 · 새 지도 대기";
             panel.close();
             pending = null;
@@ -75747,7 +75870,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           const remaining = String(panel.labEndTime?.string || "");
           if (/^0+(:0+)*$/.test(remaining.trim())) return off("만료된 지도");
-          if (!visible3(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
+          if (!visible4(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
             return off("수령 버튼을 확인하지 못했습니다");
           remember(uuid);
           receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
@@ -75764,7 +75887,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (pending) {
           if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
           if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 20) {
-            if (!units.some((c) => visible3(c.mainNode))) {
+            if (!units.some((c) => visible4(c.mainNode))) {
               message = "지도 찾기 응답·지도 표시 대기";
               return;
             }
@@ -75775,7 +75898,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             message = "지도 선택 · 수령창 대기";
             env.TOPWAR.clickCanvasCenter();
           } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
-            if (!units.some((c) => visible3(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
+            if (!units.some((c) => visible4(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
             if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
             pending.stage = "popup";
             message = "지도 선택 · 수령창 대기";
@@ -75787,7 +75910,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           message = "다음 지도 검색 대기";
           return;
         }
-        const icon = components3.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
+        const icon = components4.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
         if (icon) {
           pending = {
             source: "icon",
@@ -75801,7 +75924,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           icon.onBtnClick();
           return;
         }
-        const tip = components3.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible3(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
+        const tip = components4.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible4(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
         if (!tip) {
           idle = true;
           message = "보물 지도 아이콘 대기";
@@ -75866,7 +75989,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/rewards/collect.js
   var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  function components() {
+  function components2() {
     const stack = [globalThis.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set(), out = [];
     while (stack.length && seen.size < 6e4) {
       const n = stack.pop();
@@ -75881,7 +76004,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return data?.t === 48 && Number(data.p?.x) === row.x && Number(data.p?.y) === row.y && Number(data.extra?.jumpServerId) === row.serverId && Number(data.extra?.expireTime) === Number(row.cityReward.endTimeMilli) / 1e3;
   }
   var rewardAutomationBusy = () => !!(globalThis.TOPWAR_RECOVERY?.hasActiveAutomation?.() || globalThis.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || globalThis.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || globalThis.TOPWAR_TRUCK_SCANNER?.state?.().running);
-  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read: read3 = components, wait = pause }) {
+  async function cleanupRewardWindows(before, { stopped, busy = rewardAutomationBusy, read: read3 = components2, wait: wait2 = pause }) {
     const owned = () => read3().filter((c) => !before.has(c) && (c._params?.addNode?.scriptName === "UserItemCityRewardTips" || c._chatShareLinkData || (globalThis.cc?.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name) === "DialogFrameComponent"));
     for (let attempt = 0; attempt < 12; attempt++) {
       if (stopped() || busy()) return false;
@@ -75896,12 +76019,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         } catch {
         }
       }
-      await wait(250);
+      await wait2(250);
     }
     return !owned().length;
   }
   async function collectAndShareReward(row, channel, options) {
-    const before = new Set(components());
+    const before = new Set(components2());
     try {
       return await collectReward(row, channel, options);
     } catch (error) {
@@ -75931,7 +76054,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (!["월드", "길드", "공유 안 함"].includes(channel) || !api?.clickCanvasCenter || !api?.findNewChatListPanel || channel !== "공유 안 함" && !api?.clickNewChatListPanelButton)
       throw new Error("보상 공유 기능이 준비되지 않았습니다.");
     if (row.cityReward.instanceId == null) throw new Error("보상 고유번호가 없습니다.");
-    const rewardPanel = () => components().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
+    const rewardPanel = () => components2().find((c) => c._params?.addNode?.scriptName === "UserItemCityRewardTips" && c._serverReward && typeof c.onMaskCloseClick === "function");
     if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
     safe();
     status("보상 위치로 이동 중");
@@ -75939,7 +76062,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     safe();
     const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
     api.clickCanvasCenter();
-    const button = await until(() => components().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
+    const button = await until(() => components2().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
     safe();
     if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
     beforeClaim();
@@ -75958,11 +76081,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       status("보상 수령 완료 · 공유 안 함");
       return;
     }
-    const share = await until(() => components().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
+    const share = await until(() => components2().find(match), "수령 후 공유 버튼을 찾지 못했습니다.");
     safe();
     status(`${channel} 공유 준비 중`);
     share.awardClick();
-    const chat = await until(() => components().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
+    const chat = await until(() => components2().find((c) => c._chatShareLinkData), "공유 채널 선택창을 확인하지 못했습니다.");
     safe();
     if (!rewardShareMatches(chat._chatShareLinkData, row)) throw new Error("공유 링크의 보상 위치가 일치하지 않습니다.");
     if (!api.clickNewChatListPanelButton(channel)?.ok) throw new Error("공유 채널 선택 실패");
@@ -75995,7 +76118,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     button.dataset.serviceToggle = "";
     button.style.cssText = "width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer";
     const hint = document.createElement("div");
-    hint.textContent = "ON → 내 계정 조사 → 선택한 작업 실행 (선택 없이 조사 가능)";
+    hint.textContent = "ON → 월드 대열 → 이벤트·미수령 확인 → 프로필 → 선택 작업";
     hint.style.cssText = "margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5";
     root.append(button, hint);
     const inputs = tasks.map((task) => {
@@ -76527,7 +76650,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     "옵티머스 프라임",
     "범블비"
   ]);
-  var excluded = new Set(EXCLUDED_HERO_NAMES.map(normalizeName));
+  var excluded2 = new Set(EXCLUDED_HERO_NAMES.map(normalizeName));
   var knownNames = { 169: "세라", 170: "로어", 174: "엘라", 228: "듀크", 234: "심소영", 240: "시노페", 241: "마가레타", 239: "로피", 232: "릴리아", 237: "알비다", 224: "라일라", 338: "프란체스카", 334: "제트", 332: "비비안", 333: "가누스", 337: "하이드", 336: "조앤 매튜어" };
   function checkTruckHeroes(heroes) {
     const names = (heroes || []).map((hero) => {
@@ -76535,7 +76658,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const supplied = String(hero.name ?? hero.heroName ?? "").trim();
       return supplied && !/^\d+$/.test(supplied) && !/미확인|unknown/i.test(supplied) ? supplied : knownNames[id] || null;
     });
-    const blocked = names.find((name) => name && excluded.has(normalizeName(name)));
+    const blocked = names.find((name) => name && excluded2.has(normalizeName(name)));
     if (blocked) return { allowed: false, reason: "excluded", hero: blocked };
     if (!names.length || names.some((name) => !name)) return { allowed: false, reason: "unidentified" };
     return { allowed: true };
@@ -76563,17 +76686,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (matches.length !== 1) throw new Error("일일 임무에서 화물차 쟁탈전 항목을 하나로 확인하지 못했습니다.");
     return matches[0];
   }
-  async function waitTruckCards({ read: read3, stopped, status, wait = sleep }) {
+  async function waitTruckCards({ read: read3, stopped, status, wait: wait2 = sleep }) {
     status("트럭 목록 로딩 대기 중");
     for (let i = 0; i < 100; i++) {
       if (stopped()) return false;
       if (read3()) return true;
-      await wait(150);
+      await wait2(150);
     }
     throw new Error("트럭 목록 로딩 시간 초과: 카드가 표시되지 않았습니다.");
   }
   async function enterTruckList({ cc: cc2 = globalThis.cc, stopped = () => false, status = () => {
-  }, wait = sleep } = {}) {
+  }, wait: wait2 = sleep } = {}) {
     if (!cc2?.director?.getScene?.()) throw new Error("게임 로딩 후 시작하세요.");
     const checkStop = () => {
       if (stopped()) throw new Error("트럭 화면 진입 중지");
@@ -76583,7 +76706,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         checkStop();
         const value = read3();
         if (value) return value;
-        await wait(150);
+        await wait2(150);
       }
       throw new Error(message);
     }
@@ -76775,7 +76898,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (locks) return locks.request("TOPWAR_TRUCK_SHARE", () => dispatchLocked(options));
     return dispatchLocked(options);
   }
-  async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait, onDispatch, isEligible = () => true }) {
+  async function dispatchLocked({ controller, channel, chat, attempted, stopped, wait: wait2, onDispatch, isEligible = () => true }) {
     if (!["월드", "길드"].includes(channel)) throw new Error("공유 채널이 올바르지 않습니다.");
     const id = controller?._truckInfo?.truckId?.toString();
     if (!id || !/^\d+$/.test(id)) throw new Error("트럭 고유 ID를 확인하지 못했습니다.");
@@ -76795,8 +76918,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     onDispatch();
     const result = chat.clickNewChatListPanelButton(channel);
     if (!result?.ok) throw new Error("채널 선택 실패: 화면 확인이 필요합니다. 중복 방지를 위해 재전송하지 않습니다.");
-    await wait(500);
-    for (let attempt = 0; attempt < 10 && chat.findNewChatListPanel(); attempt++) await wait(200);
+    await wait2(500);
+    for (let attempt = 0; attempt < 10 && chat.findNewChatListPanel(); attempt++) await wait2(200);
     if (chat.findNewChatListPanel()) throw new Error("공유 후 채널 선택창이 남아 있습니다. 화면 확인이 필요합니다.");
     return { dispatched: true, key };
   }
@@ -76813,7 +76936,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function active(node) {
     return !!node && node.active !== false && node.activeInHierarchy !== false;
   }
-  function components2(node) {
+  function components3(node) {
     return Array.isArray(node?._components) ? node._components : [];
   }
   function walk(root, limit = 12e3) {
@@ -76868,7 +76991,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } catch {
       }
     }
-    for (const component of components2(node)) {
+    for (const component of components3(node)) {
       for (const key of ["string", "_string", "text", "_text"]) {
         try {
           const value = component?.[key];
@@ -76891,7 +77014,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const wanted = wantedName.toLowerCase();
     const rows = [];
     for (const node of walk(root, 500)) {
-      for (const component of components2(node)) {
+      for (const component of components3(node)) {
         const name = componentName(component);
         let keys = [];
         try {
@@ -76913,7 +77036,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const wanted = wantedName.toLowerCase();
     const nodes2 = truckUiRoots(scene).flatMap((root) => walkVisible(root));
     for (const node of nodes2) {
-      const component = components2(node).find((item) => {
+      const component = components3(node).find((item) => {
         const name = componentName(item).toLowerCase();
         return name === wanted || name.endsWith(wanted);
       });
@@ -76935,7 +77058,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         let current = report.parent;
         let fallback = null;
         for (let depth = 0; current && depth < 10; depth++, current = current.parent) {
-          if (String(current.name || "").includes(MAIN_PANEL) || components2(current).some((c) => componentName(c).endsWith(MAIN_PANEL))) break;
+          if (String(current.name || "").includes(MAIN_PANEL) || components3(current).some((c) => componentName(c).endsWith(MAIN_PANEL))) break;
           if (/^trucknode$/i.test(String(current.name || ""))) fallback = current;
           if (/truck.*(?:panel|popup|detail)/i.test(String(current.name || ""))) {
             return { node: current, component: bestDataComponent(current, "truck"), matchedBy: "report-structure" };
@@ -76955,7 +77078,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     for (let depth = 0; scope?.parent && depth < 12; depth++) {
       const parent = scope.parent;
       if (/^(?:Home|UICanvas|PopLayer)$/i.test(String(parent.name || ""))) break;
-      if (walk(parent, 2500).some((node) => node !== detailNode && (String(node.name || "") === MAIN_PANEL || components2(node).some((c) => componentName(c).endsWith(MAIN_PANEL))))) break;
+      if (walk(parent, 2500).some((node) => node !== detailNode && (String(node.name || "") === MAIN_PANEL || components3(node).some((c) => componentName(c).endsWith(MAIN_PANEL))))) break;
       scope = parent;
       if (/^UIFrame/i.test(String(scope.name || ""))) break;
     }
@@ -77204,7 +77327,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function itemDataValue(root, specificPattern, genericPattern = null) {
     for (const node of walk(root, 120)) {
-      for (const component of components2(node)) {
+      for (const component of components3(node)) {
         const specific = findDeepValue(component, specificPattern, 3);
         if (specific != null) return specific;
         if (!genericPattern) continue;
@@ -77220,7 +77343,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function itemIconKey(root) {
     const candidates = [];
     for (const node of walk(root, 120)) {
-      for (const component of components2(node)) {
+      for (const component of components3(node)) {
         const frame = component?._spriteFrame || component?.spriteFrame;
         if (!frame) continue;
         const value = frame.name || frame._name || frame._uuid || frame._native;
@@ -77294,7 +77417,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } catch {
       }
       if (button) return { node: current, button, method: "button" };
-      if (components2(current).some((component) => Array.isArray(component?.clickEvents) && component.clickEvents.length)) {
+      if (components3(current).some((component) => Array.isArray(component?.clickEvents) && component.clickEvents.length)) {
         return { node: current, button: null, method: "component-events" };
       }
       if (!fallback && /truck|car|item|cell|role/i.test(String(current.name || ""))) fallback = current;
@@ -77329,7 +77452,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       cc2.Component.EventHandler.emitEvents(button.clickEvents, node);
       return "button.clickEvents";
     }
-    for (const component of components2(node)) {
+    for (const component of components3(node)) {
       if (component?.clickEvents?.length && cc2?.Component?.EventHandler?.emitEvents) {
         cc2.Component.EventHandler.emitEvents(component.clickEvents, node);
         return `${componentName(component)}.clickEvents`;
@@ -77380,8 +77503,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const formation = normalizedModelFormation || visibleFormation;
     if (normalizedModelFormation && visibleFormation) {
       normalizedModelFormation.heroes.forEach((hero, index) => {
-        const visible4 = visibleFormation.heroes[index];
-        if (visible4 && (!visible4.heroId || visible4.heroId === hero.heroId)) hero.name ||= visible4.name;
+        const visible5 = visibleFormation.heroes[index];
+        if (visible5 && (!visible5.heroId || visible5.heroId === hero.heroId)) hero.name ||= visible5.name;
       });
     }
     const rawPower = rawConfig?.fightPower ?? rawConfig?.combatPower ?? rawConfig?.totalPower ?? rawConfig?.power;
@@ -77428,13 +77551,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       await sleep2(100);
     }
   }
-  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait = sleep2, timeoutMs = 4e3, now = Date.now }) {
+  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait: wait2 = sleep2, timeoutMs = 4e3, now = Date.now }) {
     if (!getDetail()) return;
     let attempted = false;
     for (const close of candidates) {
-      const visible4 = getDetail();
-      if (!visible4) return;
-      if (visible4.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
+      const visible5 = getDetail();
+      if (!visible5) return;
+      if (visible5.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
       attempted = true;
       try {
         close();
@@ -77444,7 +77567,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const started = now();
       while (now() - started < timeoutMs) {
         if (!getDetail()) return;
-        await wait(80);
+        await wait2(80);
       }
     }
     throw new Error(attempted ? "트럭 상세창 닫기 실패: 상세창이 남아 있어 다음 카드·새로고침을 중단합니다." : "트럭 상세창 닫기 메서드를 찾지 못했습니다.");
@@ -77471,9 +77594,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const main = findPanel(MAIN_PANEL);
     let current = detail?.node;
     for (let depth = 0; current && depth < 12; depth++, current = current.parent) {
-      if (components2(current).some((component) => componentName(component).endsWith(MAIN_PANEL))) break;
+      if (components3(current).some((component) => componentName(component).endsWith(MAIN_PANEL))) break;
       if (main && walk(current, 1200).includes(main.node)) break;
-      for (const component of components2(current)) {
+      for (const component of components3(current)) {
         if (componentName(component).endsWith("DialogFrameComponent") && typeof component.close === "function") candidates.push(() => component.close());
       }
       if (current === scope) break;
@@ -77514,7 +77637,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     for (const node of nodes2) {
       const path = nodePath(node);
       if (!/truck|PopLayer|UIFrame/i.test(path)) continue;
-      const types = components2(node).map(componentName);
+      const types = components3(node).map(componentName);
       let button;
       try {
         button = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
@@ -77608,7 +77731,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           state.stats.opened++;
           await waitForDetailStable(detail, settings.detailDelayMs);
           if (settings.mode === "items") {
-            const controller = components2(detail.node).find((c) => c._truckInfo && typeof c.onBtnClickShare === "function");
+            const controller = components3(detail.node).find((c) => c._truckInfo && typeof c.onBtnClickShare === "function");
             const match = matchTruckItems(controller?._truckInfo?.lootRewardResult, settings);
             if (match.matched) {
               state.stats.itemMatches = (state.stats.itemMatches || 0) + 1;
@@ -78025,7 +78148,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return nodes2;
     };
     const find2 = (type) => walk2().filter((n) => n.activeInHierarchy).flatMap((n) => n._components || []).find((c) => className2(c) === type);
-    const wait = async (fn, message) => {
+    const wait2 = async (fn, message) => {
       const until = Date.now() + 12e3;
       while (Date.now() < until) {
         const value = fn();
@@ -78052,7 +78175,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         status("활동창을 여는 중…");
         opened = true;
         cc2.Component.EventHandler.emitEvents(button.clickEvents, button);
-        activity = await wait(() => find2("ActivityComponent"), "활동창 열기 시간 초과");
+        activity = await wait2(() => find2("ActivityComponent"), "활동창 열기 시간 초과");
       }
       frame = manager?.DataPool?.prefabActivityNew;
       for (let node = frame || activity.node; node && !dataInfo; node = node.parent) {
@@ -78062,18 +78185,18 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         throw new Error("활동창 복귀 연결을 확인하지 못했습니다.");
       status("서버전 개인랭킹을 여는 중…");
       if (Number(activity._curShowActivityId) !== ACTIVITY_ID) {
-        const link = await wait(() => activity._toggleHandlerByActivityId?.[ACTIVITY_ID], "서버전 탭이 없습니다.");
+        const link = await wait2(() => activity._toggleHandlerByActivityId?.[ACTIVITY_ID], "서버전 탭이 없습니다.");
         await select(link.toggleComponent, () => Number(activity._curShowActivityId) === ACTIVITY_ID, "서버전 활동 탭");
       }
-      const cross = await wait(() => find2("CrossServerActivity"), "서버전 로딩 시간 초과");
+      const cross = await wait2(() => find2("CrossServerActivity"), "서버전 로딩 시간 초과");
       const toggle = cc2.find("titleNode/New ToggleContainer/toggle3", cross.node)?.getComponent(cc2.Toggle);
       if (!toggle?.checkEvents?.some((e) => e.handler === "onToggleClick" && String(e.customEventData) === "3"))
         throw new Error("개인랭킹 탭 연결이 변경되었습니다.");
       await select(toggle, () => Number(cross._CurrentPage) === 3, "개인랭킹 탭");
-      const rank = await wait(() => find2("CrossServerKillRank"), "개인랭킹 로딩 시간 초과");
-      await wait(() => Array.isArray(rank._rankList) && rank._rankList.length, "랭킹 데이터가 비어 있습니다.");
+      const rank = await wait2(() => find2("CrossServerKillRank"), "개인랭킹 로딩 시간 초과");
+      await wait2(() => Array.isArray(rank._rankList) && rank._rankList.length, "랭킹 데이터가 비어 있습니다.");
       let signature = "", stableSince = Date.now();
-      await wait(() => {
+      await wait2(() => {
         const next = JSON.stringify(rank._rankList);
         if (signature !== next) {
           signature = next;
@@ -78097,7 +78220,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           dataInfo ||= (frame?._components || []).map((c) => c.dataInfo).find((info) => info?.name === "prefabActivityNew");
           if (frame && dataInfo && typeof manager?.CloseUI === "function") {
             manager.CloseUI(dataInfo);
-            await wait(() => !manager.DataPool?.prefabActivityNew?.activeInHierarchy, "활동창 닫기 시간 초과");
+            await wait2(() => !manager.DataPool?.prefabActivityNew?.activeInHierarchy, "활동창 닫기 시간 초과");
           } else if (frame) throw new Error("활동창 자동 닫기에 실패했습니다.");
         } else if (activity && originalId != null) {
           if (Number(originalId) === ACTIVITY_ID && originalPage != null) {
@@ -78371,7 +78494,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       notify({ ...watch.dispatch });
       if (phase !== "scanning") watch.current = { phase, serverId: null, moveIndex: 0, totalMoves: 0 };
     };
-    const wait = async (milliseconds) => {
+    const wait2 = async (milliseconds) => {
       const end = now() + milliseconds;
       while (running() && now() < end) await delay(Math.min(200, end - now()));
     };
@@ -78404,7 +78527,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         }
         if (["WAITING", "WAITING_FOR_SERVER_LIST"].includes(response.status)) {
           publish("waiting", response.status === "WAITING_FOR_SERVER_LIST" ? "BE의 조사 대상 서버 목록을 기다리는 중…" : `${cycle}회차 · 다른 조사기의 완료를 기다리는 중…`);
-          await wait(Math.min(6e4, Math.max(1e3, Number(response.retryAfterMillis) || 5e3)));
+          await wait2(Math.min(6e4, Math.max(1e3, Number(response.retryAfterMillis) || 5e3)));
           continue;
         }
         if (response.status !== "ASSIGNED" || typeof response.leaseToken !== "string" || !response.leaseToken)
@@ -78460,7 +78583,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
             watch.running = false;
             break;
           }
-          if (index + 1 < ids.length) await wait(betweenServerDelay);
+          if (index + 1 < ids.length) await wait2(betweenServerDelay);
         }
       }
     } catch (error) {
@@ -79213,12 +79336,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     function render() {
       restore.hidden = !Object.values(hidden).some((end) => end > Date.now());
       list.replaceChildren();
-      const visible4 = rows.filter((row) => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
-      if (!visible4.length) {
+      const visible5 = rows.filter((row) => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
+      if (!visible5.length) {
         list.textContent = loaded ? "표시할 보상이 없습니다." : "보상 목록을 불러오세요.";
         return;
       }
-      for (const row of visible4) {
+      for (const row of visible5) {
         const line = document.createElement("div");
         line.className = "tw-reward-row";
         line.style.cssText = "box-sizing:border-box;height:56px;display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #303e51";

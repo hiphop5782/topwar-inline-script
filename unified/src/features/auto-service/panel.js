@@ -25,7 +25,7 @@ export function servicePanel() {
   button.dataset.serviceToggle = '';
   button.style.cssText = 'width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer';
   const hint = document.createElement('div');
-  hint.textContent = 'ON → 내 계정 조사 → 선택한 작업 실행 (선택 없이 조사 가능)';
+  hint.textContent = 'ON → 월드 대열 → 이벤트·미수령 확인 → 프로필 → 선택 작업';
   hint.style.cssText = 'margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5';
   root.append(button, hint);
   const inputs = tasks.map(task => {
