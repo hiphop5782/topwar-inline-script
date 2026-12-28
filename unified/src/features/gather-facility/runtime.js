@@ -521,28 +521,44 @@ export function createGatherFacility(env = globalThis) {
           fitted={troops,travel,collect,left:left()};
           break;
         }
-        const seenSlots=controls().filter(({n,e})=>{
-          if(n.name!=='TroopsHeadItem'||e.handler!=='onItemClick')return false;
-          for(let p=n.parent;p&&p!==panel.node;p=p.parent)if(/hero|preset/i.test(p.name))return false;
-          return !sceneNodes(env,n).some(child=>child.name==='levelHero');
-        });
         const params=panel.getBattleParams();
         const units=(params?.armyListNew||[]).map(u=>Number(u.armyNum)).filter(n=>n>0);
         const extra=Number(params?.extraArmy?.armyNum||0);
-        if(extra>0&&seenSlots.length===units.length+1)units.push(extra);
-        const slots=seenSlots.map(slot=>{
-          const n=slot.n;
-          const num=sceneNodes(env,n).find(child=>/^(num|armyNum|unitNum|count)$/i.test(child.name));
+        const inspected=[],seenSlots=[];
+        for(const n of sceneNodes(env,panel.node)){
+          const b=n.getComponent?.(env.cc.Button);
+          const click=b?.clickEvents?.filter(e=>e.handler==='onItemClick')||[];
+          if(!/^TroopsHeadItem(?:\s*\(\d+\))?$/i.test(n.name))continue;
+          const path=[];
+          for(let up=n.parent;up&&up!==panel.node&&path.length<12;up=up.parent)path.push(up.name);
+          const nodes=sceneNodes(env,n);
+          const num=nodes.find(child=>/^(num|armyNum|unitNum|count|numLabel|labNum)$/i.test(child.name));
           const text=num&&labels(num).find(w=>/^[x×]?\d[\d,]*$/i.test(w));
           const data=(n._components||[]).map(c=>c._data?.armyNum??c._itemData?.armyNum??c.armyNum).find(v=>v!=null);
-          let size=Number(text?text.replace(/[^\d]/g,''):data);
-          if(!Number.isInteger(size)&&units.length===seenSlots.length&&new Set(units).size===1)size=units[0];
-          return {...slot,size};
-        }).filter(v=>Number.isInteger(v.size)&&v.size>0);
+          const size=Number(text?text.replace(/[^\d]/g,''):data);
+          // A common hero/army container can wrap both grids. Only the nearest
+          // specific branch and the item itself identify the slot type.
+          const branch=path.find(name=>/^(?:army|troop|unit|hero)(?:Parent|Grid|Slots?|List|Layout)$/i.test(name));
+          const army=/^(?:army|troop|unit)/i.test(branch||'')||nodes.some(c=>c.name==='levelArmy');
+          const hero=/^hero/i.test(branch||'')||(!army&&nodes.some(c=>c.name==='levelHero')&&data==null);
+          const reason=hero?'영웅':click.length!==1?'이벤트'+click.length:
+            b.enabled===false||b.interactable===false||b.enabledInHierarchy===false?'비활성':
+            path.some(name=>/^preset(?:Parent|List|Grid|Panel)$/i.test(name))?'저장편성':'후보';
+          inspected.push(reason+' '+path.slice(0,3).join('/')+' '+(Number.isInteger(size)?size:'?')+' '+nodes.slice(1,9).map(c=>c.name).join(','));
+          if(reason==='후보'&&size!==0)seenSlots.push({n,e:click[0],size,army});
+        }
+        if(extra>0&&seenSlots.length===units.length+1)units.push(extra);
+        const uniform=units.length===seenSlots.length&&new Set(units).size===1;
+        const slots=seenSlots.map(slot=>!Number.isInteger(slot.size)&&uniform&&(slot.army||seenSlots.length===9)?
+          {...slot,size:units[0]}:slot).filter(v=>Number.isInteger(v.size)&&v.size>0);
         const total=slots.reduce((sum,v)=>sum+v.size,0);
-        if(!slots.length||slots.length>9||(total!==troops&&total!==troops-extra)){
-          const detail=seenSlots[0]&&sceneNodes(env,seenSlots[0].n).map(n=>n.name).slice(0,18).join(',');
-          fail('병력 슬롯 확인 필요 · '+slots.length+'/'+seenSlots.length+'칸 · '+total+'/'+troops+'명 · '+(detail||'슬롯 없음'));
+        const counts=slots.map(v=>v.size).sort((a,b)=>a-b);
+        const expected=[...units].sort((a,b)=>a-b);
+        if(!slots.length||slots.length>9||counts.join()!==expected.join()||(total!==troops&&total!==troops-extra)){
+          const detail=[...new Set(inspected)].slice(0,4).join(' | ')||controls().map(v=>v.n.name+'/'+v.e.handler).join(', ');
+          const info='병력 슬롯 '+slots.length+'/'+inspected.length+'칸 · '+total+'/'+troops+'명 · 편성 '+expected.join(',')+' · '+detail.slice(0,340);
+          env.TOPWAR_FACILITY_901?.note(info);
+          fail(info);
         }
         // At most 512 combinations. Recompute from the actual timer after every removal.
         let best;

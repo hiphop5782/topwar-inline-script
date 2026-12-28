@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ mode="", free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ mode="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -52,13 +52,19 @@ function fixture({ mode="", free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=
           remove(root.children.find(n=>n.name==='DefensePanel'));
           const tips={type:'MarchBattleTipsComponent',collectTimeLabel:{string:'12:00:00'},marchTimeLabel:{string:'00:00:30'}};
           panel={type:'BattleEmPanel',fightNode:button('fight','StartFight'),getBattleParams:()=>panel.params,tips};
+          const common=node('HeroArmyPanel');
+          const armyParent=node('armyParent');armyParent.parent=common;
           const slots=sizes.map((size,i)=>{
             const slot=button('TroopsHeadItem','onItemClick');
             const num=label(String(size));num.name='num';slot.children.push(num);slot.index=i;
+            if(shared){
+              slot.parent=armyParent;slot.children.push(node('levelHero'));
+              slot._components[0].clickEvents.push({handler:'onOtherEvent'});
+            }
             return slot;
           });
           const hero=button('TroopsHeadItem','onItemClick');
-          hero.parent=node('heroParent');
+          hero.parent=node('heroParent');hero.parent.parent=common;
           panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),...slots,hero,panel.fightNode]);
           root.children.push(panel.node);
         }
@@ -231,4 +237,13 @@ test('unconfirmed slot removal does not repeat or dispatch',async()=>{
   const f=fixture({mode:'defense',frozen:true});await f.api.start();
   assert.equal(f.actions.filter(a=>a==='onItemClick').length,1);
   assert.equal(f.dispatched(),0);
+});
+
+test('342 troops in shared hero/army panel use only army item events',async()=>{
+  const f=fixture({mode:'defense',shared:true,free:500,sizes:Array(9).fill(38)});
+  await f.api.start();
+  assert.equal(f.dispatched(),1,f.api.state().message);
+  assert.equal(f.actions.filter(a=>a==='onItemClick').length,6);
+  assert.equal(f.api.state().results[0].troops,114);
+  assert.ok(!f.actions.includes('onOtherEvent'));
 });
