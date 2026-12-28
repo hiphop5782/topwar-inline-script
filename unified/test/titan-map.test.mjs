@@ -193,11 +193,17 @@ test('sequential mode closes exhausted map before handing over',()=>{
   f.api.tick();assert.ok(f.api.state().idle);
 });
 test('sequential mode waits for the map receipt and a closed panel',()=>{
-  const f=setup();f.showPanel();f.api.on({sequential:true});
+  const f=setup();let clock=0;f.env.Date={now:()=>clock};f.showPanel();f.api.on({sequential:true});
   assert.equal(f.claims(),1);assert.equal(f.api.state().waiting,1);
   f.panel._activityCfg.extra.rec_other_record.a=true;
   f.api.tick();assert.equal(f.api.state().idle,false);f.api.tick();
-  assert.equal(f.api.state().count,1);assert.ok(f.api.state().idle);
+  assert.equal(f.api.state().count,1);assert.equal(f.api.state().idle,false);
+  clock+=700;f.api.tick();
+  f.panel._tileInfo.extData.uuid='b'; f.showPanel();f.api.tick();
+  assert.equal(f.claims(),2);assert.equal(f.api.state().idle,false);
+  f.panel._activityCfg.extra.rec_other_record.b=true;f.api.tick();
+  clock+=700;f.api.tick();clock+=2000;f.api.tick();
+  assert.equal(f.api.state().count,2);assert.ok(f.api.state().idle);
 });
 import {createTitanMapSettings} from '../src/features/titan-map/settings.js';
 test('integrated map waiting is not shown as OFF', t=>{

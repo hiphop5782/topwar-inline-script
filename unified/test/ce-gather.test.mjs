@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ ambiguous = false, full = false } = {}) {
+function fixture({ managed=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -46,16 +46,16 @@ function fixture({ ambiguous = false, full = false } = {}) {
         else if (handler === 'onGather') {
           const popup = root.children.find(n => n.name === 'tower'); remove(popup);
           const tips = { type: 'MarchBattleTipsComponent', collectTimeNode: { activeInHierarchy: false },
-            collectTimeLabel: { string: '' } };
+            collectTimeLabel: { string: managed?'00:50:00':'' },marchTimeLabel:{string:'00:01:00'} };
           panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'),
-            getBattleParams: () => panel.params };
+            params:managed?{armyListNew:[{armyNum:2}]}:null,getBattleParams: () => panel.params };
           panel.node = node('BattlePanel', [panel, tips], [button('quickArmyNode', 'onClick'), panel.fightNode]);
           root.children.push(panel.node);
         } else if (handler === 'onClick') panel.params = { armyListNew: [{ armyNum: 2 }] };
         else if (handler === 'StartFight') {
           dispatched++;
-          ui.cells.push({ _marchId: 'odin', getMarchInfo: () => ({ target_tx: 104, target_ty: 105 }) });
-          ui.myMarchLabel.string = '1/4'; remove(panel.node);
+          ui.cells.push({ _marchId: managed?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: managed?103+dispatched:104, target_ty: 105 }) });
+          ui.myMarchLabel.string = dispatched+'/4'; remove(panel.node);
         } else throw Error('Unexpected action: ' + handler);
       } } } },
     TOPWAR_NAV: { goto: async state => { actions.push(state); return { ok: true }; } },
@@ -63,17 +63,18 @@ function fixture({ ambiguous = false, full = false } = {}) {
       range: () => ({ k: 123 }),
       objects: () => { throw Error('CE must not scan MM resource candidates'); },
       moveMapToStableUnified: async (x, y) => {
-        assert.equal(jumped, true); assert.equal(x, 104); assert.equal(y, 105);
+        if(!managed)assert.equal(jumped, true); assert.equal(x, 104+(managed?dispatched:0)); assert.equal(y, 105);
         return { ok: true, source: 'network901' };
       },
       clickCanvasCenter() {
-        const popup = { type: 'TowerPopup', ownerDialogFrame: {},
-          _tileInfo: { type: 24, tileX: 104, tileY: 105, serverId: 123 } };
+        const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:'01:00:00'}, ownerDialogFrame: {},
+          _tileInfo: { type: 24, tileX: 104+(managed?dispatched:0), tileY: 105, serverId: 123 } };
         popup.node = node('tower', [popup], [button('gather', 'onGather', '채집')]);
         root.children.push(popup.node);
       }
     }
   };
+  if(managed)env.TOPWAR_FACILITY_901={recent:()=>[0,1,2,3].map(i=>({serverId:123,x:104+i,y:105,type:20})),note(){}};
   api = createGatherFacility(env);
   if (ambiguous || full) { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if (clock - started > 30000) api.stop(); cb(); }, ms); }
   return { api, actions, dispatched: () => dispatched };
@@ -102,4 +103,12 @@ test('CE does not open chat or recall a march when the queue is full', async () 
   assert.equal(f.dispatched(), 0);
   assert.equal(f.actions.includes('onOpenChat'), false);
   assert.match(f.api.state().message, /사용자 중지/);
+});
+
+test('integrated gathering fills all free slots with verified Odin marches only',async()=>{
+  const f=fixture({managed:true});
+  await f.api.fillOdin(new AbortController().signal,()=>{});
+  assert.equal(f.dispatched(),4);
+  assert.equal(f.actions.includes('onClick'),false);
+  assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105,106,107]);
 });

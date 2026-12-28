@@ -9846,6 +9846,7 @@ function inspectCurrentProfileItems() {
     const packet = record.packet;
     const detail = packet?.decoded?.parsedDetail ?? packet?.decoded?.detail ?? null;
     if (packet?.c === 901 && Array.isArray(detail?.pointList)) {
+      window.TOPWAR_FACILITY_901?.capture(detail);
       // 빠른보상은 cityReward만 필요한 경량 모드다.
       // player/object/alliance 및 133 도둑 버퍼를 만들지 않아 대형 901 반복 수신 시 메모리 증가를 막는다.
       const quickRewardOnly = state.watch133?.running === true && state.watch133?.quickRewardOnly === true;
@@ -74359,6 +74360,111 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   });
 })();
 (() => {
+  // src/features/gather-facility/odin.js
+  function facilityLog(clock = Date.now) {
+    const entries = /* @__PURE__ */ new Map();
+    let last = "";
+    const recent = () => [...entries.values()].reverse().filter((r) => clock() - r.at < 12e4);
+    return {
+      capture(detail) {
+        try {
+          for (const point of detail.pointList) {
+            if (Number(point?.pointType) !== 24 || !Number.isInteger(point.x) || !Number.isInteger(point.y)) continue;
+            const serverId = Number(point.k || detail.k);
+            const key = [serverId, point.x, point.y].join(":");
+            const raw = JSON.stringify(point, (_, v) => typeof v === "bigint" ? String(v) : v);
+            entries.delete(key);
+            entries.set(key, {
+              at: clock(),
+              serverId,
+              x: point.x,
+              y: point.y,
+              raw: raw.slice(0, 4096),
+              type: Number(point.produce_type ?? point.r?.produce_type ?? point.extData?.produce_type)
+            });
+            if (entries.size > 64) entries.delete(entries.keys().next().value);
+          }
+        } catch {
+        }
+      },
+      recent,
+      note(text2) {
+        last = String(text2).slice(0, 700);
+      },
+      summary() {
+        return [
+          "901 · 시설 24 · 최근 2분 " + recent().length + "곳",
+          last,
+          ...recent().slice(0, 3).map((r) => r.serverId + " (" + r.x + "," + r.y + ") " + r.raw.slice(0, 1100))
+        ].filter(Boolean).join("\n");
+      }
+    };
+  }
+  function seconds(value) {
+    const m = String(value ?? "").trim().match(/^(?:(\d+)\s*일\s*)?(\d+):([0-5]\d):([0-5]\d)$/);
+    return m ? Number(m[1] || 0) * 86400 + Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4]) : null;
+  }
+  function timer(components4, fields) {
+    const values = /* @__PURE__ */ new Set();
+    for (const c of components4) for (const k of fields) {
+      const label = c?.[k];
+      if (label?.node?.activeInHierarchy === false) continue;
+      const n = seconds(label?.string);
+      if (n !== null) values.add(n);
+    }
+    return values.size === 1 ? [...values][0] : null;
+  }
+  function labeledTime(words, pattern) {
+    const values = /* @__PURE__ */ new Set();
+    words.forEach((word, i) => {
+      if (!pattern.test(word)) return;
+      const value = seconds(word.replace(pattern, "").replace(/^[:：]/, "") || words[i + 1]);
+      if (value !== null) values.add(value);
+    });
+    return values.size === 1 ? [...values][0] : null;
+  }
+  function bestFit(options, left) {
+    return options.filter((o) => o.travel != null && o.travel >= 0 && o.collect > 0 && o.travel + 5 < left).sort((a, b) => Math.abs(left - a.travel - a.collect) - Math.abs(left - b.travel - b.collect) || a.travel + a.collect - b.travel - b.collect)[0];
+  }
+  async function fitPreset(panel, deadline, { sample, wait: wait2, now, guard }) {
+    const presets = (panel.presetMarchBtnList || []).filter((b) => b.activeInHierarchy && /^\d+$/.test(b.name));
+    const current = () => Number(panel._PresetMarchNum);
+    const options = [];
+    function measure(button2) {
+      guard();
+      const units = panel.getBattleParams?.()?.armyListNew || [];
+      if (!units.some((u) => Number(u.armyNum) > 0)) return;
+      const { travel, collect } = sample();
+      options.push({ button: button2, travel, collect });
+    }
+    async function select(button2) {
+      guard();
+      if (current() === Number(button2.name)) return true;
+      const target = button2.getChildByName?.("normal");
+      if (!target?.activeInHierarchy || !panel.onPresetMarchBtnClick) return false;
+      panel.onPresetMarchBtnClick({ target });
+      await wait2(1100);
+      guard();
+      return current() === Number(button2.name);
+    }
+    const initial = presets.find((b) => Number(b.name) === current());
+    measure(initial);
+    if (initial || !options.length || !bestFit(options, (deadline - now()) / 1e3)) {
+      for (const b of presets) {
+        if (b !== initial && await select(b)) measure(b);
+      }
+    }
+    const left = () => Math.floor((deadline - now()) / 1e3);
+    const best = bestFit(options, left());
+    if (!best) throw Error("시설 잔여 시간 또는 출정 가능 편성·시간 미확인");
+    if (best.button && !await select(best.button)) throw Error("선택한 부대 복원 실패");
+    guard();
+    const again = sample();
+    if (best.travel !== again.travel || best.collect !== again.collect || !bestFit([again], left()))
+      throw Error("출정 직전 시간 변경");
+    return { ...again, left: left() };
+  }
+
   // src/features/gather-facility/planning.js
   var FACILITY_LIFETIME_SECONDS = 10 * 60 * 60;
   function readProfessionCell(cell) {
@@ -74473,6 +74579,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const read3 = (type) => sceneNodes(env).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === type);
     const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled || env.TOPWAR_MARCH_LIVE_TEST?.running);
     const safe = () => {
+      managed?.signal.throwIfAborted();
       if (cancelled) throw Error("사용자 중지");
       if (busy()) throw Error("다른 자동화 대기 중");
     };
@@ -74489,6 +74596,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         if (value) return value;
         if (now() >= nextNotice) {
+          if (managed) throw Error(reason);
           message = reason + " · 계속 대기 중";
           if (retry) {
             safe();
@@ -74774,12 +74882,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     function labels4(root) {
       return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
     }
+    let managed = null;
+    const coordinate = (t) => [t.serverId, t.x, t.y].join(":");
     async function runCE() {
       const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
       safe();
       if (!world?.ok) throw Error("CE 월드맵 진입 실패");
       const initial = marches();
       if (initial.used >= initial.max) throw Error("빈 대열 대기");
+      if (managed) {
+        const server = Number(env.TOPWAR.range?.()?.k);
+        const row = env.TOPWAR_FACILITY_901?.recent().find((r) => r.serverId === server && server > 0 && r.type === 20 && !managed.used.has(coordinate(r)));
+        if (row) return visitOdin(row);
+      }
       message = "CE · 시스템 건물 메시지 확인";
       if (!read3("TLChatMainPrefab")) {
         const chat2 = read3("MainUIChatCompent");
@@ -74814,6 +74929,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           record.filterToggleClick();
         }
       }
+      const chatStarted = now();
       const target = await until(() => {
         const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
         for (const cell of rows) {
@@ -74823,16 +74939,26 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (positions.length !== 1) continue;
           const serverId = Number(env.TOPWAR.range?.()?.k);
           if (!(serverId > 0)) throw Error("현재 서버 확인 실패");
+          if (managed?.used.has([serverId, Number(positions[0]._targetX), Number(positions[0]._targetY)].join(":"))) continue;
           return { x: Number(positions[0]._targetX), y: Number(positions[0]._targetY), serverId, position: positions[0] };
         }
-        return null;
+        return managed && now() - chatStarted >= 1800 ? "EMPTY" : null;
       }, "현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다");
+      if (target === "EMPTY") {
+        safe();
+        chat.closeClick();
+        await until(() => !read3("TLChatMainPrefab"), "채팅 닫기 실패");
+        return false;
+      }
       safe();
       target.position.posClick(null, "0");
       if (typeof chat.closeClick !== "function") throw Error("채팅 닫기 기능 확인 실패");
       safe();
       chat.closeClick();
       await until(() => !read3("TLChatMainPrefab"), "채팅 닫기 실패");
+      return visitOdin(target);
+    }
+    async function visitOdin(target) {
       await move2(target);
       safe();
       env.TOPWAR.clickCanvasCenter();
@@ -74840,12 +74966,36 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const tile = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
         return c.ownerDialogFrame && visible(c.node) && Number(tile?.type ?? tile?.pointType) === 24 && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
       }), "오딘 시설 팝업 위치 확인 실패");
+      let deadline;
+      if (managed) {
+        managed.used.add(coordinate(target));
+        await wait2(350);
+        safe();
+        const words = labels4(popup.node);
+        const tile = popup._tileInfo ?? popup.tileInfo ?? popup._tileEntity;
+        const type = Number(popup._cfg?.produce_type ?? tile.extData?.produce_type);
+        const left = timer([popup], ["timeLeftLabel", "leftTimeLabel", "remainTimeLabel", "countDownLabel", "labEndTime"]) ?? labeledTime(words, /^(?:시설)?(?:남은시간|잔여시간|남은기간)/);
+        env.TOPWAR_FACILITY_901?.note("시설 " + coordinate(target) + " " + words.join(" "));
+        if ((type > 0 ? type !== 20 : !words.some((w) => /오딘.*시설|시설.*오딘/.test(w))) || !(left > 5)) {
+          await dismiss(popup);
+          return true;
+        }
+        deadline = now() + left * 1e3;
+      }
       const gather = sceneNodes(env, popup.node).filter((n) => {
         const b = n.getComponent?.(env.cc.Button);
         return b?.interactable !== false && b?.clickEvents?.length === 1 && labels4(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
       });
+      if (managed && gather.length !== 1) {
+        await dismiss(popup);
+        return true;
+      }
       if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
       const before = marches();
+      if (managed && before.used >= before.max) {
+        await dismiss(popup);
+        return false;
+      }
       if (before.used >= before.max) throw Error("빈 대열 대기");
       const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
       emitButton(gather[0], event.handler, String(event.customEventData ?? ""));
@@ -74854,6 +75004,42 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const tips = sceneNodes(env, panel.node).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === "MarchBattleTipsComponent");
         return tips && !isFacilityDeployment(env, panel);
       }, "시설 채집용 출전 화면 확인 실패");
+      if (managed) {
+        await wait2(400);
+        const guard = () => {
+          safe();
+          if (Number(env.TOPWAR.range?.()?.k) !== target.serverId || read3("BattleEmPanel") !== panel || isFacilityDeployment(env, panel) || facilityCostConfirmButtons(env).length)
+            throw Error("채집 화면 변경");
+        };
+        const sample = () => {
+          const tips = read3("MarchBattleTipsComponent");
+          const words = labels4(panel.node);
+          const collect = timer([tips, panel], ["collectTimeLabel", "gatherTimeLabel"]) ?? labeledTime(words, /^(?:예상)?채집시간/);
+          const travel = timer([tips, panel], ["marchTimeLabel", "moveTimeLabel", "marchTimeLab", "labMarchTime", "marchCostTimeLabel"]) ?? labeledTime(words, /^(?:예상)?(?:행군|이동|도착)시간/);
+          env.TOPWAR_FACILITY_901?.note("행군 " + travel + "초 · 채집 " + collect + "초 · " + labels4(panel.node).join(" "));
+          return { travel, collect };
+        };
+        let fitted;
+        try {
+          fitted = await fitPreset(panel, deadline, { now, wait: wait2, guard, sample });
+        } catch (e) {
+          safe();
+          await dismiss(panel);
+          managed.reason = e.message;
+          return true;
+        }
+        guard();
+        const latest = marches();
+        if (latest.used >= latest.max || !panel.getBattleParams?.()?.armyListNew?.some((u) => Number(u.armyNum) > 0)) {
+          await dismiss(panel);
+          return false;
+        }
+        emitButton(panel.fightNode, "StartFight");
+        const id = await until(() => !read3("BattleEmPanel") && newMarch(latest, target), "오딘 파견 미확인", 15e3);
+        results.push({ name: "오딘", type: 20, x: target.x, y: target.y, marchId: id, status: "DISPATCH_CONFIRMED", action: "GATHER", ...fitted });
+        managed.report("오딘 " + managed.sent() + "대열 파견 · 행군 " + fitted.travel + "초 · 채집 " + fitted.collect + "초 · 잔여 " + fitted.left + "초");
+        return true;
+      }
       await quickDispatch(panel, before, target, RESOURCE_TYPES.find((r) => r.type === 20), "GATHER");
       message = "CE · 오딘 시설 채집 파견 확인 완료";
     }
@@ -75061,7 +75247,40 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
       }
     }
+    async function dismiss(component) {
+      safe();
+      if (typeof component.close === "function") component.close();
+      else if (component.node?.name && sceneNodes(env).filter((n) => n.name === component.node.name).length === 1)
+        await env.TOPWAR_NAV.closeSalePanelByName(component.node.name, { timeout: 3e3 });
+      await until(() => !visible(component.node), "채집 화면 닫기 실패", 3500);
+    }
     return {
+      async fillOdin(signal, report) {
+        if (running) throw Error("채집 실행 중");
+        signal.throwIfAborted();
+        const free = marches();
+        if (free.used >= free.max) return "빈 대열 없음";
+        if (read3("BattleEmPanel") || read3("TLChatMainPrefab")) throw Error("기존 창 열림");
+        results = results.filter((r) => free.ids.has(String(r.marchId)));
+        const offset = results.length;
+        managed = { signal, report, used: /* @__PURE__ */ new Set(), sent: () => results.length - offset };
+        running = true;
+        cancelled = false;
+        try {
+          const limit = free.max - free.used;
+          while (managed.sent() < limit && managed.used.size < limit + 8) {
+            safe();
+            const current = marches();
+            if (current.used >= current.max) break;
+            report("오딘 시설 확인 · 빈 대열 " + (current.max - current.used));
+            if (!await runCE()) break;
+          }
+          return message = "오딘 " + managed.sent() + "/" + limit + "대열 파견 확인" + (managed.sent() < limit ? " · " + (managed.reason || "추가 파견 가능 시설 미확인") : "");
+        } finally {
+          running = false;
+          managed = null;
+        }
+      },
       start() {
         if (running) return job;
         running = true;
@@ -75092,7 +75311,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ running, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -75440,10 +75659,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!go || !row) continue;
       const words = at(row).map((e) => e.word);
       const duration = words.join(" ").match(/(\d+):(\d\d):(\d\d)/);
-      const seconds = Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]);
-      if (seconds <= 0) continue;
-      const key = words.filter((w) => !w.includes(":") && !/^(移动|이동|채굴가능)$/.test(w)).sort().join("|") + ":" + Math.round((Date.now() / 1e3 + seconds) / 10);
-      rows.push({ go, seconds, key });
+      const seconds2 = Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]);
+      if (seconds2 <= 0) continue;
+      const key = words.filter((w) => !w.includes(":") && !/^(移动|이동|채굴가능)$/.test(w)).sort().join("|") + ":" + Math.round((Date.now() / 1e3 + seconds2) / 10);
+      rows.push({ go, seconds: seconds2, key });
     }
     const mine = entries.filter((e) => e.word === "채굴하기");
     const popup = mine.length === 1 && ancestor(mine[0].n, (p) => at(p).some((e) => /발견한광맥|초능력.*광맥|채굴종료후획득가능/.test(e.word)));
@@ -75662,9 +75881,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
       }
     };
-    const timer = env.setInterval(scan, 1500);
+    const timer2 = env.setInterval(scan, 1500);
     return () => {
-      env.clearInterval(timer);
+      env.clearInterval(timer2);
       for (const [c, fn] of hooks) c.off?.("click", fn);
     };
   }
@@ -75712,14 +75931,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (!canvas?.width || !canvas.height || !env.TOPWAR?.clickCanvasRatio) return "게임 화면 연결 미확인";
     const image = await new Promise((resolve) => {
       let ended = false;
-      const timer = setTimeout(() => {
+      const timer2 = setTimeout(() => {
         ended = true;
         resolve(null);
       }, 1300);
       const capture = () => {
         if (ended) return;
         ended = true;
-        clearTimeout(timer);
+        clearTimeout(timer2);
         try {
           const temp = env.document.createElement("canvas");
           const scale = Math.min(1, 1100 / Math.max(canvas.width, canvas.height));
@@ -76123,11 +76342,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   // src/features/auto-service/service.js
   function createService(tasks, busy, clock = globalThis, survey) {
     let controller, pending, ready;
-    let timer = null, current, index, due, started, baseline, selected;
+    let timer2 = null, current, index, due, started, baseline, selected;
     let message = "대기", results = {};
     function stop(reason = "직접 중지") {
-      if (timer !== null) clock.clearInterval(timer);
-      timer = null;
+      if (timer2 !== null) clock.clearInterval(timer2);
+      timer2 = null;
       controller?.abort();
       const task = current;
       current = null;
@@ -76135,7 +76354,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (task?.state().enabled) task.off(reason);
     }
     function tick() {
-      if (timer === null) return;
+      if (timer2 === null) return;
       try {
         if (pending) return;
         const now = clock.Date.now();
@@ -76173,11 +76392,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           current = selected[index];
           baseline = current.state();
+          delete results[current.name];
           started = now;
           current.on({ sequential: selected.length > 1 || current.name === "지도먹기" });
         }
         const s = current.state();
         message = current.name + " · " + s.message;
+        if (current.name === "지도먹기" && s.count > baseline.count + (results[current.name]?.confirmed || 0)) started = now;
         const result = results[current.name] = {
           confirmed: s.count - baseline.count,
           unconfirmed: s.unconfirmed - baseline.unconfirmed,
@@ -76198,17 +76419,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     return {
       start(names = []) {
-        if (timer !== null) return;
+        if (timer2 !== null) return;
         selected = tasks.filter((t) => names.includes(t.name));
         ready = !survey;
         controller = new AbortController();
         results = {};
         index = due = 0;
-        timer = clock.setInterval(tick, 250);
+        timer2 = clock.setInterval(tick, 250);
         tick();
       },
       stop,
-      state: () => ({ enabled: timer !== null, selected: timer === null ? [] : selected.map((t) => t.name), active: current?.name, message, results: structuredClone(results) })
+      state: () => ({ enabled: timer2 !== null, selected: timer2 === null ? [] : selected.map((t) => t.name), active: current?.name, message, results: structuredClone(results) })
     };
   }
 
@@ -76291,7 +76512,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { sceneName: scene?.name, boxes, panels, frames, closers };
   }
   function createGiftBoxAutomation(env = globalThis, inspect = () => inspectGiftScene(env)) {
-    let enabled = false, timer = null, generation = 0, task = null, pending = null;
+    let enabled = false, timer2 = null, generation = 0, task = null, pending = null;
     let worldPrepared = false;
     const cleanup = createWindowCleanup(env);
     let count = 0, unconfirmed = 0, message = "꺼짐";
@@ -76306,8 +76527,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       task = null;
       queue.clear();
       message = reason;
-      if (timer !== null) env.clearInterval(timer);
-      timer = null;
+      if (timer2 !== null) env.clearInterval(timer2);
+      timer2 = null;
     }
     function remember(key) {
       visited.add(key);
@@ -76509,7 +76730,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         worldPrepared = false;
         cleanup.reset();
         message = "월드맵·상자 확인 중";
-        timer = env.setInterval(tick, 200);
+        timer2 = env.setInterval(tick, 200);
         tick();
       },
       off,
@@ -76554,7 +76775,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { components: components4, popups, closers, frames, sceneName: scene?.name || "" };
   }
   function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
-    let enabled = false, timer = null, pending = null, count = 0, message = "꺼짐";
+    let enabled = false, timer2 = null, pending = null, count = 0, message = "꺼짐";
     let nextSearchAt = 0;
     let navigation = null, generation = 0, unconfirmed = 0;
     let worldPrepared = false;
@@ -76569,14 +76790,24 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       pending = null;
       generation++;
       navigation = null;
-      if (timer !== null) env.clearInterval(timer);
-      timer = null;
+      if (timer2 !== null) env.clearInterval(timer2);
+      timer2 = null;
     }
     function remember(key) {
       visited.add(key);
       if (visited.size > 1e3) visited.delete(visited.values().next().value);
     }
     let idle = false, sequential = false, yielding = false, closing = false;
+    let emptySince = null, stale = 0;
+    function empty() {
+      if (!sequential) {
+        idle = true;
+        return;
+      }
+      emptySince ??= now();
+      idle = now() - emptySince >= 1800;
+      if (idle) message = "추가 지도 없음";
+    }
     function tick() {
       idle = false;
       if (!enabled) return;
@@ -76594,6 +76825,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const record = receipt.panel?._activityCfg?.extra?.rec_other_record;
           const received2 = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible5(c.receivedNode)));
           if (received2) {
+            stale = 0;
+            emptySince = null;
             count++;
             receipts.delete(uuid);
           } else if (now() > receipt.deadline) {
@@ -76658,9 +76891,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (sequential && (extra.rec_other_record?.[uuid] || visible5(panel.btnRewarded) || visible5(panel.selfTip) || visited.has(uuid) || Number(extra.left) === 0 || Number(ext.receive_max) <= Number(ext.receive_cnt) || /^0+(:0+)*$/.test(String(panel.labEndTime?.string || "").trim()))) {
             if (!closing) {
               closing = true;
-              yielding = true;
+              if (pending && !inFlight) stale = visited.has(uuid) ? stale + 1 : 0;
+              yielding = Number(extra.left) === 0 || stale >= 3;
+              remember(uuid);
               pending = null;
-              message = "지도 처리 종료 · 창 닫기 확인";
+              emptySince = null;
+              nextSearchAt = now() + 600;
+              message = yielding ? "지도 추가 수령 불가 · 창 닫기" : "다음 지도 재탐색";
               panel.close();
             }
             return;
@@ -76693,7 +76930,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (!visible5(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
             return off("수령 버튼을 확인하지 못했습니다");
           remember(uuid);
-          if (sequential) yielding = true;
+          emptySince = null;
           receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
           pending = null;
           nextSearchAt = now();
@@ -76705,9 +76942,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           message = "열린 창을 닫으면 계속합니다";
           return;
         }
+        closing = false;
+        if (sequential && receipts.size) {
+          message = "지도 수령 확인 대기";
+          return;
+        }
         if (pending) {
           if (now() > pending.deadline) {
             pending = null;
+            if (sequential && ++stale < 3) {
+              nextSearchAt = now() + 500;
+              message = "지도 응답 재확인";
+              return;
+            }
             nextSearchAt = now() + 3e4;
             message = "지도 응답 지연 · 30초 후 재탐색";
             idle = true;
@@ -76734,12 +76981,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           return;
         }
         if (now() < nextSearchAt) {
-          idle = true;
+          idle = !sequential;
           message = "다음 지도 검색까지 " + Math.ceil((nextSearchAt - now()) / 1e3) + "초";
           return;
         }
         const icon = components4.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
         if (icon) {
+          emptySince = null;
           pending = {
             source: "icon",
             stage: "move",
@@ -76752,9 +77000,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           icon.onBtnClick();
           return;
         }
-        const tip = components4.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible5(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
+        const tip = components4.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible5(v.c.mainNode) && v.c._data && (!sequential || !visited.has("tip:" + Number(v.c._data.x) + ":" + Number(v.c._data.y) + ":" + v.c._data.endTime)) && typeof v.c.onJumpToClick === "function")?.c;
         if (!tip) {
-          idle = true;
+          empty();
           message = "보물 지도 아이콘 대기";
           return;
         }
@@ -76762,10 +77010,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return off("지도 좌표 확인 실패");
         const key = `tip:${x}:${y}:${d.endTime}`;
         if (visited.has(key)) {
-          idle = true;
+          empty();
           message = "다음 지도 아이콘 대기";
           return;
         }
+        emptySince = null;
         remember(key);
         pending = { stage: "move", x, y, clickAt: now() + 400, deadline: now() + 12e3 };
         message = "보물 지도 위치로 이동 중";
@@ -76777,6 +77026,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return {
       on(options = {}) {
         if (enabled) return;
+        stale = 0;
+        emptySince = null;
+        if (options.sequential) nextSearchAt = 0;
         sequential = !!options.sequential;
         yielding = false;
         closing = false;
@@ -76787,7 +77039,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         worldPrepared = false;
         cleanup.reset();
         message = "월드맵·지도 확인 중";
-        timer = env.setInterval(tick, 200);
+        timer2 = env.setInterval(tick, 200);
         tick();
       },
       off,
@@ -76927,14 +77179,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/auto-service/panel.js
   function servicePanel(rewardTask) {
-    const busy = () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
+    const log = globalThis.TOPWAR_FACILITY_901 ??= facilityLog();
+    const facilities = installGatherFacility();
+    const busy = () => rewardAutomationBusy() || facilities.state().running && !facilities.state().managed || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
     const vein = globalThis.TOPWAR_VEIN_AUTO ??= createVeinTask(globalThis, () => busy() || globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled);
     const unlearn = learnVeinIcon(globalThis);
     const tasks = [
       { name: "지도먹기", ...installTitanMapAutomation() },
       { name: "상자먹기", ...installGiftBoxAutomation(), timeout: 15e4 },
       vein,
-      checkTask("채집", (signal) => gathering(globalThis, monitor, signal)),
+      { ...checkTask("채집", async (signal, report) => {
+        const summary2 = await gathering(globalThis, monitor, signal);
+        if (!summary2.startsWith("출정")) return summary2;
+        return await facilities.fillOdin(signal, report);
+      }), timeout: 36e4 },
       checkTask("상점 미수령", async (signal, report) => {
         const result = await shop(globalThis, signal, report);
         signal.throwIfAborted();
@@ -76953,6 +77211,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         v.message.includes("아이콘 확인 대기") ? "아이콘을 직접 한 번 눌러 목록을 열면 기억합니다." : ""
       ].filter(Boolean).join("\n");
     });
+    monitor.register("채집시설 901 진단", () => log.summary());
     const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(
       tasks,
       busy,
@@ -77040,7 +77299,23 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const character = document.createElement("details"), characterTitle = document.createElement("summary");
     characterTitle.textContent = "캐릭터 상태 및 대열 진단";
     characterTitle.style.cssText = "cursor:pointer;padding:10px 0;border-top:1px solid #38465b;color:#a5d9ff;text-align:left";
-    character.append(characterTitle, title2, list, select, copy, note, fallback, details);
+    const facilityCopy = document.createElement("button");
+    facilityCopy.type = "button";
+    facilityCopy.textContent = "채집시설 901 진단 복사";
+    facilityCopy.style.cssText = copy.style.cssText;
+    facilityCopy.onclick = async () => {
+      const value = log.summary();
+      try {
+        await navigator.clipboard.writeText(value);
+        note.textContent = "채집시설 진단 복사 완료";
+      } catch {
+        fallback.value = value;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+      }
+    };
+    character.append(characterTitle, facilityCopy, title2, list, select, copy, note, fallback, details);
     progress.append(heading, status, ...steps.map((step) => step.row), character);
     progress.ontoggle = () => {
       if (progress.open) {
@@ -77164,10 +77439,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
       }
     });
-    const timer = setInterval(() => {
+    const timer2 = setInterval(() => {
       if (root.isConnected) render();
       else {
-        clearInterval(timer);
+        clearInterval(timer2);
         remove();
         runner.stop("패널 종료");
       }
@@ -77445,8 +77720,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       refresh();
     });
     refresh();
-    const timer = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer);
+    const timer2 = setInterval(() => {
+      if (!root.isConnected) clearInterval(timer2);
       else refresh();
     }, 500);
     return root;
@@ -77486,8 +77761,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       status.textContent = checked ? checked + "\n" + s.message : s.message;
       status.hidden = !s.running && s.message === "준비";
     }
-    const timer = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer);
+    const timer2 = setInterval(() => {
+      if (!root.isConnected) clearInterval(timer2);
       else refresh();
     }, 300);
     refresh();
@@ -77536,8 +77811,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       refresh();
     });
     refresh();
-    const timer = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer);
+    const timer2 = setInterval(() => {
+      if (!root.isConnected) clearInterval(timer2);
       else refresh();
     }, 500);
     return root;
@@ -79331,7 +79606,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         const requestId = uuid();
         for (let attempt = 0; attempt < attempts; attempt++) {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), timeout);
+          const timer2 = setTimeout(() => controller.abort(), timeout);
           try {
             const response = await fetchImpl(`${baseUrl}/api/v1/${namespace}/${operation}`, {
               method: "POST",
@@ -79366,7 +79641,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           } catch (error) {
             if (error.status && error.status < 500 || attempt === attempts - 1) throw error;
           } finally {
-            clearTimeout(timer);
+            clearTimeout(timer2);
           }
           await delay(500 * (attempt + 1));
         }
@@ -79417,13 +79692,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         pending = null;
       });
     };
-    const timer = setTimer(tick, 200);
+    const timer2 = setTimer(tick, 200);
     tick();
     return {
       error: () => lost,
       async stop() {
         stopped = true;
-        clearTimer(timer);
+        clearTimer(timer2);
         if (pending) await pending;
       }
     };
@@ -80116,10 +80391,10 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       detail.textContent = parts.join(" · ");
     };
     const dispose = () => {
-      clearInterval(timer);
+      clearInterval(timer2);
       window.removeEventListener("beforeunload", dispose);
     };
-    const timer = setInterval(() => {
+    const timer2 = setInterval(() => {
       if (group.isConnected) wasConnected = true;
       else if (wasConnected) {
         dispose();
@@ -80531,9 +80806,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       render();
       if (!loaded) void reload();
     };
-    const timer = setInterval(() => {
+    const timer2 = setInterval(() => {
       if (!page.isConnected) {
-        clearInterval(timer);
+        clearInterval(timer2);
         return;
       }
       if (!page.hidden && !moving) render();
@@ -80555,7 +80830,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       clearInterval(collectTimer);
       lifetime.abort();
       clearInterval(autoTimer);
-      clearInterval(timer);
+      clearInterval(timer2);
     };
     return page;
   }
@@ -82076,9 +82351,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       refresh();
     });
     refresh();
-    const timer = setInterval(() => {
+    const timer2 = setInterval(() => {
       if (!root.isConnected) {
-        clearInterval(timer);
+        clearInterval(timer2);
         return;
       }
       refresh();

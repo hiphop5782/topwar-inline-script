@@ -42,11 +42,13 @@ export function createService(tasks, busy, clock = globalThis, survey) {
         if(selected[index].state().loading){message='보상 목록 조회 종료 대기';return;}
         current = selected[index];
         baseline = current.state();
+        delete results[current.name];
         started = now;
         current.on({sequential:selected.length>1 || current.name==='지도먹기'});
       }
       const s = current.state();
       message = current.name + ' · ' + s.message;
+      if(current.name==='지도먹기' && s.count>baseline.count+(results[current.name]?.confirmed||0))started=now;
       const result = results[current.name] = {
         confirmed: s.count - baseline.count, unconfirmed: s.unconfirmed - baseline.unconfirmed,
         status: s.message

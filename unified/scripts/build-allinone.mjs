@@ -28,7 +28,10 @@ function stripMetadata(source) {
 const scannerPath = path.join(repoRoot, "tampermonkey", "worldmap-scanner", "worldmap-scanner-latest.js");
 const rewardMarker = "/* TOPWAR_STANDALONE_REWARDS_GENERATED */";
 const scannerSource = (await readFile(scannerPath, "utf8")).split(rewardMarker)[0].trimEnd();
-const coreSource = stripMetadata(scannerSource);
+const pointHook = 'if (packet?.c === 901 && Array.isArray(detail?.pointList)) {';
+if (!scannerSource.includes(pointHook)) throw Error('Missing 901 point hook');
+const coreSource = stripMetadata(scannerSource).replace(pointHook,
+  pointHook + '\n      window.TOPWAR_FACILITY_901?.capture(detail);');
 const standaloneRewards = await build({
   entryPoints: [path.join(unifiedRoot, "src/features/rewards/standalone.js")],
   bundle: true, platform: "browser", format: "iife", target: ["es2022"],

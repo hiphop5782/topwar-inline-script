@@ -1,3 +1,5 @@
+import {facilityLog} from '../gather-facility/odin.js';
+import {installGatherFacility} from '../gather-facility/runtime.js';
 import {checkTask,gathering,shop} from './checks.js';
 import {createVeinTask,learnVeinIcon} from './vein.js';
 import { diagnosticText, marchSummaryParts } from './march-diagnostic.js';
@@ -9,7 +11,9 @@ import { rewardAutomationBusy } from '../rewards/collect.js';
 import { installUserInterruption } from '../rewards/user-interruption.js';
 
 export function servicePanel(rewardTask) {
-  const busy=()=>rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
+  const log=globalThis.TOPWAR_FACILITY_901??=facilityLog();
+  const facilities=installGatherFacility();
+  const busy=()=>rewardAutomationBusy() || (facilities.state().running&&!facilities.state().managed) || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
   const vein=globalThis.TOPWAR_VEIN_AUTO ??= createVeinTask(globalThis,()=>busy()||
     globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled);
   const unlearn=learnVeinIcon(globalThis);
@@ -17,7 +21,11 @@ export function servicePanel(rewardTask) {
     { name: '지도먹기', ...installTitanMapAutomation() },
     { name: '상자먹기', ...installGiftBoxAutomation(), timeout:150000 },
     vein,
-    checkTask('채집',signal=>gathering(globalThis,monitor,signal)),
+    {...checkTask('채집',async(signal,report)=>{
+      const summary=await gathering(globalThis,monitor,signal);
+      if(!summary.startsWith('출정'))return summary;
+      return await facilities.fillOdin(signal,report);
+    }),timeout:360000},
     checkTask('상점 미수령',async (signal,report)=>{
       const result=await shop(globalThis,signal,report);
       signal.throwIfAborted();
@@ -33,6 +41,7 @@ export function servicePanel(rewardTask) {
     return [v.message,'영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed,
       v.message.includes('아이콘 확인 대기')?'아이콘을 직접 한 번 눌러 목록을 열면 기억합니다.':''].filter(Boolean).join('\n');
   });
+  monitor.register('채집시설 901 진단',()=>log.summary());
   const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(tasks,
     busy, globalThis, async (signal, report) => {
       try { await monitor.survey(signal, report, true); }
@@ -109,7 +118,16 @@ export function servicePanel(rewardTask) {
   const character=document.createElement('details'), characterTitle=document.createElement('summary');
   characterTitle.textContent='캐릭터 상태 및 대열 진단';
   characterTitle.style.cssText='cursor:pointer;padding:10px 0;border-top:1px solid #38465b;color:#a5d9ff;text-align:left';
-  character.append(characterTitle,title,list,select,copy,note,fallback,details);
+  const facilityCopy=document.createElement('button');
+  facilityCopy.type='button';
+  facilityCopy.textContent='채집시설 901 진단 복사';
+  facilityCopy.style.cssText=copy.style.cssText;
+  facilityCopy.onclick=async()=>{
+    const value=log.summary();
+    try{await navigator.clipboard.writeText(value);note.textContent='채집시설 진단 복사 완료';}
+    catch{fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();}
+  };
+  character.append(characterTitle,facilityCopy,title,list,select,copy,note,fallback,details);
   progress.append(heading,status,...steps.map(step=>step.row),character);
   progress.ontoggle=()=>{if(progress.open){refresh();if(character.open)updateMonitor();}};
   character.ontoggle=()=>{if(character.open)updateMonitor();};
