@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -61,7 +61,7 @@ function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15
               slot.parent=armyParent;slot.children.push(node('levelHero'));
               slot._components[0].clickEvents.push({handler:'onOtherEvent'});
             }
-            if(model==='grid'){
+            if(['grid','nested','manual'].includes(model)){
               slot.name='pos'+i;slot.parent=armyParent;slot._components=[];
               slot.getBoundingBoxToWorld=()=>({x:100+(i%3)*100,y:100+Math.floor(i/3)*100,width:80,height:80});
               return slot;
@@ -75,9 +75,27 @@ function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15
           const hero=button('TroopsHeadItem','onItemClick');
           hero.parent=node(model?'myHeroNode':'heroParent');hero.parent.parent=common;
           panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),...slots,hero,...(model?[hero,hero].map(v=>({...v})):[]),panel.fightNode]);
-          if(model==='grid'){
+          if(['grid','nested','manual'].includes(model)){
             panel.armyParent=armyParent;armyParent.children=slots;
             panel.node.children=[panel.node.children[0],armyParent,hero,panel.fightNode];
+            if(model!=='grid'){
+              panel.armyParent=node('content',[],Array.from({length:75},()=>node('battleArmyItem')));
+              slots.forEach((slot,i)=>{slot.name='pos'+(Math.floor(i/3)*10+i%3+1);});
+              panel.armylayout=node('layout1',[],[node('first',[],slots.slice(0,4)),node('second',[],slots.slice(4))]);
+              if(model==='manual'){
+                panel.armylayout=node('layout1',[],[node('first'),node('second')]);
+                const canvas={getBoundingClientRect:()=>({width:600,height:800,left:0,top:0})};
+                env.document={querySelector:()=>canvas,addEventListener(k,f){env.down=f},removeEventListener(){}};
+                env.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+                const original=env.setTimeout;
+                env.setTimeout=(cb,ms)=>ms===180000?null:original(cb,ms);
+                env.tap=i=>{
+                  const x=140+(i%3)*100,y=660-Math.floor(i/3)*100;
+                  env.down({isTrusted:true,target:canvas,clientX:x,clientY:y});
+                  env.TOPWAR.clickCanvasRatio(x/600,y/800);
+                };
+              }
+            }
             env.cc.view={getVisibleSize:()=>({width:600,height:800})};
             env.TOPWAR.clickCanvasRatio=(x,y)=>{
               const index=Math.round((x*600-140)/100)+3*Math.round(((1-y)*800-140)/100);
@@ -87,7 +105,7 @@ function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15
           root.children.push(panel.node);
         }
         else if(handler==='quickGather'){
-          panel.params={armyListNew:sizes.map((armyNum,pos)=>({armyNum,pos}))};
+          panel.params={armyListNew:sizes.map((armyNum,pos)=>({armyNum,pos:['nested','manual'].includes(model)?Math.floor(pos/3)*10+pos%3+1:pos}))};
           panel.tips.collectTimeLabel.string=sizes[0]===38?'34:12:00':'12:00:00';
         }
         else if(handler==='onItemClick'){
@@ -146,7 +164,7 @@ function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15
   if(managed)env.TOPWAR_FACILITY_901={recent:()=>[0,1,2,3].map(i=>({serverId:123,x:104+i,y:105,type:20})),note(){}};
   api = createGatherFacility(env);
   if (ambiguous || full) { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if (clock - started > 30000) api.stop(); cb(); }, ms); }
-  return { api, actions, dispatched: () => dispatched };
+  return { api, actions, tap:i=>env.tap(i), dispatched: () => dispatched };
 }
 
 test('CE opens system chat and gathers one Odin facility using unmodified quick deployment', async () => {
@@ -277,4 +295,20 @@ test('nine placed grid cells without button events are selected by their own bou
   const f=fixture({mode:'defense',model:'grid',free:500,sizes:Array(9).fill(38)});
   await f.api.start();assert.equal(f.dispatched(),1,f.api.state().message);
   assert.equal(f.api.state().results[0].troops,114);
+});
+
+test('nested 4+5 grid positions ignore the 75-entry selection list',async()=>{
+  const f=fixture({mode:'defense',model:'nested',free:500,sizes:Array(9).fill(38)});
+  await f.api.start();
+  assert.equal(f.dispatched(),1,f.api.state().message);assert.equal(f.api.state().results[0].troops,114);
+});
+test('learn six verified manual removals, reuse on next run without clicking remaining three',async()=>{
+  const options={mode:'defense',model:'manual',free:500,sizes:Array(9).fill(38),storage:new Map()};
+  const f=fixture(options);await f.api.start();
+  assert.equal(f.dispatched(),0);
+  for(let i=0;i<6;i++){f.tap(i);await Promise.resolve();}
+  assert.match(f.api.state().message,/6\/9/);
+  const next=fixture(options);await next.api.start();
+  assert.equal(next.dispatched(),1,next.api.state().slotReport);
+  assert.equal(next.api.state().results[0].troops,114);
 });

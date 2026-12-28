@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.23
+// @version      0.3.24
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -74976,6 +74976,60 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     function labels4(root) {
       return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
     }
+    const positions = [1, 2, 3, 11, 12, 13, 21, 22, 23];
+    const slotCache = /* @__PURE__ */ new Map();
+    let stopLearning = () => {
+    };
+    function geometry() {
+      const canvas = env.document?.querySelector?.("canvas");
+      const rect = canvas?.getBoundingClientRect?.();
+      if (!rect?.width || !rect.height) return null;
+      const key = "tw-odin-slots-v1-" + [rect.width, rect.height, canvas.width, canvas.height].join("-");
+      if (!slotCache.has(key)) {
+        let data = {};
+        try {
+          data = JSON.parse(env.localStorage?.getItem(key) || "{}") || {};
+        } catch {
+        }
+        slotCache.set(key, data);
+      }
+      return { canvas, rect, key, data: slotCache.get(key) };
+    }
+    function learnSlots(panel) {
+      stopLearning();
+      const doc = env.document;
+      if (!doc?.addEventListener || !geometry()) return;
+      const snapshot = () => new Map((panel.getBattleParams?.()?.armyListNew || []).filter((u) => +u.armyNum > 0).map((u) => [+u.pos, [+u.armyNum, String(u.armyId)].join(":")]));
+      let active2 = true, serial = 0, expiry;
+      const down = (e) => {
+        if (!active2 || !e.isTrusted || running || read3("BattleEmPanel") !== panel) return;
+        const geo = geometry();
+        if (!geo || e.target !== geo.canvas) return;
+        const x = (e.clientX - geo.rect.left) / geo.rect.width, y = (e.clientY - geo.rect.top) / geo.rect.height;
+        if (!(x > 0 && x < 1 && y > 0 && y < 1)) return;
+        const before = snapshot(), token = ++serial;
+        env.setTimeout(() => {
+          if (!active2 || running || token !== serial || read3("BattleEmPanel") !== panel || geometry()?.key !== geo.key) return;
+          const after = snapshot(), missing = [...before.keys()].filter((pos) => !after.has(pos));
+          if (missing.length !== 1 || !positions.includes(missing[0]) || [...after].some(([k, v]) => before.get(k) !== v)) return;
+          for (const [k, v] of Object.entries(geo.data)) if (v && Math.hypot(v.x - x, v.y - y) < 0.015) delete geo.data[k];
+          geo.data[missing[0]] = { x, y };
+          try {
+            env.localStorage?.setItem(geo.key, JSON.stringify(geo.data));
+          } catch {
+          }
+          message = "병력 슬롯 " + missing[0] + " 확인 · " + Object.keys(geo.data).length + "/9칸 저장 · 남길 병력을 제외하고 한 칸씩 눌러 주세요";
+        }, 350);
+      };
+      doc.addEventListener("pointerdown", down, true);
+      stopLearning = () => {
+        active2 = false;
+        doc.removeEventListener("pointerdown", down, true);
+        env.clearTimeout?.(expiry);
+      };
+      expiry = env.setTimeout(stopLearning, 18e4);
+      message = "슬롯 위치 학습 · 편성창에서 뺄 병력을 1초 간격으로 한 칸씩 눌러 주세요. 다음 실행부터 적용됩니다.";
+    }
     let managed = null, slotReport = "";
     const coordinate = (t) => [t.serverId, t.x, t.y].join(":");
     async function runCE() {
@@ -75029,12 +75083,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         for (const cell of rows) {
           const text2 = labels4(cell.node).join(" ");
           if (!/오딘/.test(text2) || !/시설/.test(text2)) continue;
-          const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
-          if (positions.length !== 1) continue;
+          const positions2 = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
+          if (positions2.length !== 1) continue;
           const serverId = Number(env.TOPWAR.range?.()?.k);
           if (!(serverId > 0)) throw Error("현재 서버 확인 실패");
-          if (managed?.used.has([serverId, Number(positions[0]._targetX), Number(positions[0]._targetY)].join(":"))) continue;
-          return { x: Number(positions[0]._targetX), y: Number(positions[0]._targetY), serverId, position: positions[0] };
+          if (managed?.used.has([serverId, Number(positions2[0]._targetX), Number(positions2[0]._targetY)].join(":"))) continue;
+          return { x: Number(positions2[0]._targetX), y: Number(positions2[0]._targetY), serverId, position: positions2[0] };
         }
         return managed && now() - chatStarted >= 1800 ? "EMPTY" : null;
       }, "현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다");
@@ -75080,6 +75134,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return matches.length === 1 ? matches[0] : null;
     }
     async function dispatchStation(panel, target, deadline, free, before) {
+      stopLearning();
       slotReport = "";
       const report = (text2) => {
         message = text2;
@@ -75134,7 +75189,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (goal <= 5) fail("도착 전 시설 종료");
           const minimum = Math.ceil(100 * goal / 36e3);
           if (troops < minimum) fail("편성 부족 · " + troops + "명 / 목표 최소 " + minimum + "명");
-          if (troops <= cap && (collect <= goal + Math.max(300, goal * 0.05) || troops === minimum)) {
+          const noSmaller = (panel.getBattleParams()?.armyListNew || []).filter((u) => +u.armyNum > 0).every((u) => troops - Number(u.armyNum) < minimum);
+          if (troops <= cap && (collect <= goal + Math.max(300, goal * 0.05) || troops === minimum || noSmaller)) {
             fitted = { troops, travel, collect, left: left() };
             break;
           }
@@ -75171,13 +75227,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const layoutInfo = ["편성 pos=" + occupied.map((u) => u.pos).join(",")];
           const excluded3 = (n) => {
             for (let up = n; up && up !== panel.node; up = up.parent) {
-              if (/^(?:myHeroNode|heroParent|heroSlot|heroGrid|heroList|preset.*|armyBag|armyInventory|Bottom|New ScrollView)$/i.test(up.name) || up._components?.some((c) => kind2(c) === "BattleSelectArmyLayout")) return true;
+              if (up === panel.armyParent && up.children?.length > 9 || /^(?:myHeroNode|heroParent|heroSlot|heroGrid|heroList|preset.*|armyBag|armyInventory|Bottom|New ScrollView)$/i.test(up.name) || up._components?.some((c) => kind2(c) === "BattleSelectArmyLayout")) return true;
             }
             return false;
           };
           const nodeOf = (v) => v?.node || v;
           const gridRows = [];
           for (const key of ["armyParent", "armyseled", "armylayout"]) {
+            if (key === "armyParent" && panel.armyParent?.children?.length > 9) continue;
             const ref = panel[key], root = nodeOf(ref);
             const list = Array.isArray(ref) ? ref : root?.children || [];
             const keys = ref && typeof ref === "object" && !Array.isArray(ref) ? Object.keys(ref).filter((k) => /army|slot|pos|item|grid|node|cell|list/i.test(k)).slice(0, 12) : [];
@@ -75261,6 +75318,53 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             if (pos != null && occupied.every((u) => u.pos != null) && !record) continue;
             addGroup(model ? kind2(model) : n.parent, { n, e: exact, listener: dynamic ? listener : null, size, pos, army: true });
           }
+          const byPos = new Map(occupied.map((u) => [Number(u.pos), Number(u.armyNum)]));
+          const isFormation = byPos.size === occupied.length && [...byPos.keys()].every((pos) => positions.includes(pos));
+          const placements = /* @__PURE__ */ new Map();
+          const register = (pos, n) => {
+            if (!byPos.has(pos) || !visible(n) || excluded3(n) || !env.TOPWAR?.clickCanvasRatio) return;
+            const box = n.getBoundingBoxToWorld?.(), view = env.cc.view, size = view?.getVisibleSize?.();
+            if (!box || !size || !(box.width > 0 && box.height > 0) || box.width > size.width * 0.45 || box.height > size.height * 0.45) return;
+            const origin = view.getVisibleOrigin?.() || { x: 0, y: 0 };
+            const x = (box.x + box.width / 2 - origin.x) / size.width, y = 1 - (box.y + box.height / 2 - origin.y) / size.height;
+            if (x > 0 && x < 1 && y > 0 && y < 1) placements.set(pos, { n, pos, point: { x, y }, size: byPos.get(pos), army: true });
+          };
+          if (isFormation) {
+            for (const key of ["armyseled", "armylayout", "formationNode", "formationContainbgLayout"]) {
+              const ref = panel[key], root = nodeOf(ref);
+              if (!ref || excluded3(root)) continue;
+              const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(ref) || {}).filter((k) => /army|pos|select|click|touch|slot|grid|remove/i.test(k));
+              layoutInfo.push(key + " 함수 " + methods.slice(0, 18).join(",") + " · " + Object.keys(ref).filter((k) => !k.startsWith("_")).slice(0, 22).join(","));
+              const children = sceneNodes(env, root);
+              layoutInfo.push(key + " 하위 " + children.slice(0, 24).map((n) => n.name).join("/"));
+              for (const n of children) {
+                const match = /^(?:pos|army|cell|grid|slot|unit|armypos|point)[_ -]?(\d+)$/i.exec(n.name);
+                const model = (n._components || []).find((c) => /army|soldier|slot|grid/i.test(kind2(c)) && c.pos != null);
+                if (model || match) register(Number(model?.pos ?? match[1]), n);
+              }
+            }
+            for (const n of sceneNodes(env)) {
+              const army = (n._components || []).find((c) => kind2(c) === "NBattleArmy");
+              if (!army || excluded3(n)) continue;
+              const pos = Number(army.pos ?? army._pos ?? army.armyPos ?? army._data?.pos);
+              if (!byPos.has(pos)) continue;
+              const unit = occupied.find((u) => Number(u.pos) === pos);
+              if (unit.armyId != null && String(unit.armyId) === String(army._army?.id) && panelNodes.includes(n)) register(pos, n);
+            }
+            const geo = geometry();
+            if (geo && env.TOPWAR?.clickCanvasRatio) {
+              for (const [pos, size] of byPos) {
+                const pt = geo.data[pos];
+                if (pt && pt.x > 0 && pt.x < 1 && pt.y > 0 && pt.y < 1) placements.set(pos, { pos, size, point: pt, learned: geo, army: true });
+              }
+            }
+            const assigned = [...placements.values()];
+            layoutInfo.push("위치 확인 " + [...placements.keys()].join(","));
+            if (assigned.length && !assigned.some((r, i) => assigned.slice(i + 1).some((v) => Math.hypot(r.point.x - v.point.x, r.point.y - v.point.y) < 0.01))) {
+              const rows = [...byPos].map(([pos, size]) => placements.get(pos) || { pos, size, locked: true });
+              if (assigned.length === byPos.size || !groups.size) groups.set("position", rows);
+            }
+          }
           const expectedCounts = units.slice().sort((a, b) => a - b).join();
           for (const group of groups.values()) {
             if (group.length !== units.length || group.length > 9) continue;
@@ -75289,14 +75393,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             const info = "병력 슬롯 " + slots.length + "/" + inspected.length + "칸 · " + total + "/" + troops + "명 · 편성 " + expected.join(",") + " · " + detail.slice(0, 340);
             slotReport = [info, ...layoutInfo, "패널 " + fields.join(","), ...new Set(active2), ...extraRows.slice(0, 24), ...inspected.slice(0, 3)].join("\n").slice(0, 3600);
             env.TOPWAR_FACILITY_901?.note(info);
-            fail(info);
+            if (isFormation) learnSlots(panel);
+            fail(message.startsWith("슬롯 위치 학습") ? message : info);
           }
           let best;
           for (let mask = 0; mask < 1 << slots.length; mask++) {
+            if (slots.some((v, i) => v.locked && mask & 1 << i)) continue;
             const remaining = troops - slots.reduce((sum, v, i) => sum + (mask >> i & 1 ? v.size : 0), 0);
             if (remaining < minimum || remaining > cap) continue;
             const error = Math.abs(collect * remaining / troops - goal);
             if (!best || error < best.error) best = { mask, error, remaining };
+          }
+          if (!best && slots.some((v) => v.locked)) {
+            slotReport = layoutInfo.join("\n").slice(0, 3600);
+            learnSlots(panel);
+            fail("추가 병력 슬롯 위치 확인 필요");
           }
           if (!best) fail("슬롯 단위 편성 불가 · 목표 " + minimum + "~" + cap + "명 · " + slots.map((v) => v.size).join("/"));
           if (!best.mask) {
@@ -75308,6 +75419,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           report("주둔 채집 " + troops + "명 → " + best.remaining + "명 · " + remove.size + "명 슬롯 해제");
           if (remove.point) {
             check();
+            if (remove.learned && geometry()?.key !== remove.learned.key) fail("화면 크기 변경");
             env.TOPWAR.clickCanvasRatio(remove.point.x, remove.point.y);
           } else if (remove.listener) {
             const n = remove.n;
@@ -75322,10 +75434,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             check();
             const current2 = count(), next = timing().collect;
             if (current2 === troops - remove.size && next > 0 && next < collect) {
+              if (remove.pos != null && panel.getBattleParams()?.armyListNew?.some((u) => +u.pos === remove.pos && +u.armyNum > 0)) break;
               updated = true;
               break;
             }
           }
+          if (!updated && remove.learned) {
+            delete remove.learned.data[remove.pos];
+            try {
+              env.localStorage?.setItem(remove.learned.key, JSON.stringify(remove.learned.data));
+            } catch {
+            }
+          }
+          if (!updated && isFormation) learnSlots(panel);
           if (!updated) slotReport = layoutInfo.join("\n").slice(0, 3600);
           if (!updated) fail("슬롯 해제 결과 미확인 · " + troops + "→" + count() + "명 · " + collect + "→" + timing().collect + "초");
         }
@@ -75833,7 +75954,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             } catch (error) {
               if (cancelled) return;
               if (error.facilityBlocked) {
-                message = error.message;
+                if (!message.startsWith("슬롯 위치 학습")) message = error.message;
                 return;
               }
               message = error.message + " · 재확인 대기 중";
@@ -75849,7 +75970,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.23", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.24", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
