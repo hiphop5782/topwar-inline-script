@@ -248,8 +248,22 @@ test('map tips only activate the matching treasure handler, never a march or can
     openBox(){selected++},onMarchClick(){assert.fail()}}});
   now=500;f.api.tick();assert.equal(selected,1);assert.equal(f.clicks(),0);
 });
-test('unknown map handler never falls back to synthetic clicks',()=>{
+test('unknown map handler cannot click without confirmed position',()=>{
   const f=setup(),i=addIcon(f);f.api.on();i.advance(600);
   f.scene.components.push({type:'NTitanBlessing',c:{mainNode:{activeInHierarchy:true}}});
   f.api.tick();assert.equal(f.clicks(),0);assert.match(f.api.state().message,/직접 선택 미확인/);
+});
+
+for(const direct of [false,true])test('map fallback waits for march to pass and clicks once, direct='+direct,()=>{
+  const f=setup(),i=addIcon(f);
+  f.env.cc={view:{getVisibleSize:()=>({width:800,height:600})}};
+  const node={activeInHierarchy:true,getBoundingBoxToWorld:()=>({x:360,y:260,width:80,height:80})};
+  f.api.on();i.advance(600);
+  f.scene.components.push({type:'NTitanBlessing',c:{mainNode:node,...(direct?{onClick(){}}:{})}});
+  f.scene.blockers=[{...node}];
+  f.api.tick();i.advance(2000);f.api.tick();i.advance(200);f.api.tick();
+  assert.equal(f.clicks(),0);
+  f.scene.blockers=[];f.api.tick();i.advance(200);f.api.tick();i.advance(400);f.api.tick();
+  assert.equal(f.clicks(),1);
+  f.panel._activityCfg.id=81200453;f.showPanel();f.api.tick();assert.equal(f.claims(),1);
 });

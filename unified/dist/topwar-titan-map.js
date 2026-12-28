@@ -64,24 +64,53 @@
     unit[fn]();
     return true;
   }
+  function screenBox(env, node) {
+    const b = node?.getBoundingBoxToWorld?.();
+    if (!b) return null;
+    const camera = env.cc?.Camera?.findCamera?.(node);
+    if (!camera?.getWorldToScreenPoint || !env.cc.v2) return b;
+    const from = camera.getWorldToScreenPoint(env.cc.v2(b.x, b.y));
+    const to = camera.getWorldToScreenPoint(env.cc.v2(b.x + b.width, b.y + b.height));
+    if (!from || !to) return b;
+    return {
+      x: Math.min(from.x, to.x),
+      y: Math.min(from.y, to.y),
+      width: Math.abs(to.x - from.x),
+      height: Math.abs(to.y - from.y)
+    };
+  }
+  function centerTarget(env, unit) {
+    const view = env.cc?.view, size = view?.getVisibleSize?.();
+    if (!size?.width || !size.height) return null;
+    const origin = view.getVisibleOrigin?.() || { x: 0, y: 0 };
+    const x = origin.x + size.width / 2, y = origin.y + size.height / 2;
+    for (const node of [unit.mainNode, unit.node]) {
+      const b = screenBox(env, node);
+      if (!b || !(b.width > 0 && b.height > 0) || b.width > size.width * 0.65 || b.height > size.height * 0.65) continue;
+      if (x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height) return { x, y, b };
+    }
+    return null;
+  }
   function inspectTitanScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const components = [], popups = [], closers = [], frames = [];
+    const blockers = [], components = [], popups = [], closers = [], frames = [];
     while (stack.length && seen.size < 6e4) {
       const n = stack.pop();
       if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
       seen.add(n);
+      if (/march|troop|worldarmy/i.test(n.name || "") && !/layer|container|root/i.test(n.name)) blockers.push(n);
       if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible));
       for (const c of n._components || []) {
         if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
         const type = env.cc?.js?.getClassName?.(c);
+        if (/march|troop|worldarmy/i.test(type || "") || c?._marchId || type === "cc.Button") blockers.push(n);
         if (type === "DialogFrameComponent") frames.push(c);
         if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) || type === "NWorldUIActBtn" && isTitanMapIcon(c)))
           components.push({ type, c });
       }
       stack.push(...n.children || []);
     }
-    return { components, popups, closers, frames, sceneName: scene?.name || "" };
+    return { components, blockers, popups, closers, frames, sceneName: scene?.name || "" };
   }
   function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
     let enabled = false, timer2 = null, pending = null, count = 0, message = "꺼짐";
@@ -126,7 +155,7 @@
           else message = "다른 조사 종료 대기";
           return;
         }
-        const { components, popups, closers = [], frames = [], sceneName } = inspect();
+        const { components, blockers = [], popups, closers = [], frames = [], sceneName } = inspect();
         const panels = components.filter((v) => v.type === POPUP).map((v) => v.c);
         const panel = panels[0];
         const units = components.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
@@ -270,26 +299,69 @@
             idle = true;
             return;
           }
-          if (pending.stage !== "move" || now() < pending.clickAt) return;
-          const targets = units.filter((c) => {
+          if (pending.stage === "popup" || now() < pending.clickAt) return;
+          let targets = units.filter((c) => {
             if (!visible(c.mainNode) || c.enabled === false) return false;
             const tile = c._tileEntity;
             if (pending.source !== "icon") return Number(tile?.tileX) === pending.x && Number(tile?.tileY) === pending.y;
             const id = c._activityCfg?.id;
             return (id == null || Number(id) === pending.activityId) && !visible(c.receivedNode) && !visited.has(String(tile?.extData?.uuid));
           });
+          if (targets.length > 1) targets = targets.filter((c) => centerTarget(env, c));
           if (targets.length !== 1) {
+            pending.stable = null;
             message = targets.length ? "지도 대상 여러 개 · 선택 보류" : "지도 표시 대기";
             return;
           }
           const unit = targets[0];
-          pending.uuid = unit._tileEntity?.extData?.uuid;
-          if (!openTreasure(env, unit)) {
-            const methods = [.../* @__PURE__ */ new Set([...Object.keys(unit), ...Object.getOwnPropertyNames(Object.getPrototypeOf(unit) || {})])].filter((k) => /click|touch|select|show|open/i.test(k)).slice(0, 10);
-            return off("지도 직접 선택 미확인 · " + (methods.join(", ") || "연결 함수 없음"));
+          const uuid = unit._tileEntity?.extData?.uuid;
+          if (pending.stage === "move") {
+            pending.uuid = uuid;
+            pending.unit = unit;
+            pending.stage = "fallback";
+            let opened = false;
+            try {
+              opened = openTreasure(env, unit);
+            } catch {
+            }
+            if (opened) {
+              message = "지도 직접 선택 · 수령창 대기";
+              pending.clickAt = now() + 1600;
+              return;
+            }
           }
+          if (unit !== pending.unit || uuid !== pending.uuid) {
+            pending.stable = null;
+            message = "지도 대상 변경 · 재확인 대기";
+            return;
+          }
+          const hit = centerTarget(env, unit);
+          if (!hit) {
+            message = "지도 직접 선택 미확인 · 지도 중앙 정렬 대기";
+            pending.stable = null;
+            return;
+          }
+          const blocked = blockers.some((n) => {
+            for (let parent = n; parent; parent = parent.parent)
+              if (parent === unit.mainNode || parent === unit.node) return false;
+            const b = screenBox(env, n);
+            return b && hit.x >= b.x - 8 && hit.x <= b.x + b.width + 8 && hit.y >= b.y - 8 && hit.y <= b.y + b.height + 8;
+          });
+          if (blocked) {
+            pending.stable = null;
+            message = "대열 또는 버튼이 지도와 겹쳐 대기";
+            return;
+          }
+          const last = pending.stable;
+          pending.stable = { x: hit.b.x, y: hit.b.y, time: now() };
+          if (!last || Math.abs(last.x - hit.b.x) > 2 || Math.abs(last.y - hit.b.y) > 2 || now() - last.time < 120) {
+            message = "지도 위치 확인 중";
+            return;
+          }
+          if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 선택 도구 미확인");
           pending.stage = "popup";
-          message = "지도 직접 선택 · 수령창 대기";
+          message = "지도 위치 선택 · 수령창 대기";
+          env.TOPWAR.clickCanvasCenter();
           return;
         }
         if (now() < nextSearchAt) {
@@ -389,6 +461,13 @@
       Date: env.Date,
       setInterval: env.setInterval.bind(env),
       clearInterval: env.clearInterval.bind(env),
+      TOPWAR: { clickCanvasCenter() {
+        const canvas = env.document.querySelector("canvas");
+        if (!canvas) throw Error("게임 캔버스 없음");
+        const r = canvas.getBoundingClientRect();
+        const point = { bubbles: true, cancelable: true, view: env, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+        for (const type of ["mousedown", "mouseup", "click"]) canvas.dispatchEvent(new env.MouseEvent(type, point));
+      } },
       TOPWAR_NAV: { detect: () => ({ state: world() ? "WORLD" : "BASE" }), goto: async () => ({ ok: world() }) }
     };
     const api2 = createTitanMapAutomation(adapter, () => inspectTitanScene(adapter));
