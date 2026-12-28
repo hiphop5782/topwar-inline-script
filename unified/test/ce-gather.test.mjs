@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
-  let skipped=0;
+function fixture({ own=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+  let skipped=own==='march'?1:0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -14,7 +14,7 @@ function fixture({ lateShort=false,preview=false, occupied=0,stopAfterFirst=fals
     [{ type: 'Button', interactable: true, clickEvents: [{ handler, customEventData: '' }] }], text ? [label(text)] : []);
   const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: full ? '1/1' : '0/4' },
     cells: full ? [{ _marchId: 'old', getMarchInfo: () => ({ target_tx: 1, target_ty: 1 }) }] : [] };
-  for(let i=0;i<occupied;i++)ui.cells.push({_marchId:'existing'+i,getMarchInfo:()=>({target_tx:i+1,target_ty:2})});
+  for(let i=0;i<occupied;i++)ui.cells.push({_marchId:'existing'+i,getMarchInfo:()=>own==='march'&&i===0?{target_tx:104,target_ty:105}:{target_tx:i+1,target_ty:2}});
   if(occupied)ui.myMarchLabel.string=occupied+'/4';
   const root = node('root', [], [node('marches', [ui])]);
   const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
@@ -36,8 +36,8 @@ function fixture({ lateShort=false,preview=false, occupied=0,stopAfterFirst=fals
     const record = { type: 'NAllianceRecordChatView' };
     record.node = node('record', [record], [cell.node]);
     if(multiple){
-      for(const x of [104,105,106,107]){
-        const c={type:'AllianceRecordChatCell'};
+      for(const x of (dated?[107,106,105,104]:[104,105,106,107])){
+        const c={type:'AllianceRecordChatCell',_data:dated?{sendTime:(started-1000*x)/1000}:null};
         c.node=node('recordCell',[c,{...position,_targetX:x}],[label('오딘 채집 시설 건설 메시지')]);
         record.node.children.unshift(c.node);
       }
@@ -173,6 +173,10 @@ function fixture({ lateShort=false,preview=false, occupied=0,stopAfterFirst=fals
           const station=button('station','onStationClick','주둔 채집');
           station._components[0].interactable=mode!=='disabled';
           popup.node.children.push(station);
+        }
+        if(own==='return'&&!skipped){
+          popup.node.children=[button('btnReturn','onReturnBtnClick','부대 철수')];
+          popup.close=()=>{actions.push('skipOwn');skipped++;remove(popup.node);};
         }
         if(preview){
           const full=!skipped||preview==='all';
@@ -388,4 +392,17 @@ for(const managed of [false,true])for(const lateShort of [true,false])test('24 f
   assert.equal(f.actions.filter(a=>a==='onStationClick').length,lateShort?3:2);
   assert.equal(f.actions.filter(a=>a===(lateShort?'onCloseBtnClick':'closeFull')).length,1);
   assert.match(f.api.state().message,/정원 부족 1곳 제외/);
+});
+
+for(const managed of [false,true])for(const own of ['return','march'])test('skip my existing Odin gathering '+own+' managed='+managed,async()=>{
+ const f=fixture({mode:'defense',multiple:true,occupied:2,managed,own});
+ if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
+ assert.deepEqual(f.api.state().results.map(r=>r.x),[105,106],f.api.state().message);
+ assert.equal(f.actions.includes('onReturnBtnClick'),false);
+ assert.equal(f.actions.filter(x=>x==='skipOwn').length,own==='return'?1:0);
+});
+test('newest dated Odin messages win over reversed hierarchy and undated 901',async()=>{
+ const f=fixture({mode:'defense',multiple:true,occupied:2,managed:true,dated:true});
+ await f.api.fillOdin(new AbortController().signal,()=>{});
+ assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105]);
 });
