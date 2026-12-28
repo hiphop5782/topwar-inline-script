@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ mode="", managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -69,7 +69,16 @@ function fixture({ managed=false, empty=false, noEstimate=false, instant=false, 
       clickCanvasCenter() {
         const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:'01:00:00'}, ownerDialogFrame: {},
           _tileInfo: { type: 24, tileX: 104+(managed?dispatched:0), tileY: 105, serverId: 123 } };
-        popup.node = node('tower', [popup], [button('gather', 'onGather', '채집')]);
+        const btn=button('gather', 'onGather', mode==='late'?'채집하기':'채집');
+        if(mode==='late'){
+          btn.activeInHierarchy=false;
+          btn._components[0].clickEvents.unshift({handler:'playSound'});
+          queueMicrotask(()=>{btn.activeInHierarchy=true;});
+        }
+        if(mode==='attack'){
+          btn._components[0].clickEvents=[{handler:'onAttackBtnClick',customEventData:'1'}];
+        }
+        popup.node=node('tower',[popup],mode==='duplicate'?[btn,button('other','onGather','채집')]:[btn]);
         root.children.push(popup.node);
       }
     }
@@ -128,4 +137,16 @@ test('Odin can dispatch an existing formation with verified travel but no collec
   assert.match(status,/채집 시간 미표시 4건/);
   assert.equal(f.dispatched(),4);
   assert.ok(!f.actions.includes('onClick'));
+});
+
+test('standalone CE waits for late action row and sends only the gather handler',async()=>{
+  const f=fixture({mode:'late'});await f.api.start();
+  assert.equal(f.dispatched(),1);
+  assert.ok(!f.actions.includes('playSound'));
+});
+for(const mode of ['duplicate','attack'])test('standalone CE stops safely and reports '+mode,async()=>{
+  const f=fixture({mode});await f.api.start();
+  assert.equal(f.dispatched(),0);
+  assert.match(f.api.state().message,mode==='duplicate'?/후보 2개/:/onAttackBtnClick/);
+  assert.equal(f.actions.filter(x=>x==='onOpenChat').length,1);
 });

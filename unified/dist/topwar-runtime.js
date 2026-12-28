@@ -74968,8 +74968,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       safe();
       env.TOPWAR.clickCanvasCenter();
       const popup = await until(() => sceneNodes(env).flatMap((n) => n._components || []).find((c) => {
-        const tile = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
-        return c.ownerDialogFrame && visible(c.node) && Number(tile?.type ?? tile?.pointType) === 24 && Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
+        const tile2 = c._tileInfo ?? c.tileInfo ?? c._tileEntity;
+        return c.ownerDialogFrame && visible(c.node) && Number(tile2?.type ?? tile2?.pointType) === 24 && Number(tile2.tileX) === target.x && Number(tile2.tileY) === target.y && Number(tile2.serverId) === target.serverId;
       }), "오딘 시설 팝업 위치 확인 실패");
       let deadline;
       if (managed) {
@@ -74977,8 +74977,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         await wait2(350);
         safe();
         const words = labels4(popup.node);
-        const tile = popup._tileInfo ?? popup.tileInfo ?? popup._tileEntity;
-        const type = Number(popup._cfg?.produce_type ?? tile.extData?.produce_type);
+        const tile2 = popup._tileInfo ?? popup.tileInfo ?? popup._tileEntity;
+        const type = Number(popup._cfg?.produce_type ?? tile2.extData?.produce_type);
         const left = timer([popup], ["timeLeftLabel", "leftTimeLabel", "remainTimeLabel", "countDownLabel", "labEndTime"]) ?? labeledTime(words, /^(?:시설)?(?:남은시간|잔여시간|남은기간)/);
         env.TOPWAR_FACILITY_901?.note("시설 " + coordinate(target) + " " + words.join(" "));
         const odin = type > 0 ? type === 20 : words.some((w) => /오딘.*시설|시설.*오딘/.test(w));
@@ -74989,25 +74989,59 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         deadline = now() + left * 1e3;
       }
-      const gather = sceneNodes(env, popup.node).filter((n) => {
-        const b = n.getComponent?.(env.cc.Button);
-        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels4(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
-      });
-      if (managed && gather.length !== 1) {
-        managed.report(managed.reason = "채집 버튼 " + gather.length + "개 · 선택 보류");
-        await dismiss(popup);
-        return true;
+      let selected, diagnostic, previous;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        safe();
+        if (!visible(popup.node)) throw Error("오딘 시설 창이 닫혔습니다");
+        const candidates = [], rows = [];
+        for (const n of sceneNodes(env, popup.node)) {
+          const button2 = n.getComponent?.(env.cc.Button);
+          if (!button2) continue;
+          const words = labels4(n);
+          const events = button2.clickEvents || [];
+          const active2 = button2.interactable !== false && button2.enabled !== false && button2.enabledInHierarchy !== false;
+          const names = events.map((e) => e.handler + "(" + String(e.customEventData ?? "").slice(0, 8) + ")");
+          rows.push((active2 ? "" : "비활성 ") + n.name + " " + words.join("/").slice(0, 30) + " " + names.join(","));
+          if (!active2 || words.some((w) => /공격|건설|건축|구매|철거|회수|취소|가속|집결|약탈|수령|보상/.test(w))) continue;
+          const exact = words.some((w) => /^(?:채집(?:하기|시작|하러가기|파견)?|자원채집|시설채집|gather(?:ing)?|采集|採集)$/i.test(w));
+          const explicit = events.filter((e) => /^(?:on)?(?:btn)?(?:gather|gathering|startGather|collectResource|resourceCollect)(?:btn)?(?:click)?$/i.test(e.handler));
+          const actions = events.filter((e) => e.handler && !/^(?:on)?(?:playSound|clickSound|playClickSound|buttonSound)$/i.test(e.handler));
+          const event2 = explicit.length === 1 ? explicit[0] : exact && actions.length === 1 ? actions[0] : null;
+          if (!event2 || /buy|purchase|build|createTower|recall|remove|destroy|reward|rally|speedup|cancel/i.test(event2.handler)) continue;
+          if (/attack/i.test(event2.handler) && !(event2.handler === "onAttackBtnClick" && String(event2.customEventData) === "0" && exact)) continue;
+          if (!exact && words.length && !words.some((w) => /채집|gather/i.test(w))) continue;
+          if (events.filter((e) => e.handler === event2.handler && String(e.customEventData ?? "") === String(event2.customEventData ?? "")).length !== 1) continue;
+          candidates.push({ node: n, event: event2 });
+        }
+        const match = candidates.length === 1 ? candidates[0] : null;
+        if (match && previous?.node === match.node && previous.event.handler === match.event.handler) {
+          selected = match;
+          break;
+        }
+        previous = match;
+        diagnostic = "오딘 채집 후보 " + candidates.length + "개 · " + (rows.join(" | ") || "버튼 없음 · " + labels4(popup.node).join(" ")).slice(0, 440);
+        await wait2(150);
       }
-      if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
+      if (!selected) {
+        env.TOPWAR_FACILITY_901?.note(diagnostic);
+        if (managed) {
+          managed.report(managed.reason = diagnostic);
+          await dismiss(popup);
+          return true;
+        }
+        throw Object.assign(Error(diagnostic), { facilityBlocked: true });
+      }
+      const tile = popup._tileInfo ?? popup.tileInfo ?? popup._tileEntity;
+      if (Number(tile?.type ?? tile?.pointType) !== 24 || Number(tile.tileX) !== target.x || Number(tile.tileY) !== target.y || Number(tile.serverId) !== target.serverId) throw Error("오딘 시설 위치 변경");
       const before = marches();
       if (managed && before.used >= before.max) {
         await dismiss(popup);
         return false;
       }
       if (before.used >= before.max) throw Error("빈 대열 대기");
-      const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
+      const event = selected.event;
       managed?.report("오딘 시설 선택 · 병력 설정 열기");
-      emitButton(gather[0], event.handler, String(event.customEventData ?? ""));
+      emitButton(selected.node, event.handler, String(event.customEventData ?? ""));
       const panel = await until(() => read3("BattleEmPanel"), "오딘 채집 병력 설정 화면 확인 실패");
       await until(() => {
         const tips = sceneNodes(env, panel.node).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === "MarchBattleTipsComponent");
@@ -75360,6 +75394,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
               return;
             } catch (error) {
               if (cancelled) return;
+              if (error.facilityBlocked) {
+                message = error.message;
+                return;
+              }
               message = error.message + " · 재확인 대기 중";
               await wait2(3e3);
             }

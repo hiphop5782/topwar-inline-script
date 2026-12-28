@@ -465,20 +465,53 @@ export function createGatherFacility(env = globalThis) {
       }
       deadline=now()+left*1000;
     }
-    const gather = sceneNodes(env, popup.node).filter(n => {
-      const b = n.getComponent?.(env.cc.Button);
-      return b?.interactable !== false && b?.clickEvents?.length === 1 &&
-        labels(n).some(t => /^(채집|채집시작)$/.test(t)) &&
-        !b.clickEvents.some(e => e.handler === 'onAttackBtnClick' && String(e.customEventData) === '1');
-    });
-    if(managed&&gather.length!==1){managed.report(managed.reason='채집 버튼 '+gather.length+'개 · 선택 보류');await dismiss(popup);return true;}
-    if (gather.length !== 1) throw Error('해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다');
+    // The title and the action row may be populated on different frames.
+    let selected, diagnostic, previous;
+    for(let attempt=0;attempt<20;attempt++){
+      safe();
+      if(!visible(popup.node))throw Error('오딘 시설 창이 닫혔습니다');
+      const candidates=[],rows=[];
+      for(const n of sceneNodes(env,popup.node)){
+        const button=n.getComponent?.(env.cc.Button);
+        if(!button)continue;
+        const words=labels(n);
+        const events=button.clickEvents||[];
+        const active=button.interactable!==false&&button.enabled!==false&&button.enabledInHierarchy!==false;
+        const names=events.map(e=>e.handler+'('+String(e.customEventData??'').slice(0,8)+')');
+        rows.push((active?'':'비활성 ')+n.name+' '+words.join('/').slice(0,30)+' '+names.join(','));
+        if(!active||words.some(w=>/공격|건설|건축|구매|철거|회수|취소|가속|집결|약탈|수령|보상/.test(w)))continue;
+        const exact=words.some(w=>/^(?:채집(?:하기|시작|하러가기|파견)?|자원채집|시설채집|gather(?:ing)?|采集|採集)$/i.test(w));
+        const explicit=events.filter(e=>/^(?:on)?(?:btn)?(?:gather|gathering|startGather|collectResource|resourceCollect)(?:btn)?(?:click)?$/i.test(e.handler));
+        const actions=events.filter(e=>e.handler&&!/^(?:on)?(?:playSound|clickSound|playClickSound|buttonSound)$/i.test(e.handler));
+        const event=explicit.length===1?explicit[0]:exact&&actions.length===1?actions[0]:null;
+        if(!event||/buy|purchase|build|createTower|recall|remove|destroy|reward|rally|speedup|cancel/i.test(event.handler))continue;
+        if(/attack/i.test(event.handler)&&!(event.handler==='onAttackBtnClick'&&String(event.customEventData)==='0'&&exact))continue;
+        if(!exact&&words.length&&!words.some(w=>/채집|gather/i.test(w)))continue;
+        if(events.filter(e=>e.handler===event.handler&&String(e.customEventData??'')===String(event.customEventData??'')).length!==1)continue;
+        candidates.push({node:n,event});
+      }
+      const match=candidates.length===1?candidates[0]:null;
+      if(match&&previous?.node===match.node&&previous.event.handler===match.event.handler){
+        selected=match;break;
+      }
+      previous=match;
+      diagnostic='오딘 채집 후보 '+candidates.length+'개 · '+(rows.join(' | ')||'버튼 없음 · '+labels(popup.node).join(' ')).slice(0,440);
+      await wait(150);
+    }
+    if(!selected){
+      env.TOPWAR_FACILITY_901?.note(diagnostic);
+      if(managed){managed.report(managed.reason=diagnostic);await dismiss(popup);return true;}
+      throw Object.assign(Error(diagnostic),{facilityBlocked:true});
+    }
+    const tile=popup._tileInfo??popup.tileInfo??popup._tileEntity;
+    if(Number(tile?.type??tile?.pointType)!==24||Number(tile.tileX)!==target.x||
+      Number(tile.tileY)!==target.y||Number(tile.serverId)!==target.serverId)throw Error('오딘 시설 위치 변경');
     const before = marches();
     if(managed&&before.used>=before.max){await dismiss(popup);return false;}
     if (before.used >= before.max) throw Error('빈 대열 대기');
-    const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
+    const event = selected.event;
     managed?.report('오딘 시설 선택 · 병력 설정 열기');
-    emitButton(gather[0], event.handler, String(event.customEventData ?? ''));
+    emitButton(selected.node, event.handler, String(event.customEventData ?? ''));
     const panel = await until(() => read('BattleEmPanel'), '오딘 채집 병력 설정 화면 확인 실패');
     await until(() => {
       const tips = sceneNodes(env, panel.node).flatMap(n => n._components || []).find(c =>
@@ -772,6 +805,7 @@ export function createGatherFacility(env = globalThis) {
           try { await run(); return; }
           catch (error) {
             if (cancelled) return;
+            if(error.facilityBlocked){message=error.message;return;}
             message = error.message + ' · 재확인 대기 중';
             await wait(3000);
           }
