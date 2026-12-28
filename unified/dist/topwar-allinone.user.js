@@ -76753,6 +76753,35 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   var POPUP = "WorldTiTanBlessingTreasurePop";
   var visible5 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
   var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible5(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
+  function openTreasure(env, unit) {
+    const root = unit.node || unit.mainNode;
+    const stack = [root], seen = /* @__PURE__ */ new Set(), handlers = [];
+    while (stack.length && seen.size < 120) {
+      const n = stack.pop();
+      if (!visible5(n) || seen.has(n)) continue;
+      seen.add(n);
+      stack.push(...n.children || []);
+      const b = env.cc?.Button && n.getComponent?.(env.cc.Button);
+      for (const e of b?.clickEvents || []) {
+        if (e.target !== root || typeof unit[e.handler] !== "function") continue;
+        if (e.component !== "NTitanBlessing" && e.target.getComponent?.(e.component) !== unit) continue;
+        if (/reward|claim|receive|share|march|attack/i.test(e.handler)) continue;
+        if (b.interactable === false || b.enabled === false || b.enabledInHierarchy === false) return false;
+        handlers.push({ n, e });
+      }
+    }
+    if (handlers.length > 1) return false;
+    if (handlers.length) {
+      const { n, e } = handlers[0];
+      unit[e.handler]({ target: n, currentTarget: n }, e.customEventData);
+      return true;
+    }
+    const methods = ["onClick", "onBtnClick", "onTileClick", "onClickTile", "onClickMainNode", "onClickTreasure", "onClickMap"];
+    const fn = methods.find((name) => typeof unit[name] === "function" && unit[name].length === 0);
+    if (!fn) return false;
+    unit[fn]();
+    return true;
+  }
   function inspectTitanScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
     const components4 = [], popups = [], closers = [], frames = [];
@@ -76884,6 +76913,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (pending && pending.source !== "icon" && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
             return off("이동한 지도와 수령창 위치가 달라 중지");
           const uuid = String(ext.uuid);
+          if (pending?.uuid != null && String(pending.uuid) !== uuid) return off("선택한 지도와 수령창 불일치");
           const inFlight = receipts.get(uuid);
           if (inFlight && now() < inFlight.closeAfter) return;
           if (sequential && (extra.rec_other_record?.[uuid] || visible5(panel.btnRewarded) || visible5(panel.selfTip) || visited.has(uuid) || Number(extra.left) === 0 || Number(ext.receive_max) <= Number(ext.receive_cnt) || /^0+(:0+)*$/.test(String(panel.labEndTime?.string || "").trim()))) {
@@ -76958,24 +76988,26 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             idle = true;
             return;
           }
-          if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 20) {
-            if (!units.some((c) => visible5(c.mainNode))) {
-              message = "지도 찾기 응답·지도 표시 대기";
-              return;
-            }
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
-            pending.clicks++;
-            pending.clickAt = now() + 400;
-            pending.stage = "popup";
-            message = "지도 선택 · 수령창 대기";
-            env.TOPWAR.clickCanvasCenter();
-          } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
-            if (!units.some((c) => visible5(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
-            pending.stage = "popup";
-            message = "지도 선택 · 수령창 대기";
-            env.TOPWAR.clickCanvasCenter();
+          if (pending.stage !== "move" || now() < pending.clickAt) return;
+          const targets = units.filter((c) => {
+            if (!visible5(c.mainNode) || c.enabled === false) return false;
+            const tile = c._tileEntity;
+            if (pending.source !== "icon") return Number(tile?.tileX) === pending.x && Number(tile?.tileY) === pending.y;
+            const id = c._activityCfg?.id;
+            return (id == null || Number(id) === pending.activityId) && !visible5(c.receivedNode) && !visited.has(String(tile?.extData?.uuid));
+          });
+          if (targets.length !== 1) {
+            message = targets.length ? "지도 대상 여러 개 · 선택 보류" : "지도 표시 대기";
+            return;
           }
+          const unit = targets[0];
+          pending.uuid = unit._tileEntity?.extData?.uuid;
+          if (!openTreasure(env, unit)) {
+            const methods = [.../* @__PURE__ */ new Set([...Object.keys(unit), ...Object.getOwnPropertyNames(Object.getPrototypeOf(unit) || {})])].filter((k) => /click|touch|select|show|open/i.test(k)).slice(0, 10);
+            return off("지도 직접 선택 미확인 · " + (methods.join(", ") || "연결 함수 없음"));
+          }
+          pending.stage = "popup";
+          message = "지도 직접 선택 · 수령창 대기";
           return;
         }
         if (now() < nextSearchAt) {
@@ -76990,7 +77022,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             source: "icon",
             stage: "move",
             activityId: Number(icon._activityId),
-            clicks: 0,
             clickAt: now() + 400,
             deadline: now() + 15e3
           };

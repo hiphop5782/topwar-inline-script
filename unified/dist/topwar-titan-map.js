@@ -1,11 +1,72 @@
 (() => {
-  // unified/src/features/titan-map/runtime.js
+  // src/features/world-window-cleanup.js
+  function createWindowCleanup(env = globalThis) {
+    let deadline = 0, retryAt = 0;
+    const now = () => env.Date?.now?.() ?? Date.now();
+    return {
+      reset() {
+        deadline = 0;
+        retryAt = 0;
+      },
+      step({ panels = [], closers = [], frames = [], popups = [] }, keep = null) {
+        const active = (c) => c && c.isValid !== false && c.node?.activeInHierarchy !== false;
+        const candidates = [.../* @__PURE__ */ new Set([...panels, ...closers])].filter((c) => active(c) && c !== keep && !(keep?.ownerDialogFrame && c.ownerDialogFrame === keep.ownerDialogFrame));
+        const otherFrames = frames.filter((f) => active(f) && f !== keep?.ownerDialogFrame);
+        const blocked = candidates.length || otherFrames.length || popups.length > (keep ? 1 : 0);
+        if (!blocked) {
+          deadline = 0;
+          retryAt = 0;
+          return true;
+        }
+        if (!deadline) deadline = now() + 15e3;
+        if (now() >= deadline) throw new Error("열린 창을 닫지 못해 중지");
+        if (now() < retryAt) return false;
+        retryAt = now() + 500;
+        const frame2 = otherFrames[0];
+        const panel = frame2 ? candidates.find((c) => c.ownerDialogFrame === frame2) : candidates[0];
+        if (typeof panel?.close === "function") panel.close();
+        else if (typeof frame2?.onMaskNodeClick === "function") frame2.onMaskNodeClick();
+        return false;
+      }
+    };
+  }
+
+  // src/features/titan-map/runtime.js
   var POPUP = "WorldTiTanBlessingTreasurePop";
   var visible = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
   var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
+  function openTreasure(env, unit) {
+    const root = unit.node || unit.mainNode;
+    const stack = [root], seen = /* @__PURE__ */ new Set(), handlers = [];
+    while (stack.length && seen.size < 120) {
+      const n = stack.pop();
+      if (!visible(n) || seen.has(n)) continue;
+      seen.add(n);
+      stack.push(...n.children || []);
+      const b = env.cc?.Button && n.getComponent?.(env.cc.Button);
+      for (const e of b?.clickEvents || []) {
+        if (e.target !== root || typeof unit[e.handler] !== "function") continue;
+        if (e.component !== "NTitanBlessing" && e.target.getComponent?.(e.component) !== unit) continue;
+        if (/reward|claim|receive|share|march|attack/i.test(e.handler)) continue;
+        if (b.interactable === false || b.enabled === false || b.enabledInHierarchy === false) return false;
+        handlers.push({ n, e });
+      }
+    }
+    if (handlers.length > 1) return false;
+    if (handlers.length) {
+      const { n, e } = handlers[0];
+      unit[e.handler]({ target: n, currentTarget: n }, e.customEventData);
+      return true;
+    }
+    const methods = ["onClick", "onBtnClick", "onTileClick", "onClickTile", "onClickMainNode", "onClickTreasure", "onClickMap"];
+    const fn = methods.find((name) => typeof unit[name] === "function" && unit[name].length === 0);
+    if (!fn) return false;
+    unit[fn]();
+    return true;
+  }
   function inspectTitanScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
-    const components = [], popups = [], closers = [];
+    const components = [], popups = [], closers = [], frames = [];
     while (stack.length && seen.size < 6e4) {
       const n = stack.pop();
       if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
@@ -14,18 +75,20 @@
       for (const c of n._components || []) {
         if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
         const type = env.cc?.js?.getClassName?.(c);
+        if (type === "DialogFrameComponent") frames.push(c);
         if (c && (/^(TitanBlessingMainUITipsNode|NTitanBlessing|WorldTiTanBlessingTreasurePop)$/.test(type) || type === "NWorldUIActBtn" && isTitanMapIcon(c)))
           components.push({ type, c });
       }
       stack.push(...n.children || []);
     }
-    return { components, popups, closers, sceneName: scene?.name || "" };
+    return { components, popups, closers, frames, sceneName: scene?.name || "" };
   }
   function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
     let enabled = false, timer2 = null, pending = null, count = 0, message = "꺼짐";
     let nextSearchAt = 0;
     let navigation = null, generation = 0, unconfirmed = 0;
     let worldPrepared = false;
+    const cleanup = createWindowCleanup(env);
     const receipts = /* @__PURE__ */ new Map();
     const visited = /* @__PURE__ */ new Set();
     const now = () => env.Date?.now?.() ?? Date.now();
@@ -43,7 +106,19 @@
       visited.add(key);
       if (visited.size > 1e3) visited.delete(visited.values().next().value);
     }
+    let idle = false, sequential = false, yielding = false, closing = false;
+    let emptySince = null, stale = 0;
+    function empty() {
+      if (!sequential) {
+        idle = true;
+        return;
+      }
+      emptySince ??= now();
+      idle = now() - emptySince >= 1800;
+      if (idle) message = "추가 지도 없음";
+    }
     function tick() {
+      idle = false;
       if (!enabled) return;
       try {
         if (busy()) {
@@ -51,15 +126,16 @@
           else message = "다른 조사 종료 대기";
           return;
         }
-        const { components, popups, closers = [], sceneName } = inspect();
+        const { components, popups, closers = [], frames = [], sceneName } = inspect();
         const panels = components.filter((v) => v.type === POPUP).map((v) => v.c);
-        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
         const panel = panels[0];
         const units = components.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
         for (const [uuid, receipt] of receipts) {
           const record = receipt.panel?._activityCfg?.extra?.rec_other_record;
           const received = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible(c.receivedNode)));
           if (received) {
+            stale = 0;
+            emptySince = null;
             count++;
             receipts.delete(uuid);
           } else if (now() > receipt.deadline) {
@@ -72,16 +148,13 @@
           off("월드 화면에서 ON을 눌러주세요");
           return;
         }
-        if (!env.titanMapWorldOnly && popups.length && (!panel || popups.length > 1) && closers.length) {
-          const closer = closers.find((c) => c !== panel);
-          if (closer) {
-            message = "열린 화면 닫고 월드맵 준비 중";
-            closer.close();
-            return;
-          }
-        }
         const navState = env.TOPWAR_NAV?.detect?.()?.state;
         const hasSceneContext = sceneName !== void 0 || !!env.TOPWAR_NAV;
+        if (!env.titanMapWorldOnly && hasSceneContext && !cleanup.step({ panels, closers, frames, popups }, worldPrepared ? panel : null)) {
+          message = "열린 창 닫고 월드맵 준비 중";
+          return;
+        }
+        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
         if (hasSceneContext && (!worldPrepared || (navState ? navState !== "WORLD" : sceneName !== "NWorldMap"))) {
           if (typeof env.TOPWAR_NAV?.goto !== "function") return off("월드맵 이동 도구 준비 전");
           const run = generation;
@@ -106,6 +179,10 @@
           navigation = job;
           return;
         }
+        if (yielding && !panel && !popups.length) {
+          idle = !receipts.size;
+          return;
+        }
         if (panel) {
           if (popups.length > 1) {
             message = "다른 창을 닫으면 계속합니다";
@@ -118,8 +195,23 @@
           if (pending && pending.source !== "icon" && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
             return off("이동한 지도와 수령창 위치가 달라 중지");
           const uuid = String(ext.uuid);
+          if (pending?.uuid != null && String(pending.uuid) !== uuid) return off("선택한 지도와 수령창 불일치");
           const inFlight = receipts.get(uuid);
           if (inFlight && now() < inFlight.closeAfter) return;
+          if (sequential && (extra.rec_other_record?.[uuid] || visible(panel.btnRewarded) || visible(panel.selfTip) || visited.has(uuid) || Number(extra.left) === 0 || Number(ext.receive_max) <= Number(ext.receive_cnt) || /^0+(:0+)*$/.test(String(panel.labEndTime?.string || "").trim()))) {
+            if (!closing) {
+              closing = true;
+              if (pending && !inFlight) stale = visited.has(uuid) ? stale + 1 : 0;
+              yielding = Number(extra.left) === 0 || stale >= 3;
+              remember(uuid);
+              pending = null;
+              emptySince = null;
+              nextSearchAt = now() + 600;
+              message = yielding ? "지도 추가 수령 불가 · 창 닫기" : "다음 지도 재탐색";
+              panel.close();
+            }
+            return;
+          }
           if (extra.rec_other_record?.[uuid] || visible(panel.btnRewarded) || visible(panel.selfTip) || visited.has(uuid)) {
             message = "이미 처리했거나 내 지도 · 새 지도 대기";
             panel.close();
@@ -137,10 +229,18 @@
             return;
           }
           const remaining = String(panel.labEndTime?.string || "");
-          if (/^0+(:0+)*$/.test(remaining.trim())) return off("만료된 지도");
+          if (/^0+(:0+)*$/.test(remaining.trim())) {
+            remember(uuid);
+            pending = null;
+            panel.close();
+            nextSearchAt = now() + 5e3;
+            message = "만료된 지도 건너뜀";
+            return;
+          }
           if (!visible(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
             return off("수령 버튼을 확인하지 못했습니다");
           remember(uuid);
+          emptySince = null;
           receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
           pending = null;
           nextSearchAt = now();
@@ -152,39 +252,58 @@
           message = "열린 창을 닫으면 계속합니다";
           return;
         }
+        closing = false;
+        if (sequential && receipts.size) {
+          message = "지도 수령 확인 대기";
+          return;
+        }
         if (pending) {
-          if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
-          if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 20) {
-            if (!units.some((c) => visible(c.mainNode))) {
-              message = "지도 찾기 응답·지도 표시 대기";
+          if (now() > pending.deadline) {
+            pending = null;
+            if (sequential && ++stale < 3) {
+              nextSearchAt = now() + 500;
+              message = "지도 응답 재확인";
               return;
             }
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
-            pending.clicks++;
-            pending.clickAt = now() + 400;
-            pending.stage = "popup";
-            message = "지도 선택 · 수령창 대기";
-            env.TOPWAR.clickCanvasCenter();
-          } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
-            if (!units.some((c) => visible(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
-            pending.stage = "popup";
-            message = "지도 선택 · 수령창 대기";
-            env.TOPWAR.clickCanvasCenter();
+            nextSearchAt = now() + 3e4;
+            message = "지도 응답 지연 · 30초 후 재탐색";
+            idle = true;
+            return;
           }
+          if (pending.stage !== "move" || now() < pending.clickAt) return;
+          const targets = units.filter((c) => {
+            if (!visible(c.mainNode) || c.enabled === false) return false;
+            const tile = c._tileEntity;
+            if (pending.source !== "icon") return Number(tile?.tileX) === pending.x && Number(tile?.tileY) === pending.y;
+            const id = c._activityCfg?.id;
+            return (id == null || Number(id) === pending.activityId) && !visible(c.receivedNode) && !visited.has(String(tile?.extData?.uuid));
+          });
+          if (targets.length !== 1) {
+            message = targets.length ? "지도 대상 여러 개 · 선택 보류" : "지도 표시 대기";
+            return;
+          }
+          const unit = targets[0];
+          pending.uuid = unit._tileEntity?.extData?.uuid;
+          if (!openTreasure(env, unit)) {
+            const methods = [.../* @__PURE__ */ new Set([...Object.keys(unit), ...Object.getOwnPropertyNames(Object.getPrototypeOf(unit) || {})])].filter((k) => /click|touch|select|show|open/i.test(k)).slice(0, 10);
+            return off("지도 직접 선택 미확인 · " + (methods.join(", ") || "연결 함수 없음"));
+          }
+          pending.stage = "popup";
+          message = "지도 직접 선택 · 수령창 대기";
           return;
         }
         if (now() < nextSearchAt) {
-          message = "다음 지도 검색 대기";
+          idle = !sequential;
+          message = "다음 지도 검색까지 " + Math.ceil((nextSearchAt - now()) / 1e3) + "초";
           return;
         }
         const icon = components.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
         if (icon) {
+          emptySince = null;
           pending = {
             source: "icon",
             stage: "move",
             activityId: Number(icon._activityId),
-            clicks: 0,
             clickAt: now() + 400,
             deadline: now() + 15e3
           };
@@ -192,8 +311,9 @@
           icon.onBtnClick();
           return;
         }
-        const tip = components.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
+        const tip = components.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible(v.c.mainNode) && v.c._data && (!sequential || !visited.has("tip:" + Number(v.c._data.x) + ":" + Number(v.c._data.y) + ":" + v.c._data.endTime)) && typeof v.c.onJumpToClick === "function")?.c;
         if (!tip) {
+          empty();
           message = "보물 지도 아이콘 대기";
           return;
         }
@@ -201,9 +321,11 @@
         if (!Number.isFinite(x) || !Number.isFinite(y)) return off("지도 좌표 확인 실패");
         const key = `tip:${x}:${y}:${d.endTime}`;
         if (visited.has(key)) {
+          empty();
           message = "다음 지도 아이콘 대기";
           return;
         }
+        emptySince = null;
         remember(key);
         pending = { stage: "move", x, y, clickAt: now() + 400, deadline: now() + 12e3 };
         message = "보물 지도 위치로 이동 중";
@@ -213,11 +335,20 @@
       }
     }
     return {
-      on() {
+      on(options = {}) {
         if (enabled) return;
+        stale = 0;
+        emptySince = null;
+        if (options.sequential) nextSearchAt = 0;
+        sequential = !!options.sequential;
+        yielding = false;
+        closing = false;
+        idle = false;
+        env.TOPWAR_GIFT_BOX_AUTO?.off?.("지도먹기 시작으로 OFF");
         enabled = true;
         generation++;
         worldPrepared = false;
+        cleanup.reset();
         message = "월드맵·지도 확인 중";
         timer2 = env.setInterval(tick, 200);
         tick();
@@ -225,6 +356,7 @@
       off,
       tick,
       state: () => ({
+        idle: enabled && idle,
         version: 4,
         enabled,
         message,
@@ -236,7 +368,7 @@
     };
   }
 
-  // unified/src/features/titan-map/standalone-adapter.js
+  // src/features/titan-map/standalone-adapter.js
   function createStandaloneMap(env = window) {
     function nodes() {
       const out = [], stack = [env.cc?.director?.getScene?.()], seen = /* @__PURE__ */ new Set();
@@ -249,20 +381,6 @@
       }
       return out;
     }
-    function clickCenter() {
-      const canvas = env.document.querySelector("canvas");
-      if (!canvas) throw Error("게임 캔버스 없음");
-      const r = canvas.getBoundingClientRect(), point = {
-        bubbles: true,
-        cancelable: true,
-        view: env,
-        clientX: r.left + r.width / 2,
-        clientY: r.top + r.height / 2,
-        button: 0
-      };
-      for (const type of ["mousedown", "mouseup", "click"]) canvas.dispatchEvent(new env.MouseEvent(type, point));
-      return true;
-    }
     const world = () => nodes().some((n) => n.name === "NWorldMapUI");
     const adapter = {
       titanMapWorldOnly: true,
@@ -271,7 +389,6 @@
       Date: env.Date,
       setInterval: env.setInterval.bind(env),
       clearInterval: env.clearInterval.bind(env),
-      TOPWAR: { clickCanvasCenter: clickCenter },
       TOPWAR_NAV: { detect: () => ({ state: world() ? "WORLD" : "BASE" }), goto: async () => ({ ok: world() }) }
     };
     const api2 = createTitanMapAutomation(adapter, () => inspectTitanScene(adapter));
@@ -284,7 +401,7 @@
     }, off: api2.off };
   }
 
-  // unified/src/features/titan-map/standalone.js
+  // src/features/titan-map/standalone.js
   window.TOPWAR_TITAN_MAP_STANDALONE?.destroy();
   document.getElementById("topwar-titan-map-panel")?.remove();
   var api = createStandaloneMap();

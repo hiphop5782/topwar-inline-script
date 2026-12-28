@@ -65,8 +65,8 @@ test('persistent icon works with no temporary tip, waits for map, claims and ver
   const f = setup(), i = addIcon(f);
   f.api.on(); f.api.tick(); assert.equal(i.searches(), 1);
   i.advance(3000); f.api.tick(); assert.equal(f.clicks(), 0);
-  f.scene.components.push({ type: 'NTitanBlessing', c: { mainNode: { activeInHierarchy: true } } });
-  f.api.tick(); assert.equal(f.clicks(), 1);
+  let selected=0; f.scene.components.push({ type: 'NTitanBlessing', c: {mainNode:{activeInHierarchy:true},onClick(){selected++;}} });
+  f.api.tick(); i.advance(800);f.api.tick();assert.equal(selected,1);assert.equal(f.clicks(),0);
   f.panel._activityCfg.id = 81200453; f.showPanel(); f.api.tick(); assert.equal(f.claims(), 1);
   f.panel._activityCfg.extra.rec_other_record.a = true; f.api.tick(); assert.equal(f.api.state().count, 1);
 });
@@ -234,4 +234,22 @@ test('expired map closes only its window and remains enabled',()=>{
   const f=setup();f.panel.labEndTime.string='00:00:00';f.showPanel();f.api.on();
   assert.equal(f.api.state().enabled,true);
   assert.equal(f.scene.components.length,0);assert.equal(f.claims(),0);
+});
+
+test('map tips only activate the matching treasure handler, never a march or canvas',()=>{
+  const f=setup();let now=0;f.env.Date={now:()=>now};
+  f.scene.components=[{type:'TitanBlessingMainUITipsNode',c:f.tip}];f.api.on();
+  let selected=0;
+  const node={activeInHierarchy:true,getComponent:()=>({clickEvents:[
+    {target:node,component:'NTitanBlessing',handler:'openBox'},
+    {target:node,component:'March',handler:'onMarchClick'}]})};
+  f.env.cc={Button:'Button'};
+  f.scene.components.push({type:'NTitanBlessing',c:{node,mainNode:node,_tileEntity:{tileX:1,tileY:2},
+    openBox(){selected++},onMarchClick(){assert.fail()}}});
+  now=500;f.api.tick();assert.equal(selected,1);assert.equal(f.clicks(),0);
+});
+test('unknown map handler never falls back to synthetic clicks',()=>{
+  const f=setup(),i=addIcon(f);f.api.on();i.advance(600);
+  f.scene.components.push({type:'NTitanBlessing',c:{mainNode:{activeInHierarchy:true}}});
+  f.api.tick();assert.equal(f.clicks(),0);assert.match(f.api.state().message,/직접 선택 미확인/);
 });
