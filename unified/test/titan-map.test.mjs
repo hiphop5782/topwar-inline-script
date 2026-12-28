@@ -93,9 +93,12 @@ test('scene inspection includes the verified common activity icon component', ()
   assert.equal(result.components[0].c, i.icon);
 });
 
-test('no find-box response times out without repeated search requests', () => {
+test('missing find-box response keeps ON and retries after cooldown', () => {
   const f = setup(), i = addIcon(f); f.api.on(); f.api.tick(); i.advance(16000); f.api.tick();
-  assert.equal(i.searches(), 1); assert.equal(f.clicks(), 0); assert.equal(f.api.state().enabled, false);
+  assert.equal(i.searches(), 1); assert.equal(f.clicks(), 0); assert.equal(f.api.state().enabled, true);
+  i.advance(29999); f.api.tick(); assert.equal(i.searches(),1);
+  i.advance(1); f.api.tick(); assert.equal(i.searches(),2);
+  f.api.off(); i.advance(60000); f.api.tick(); assert.equal(i.searches(),2);
 });
 
 test('next icon search proceeds before the previous receipt is confirmed', () => {
@@ -195,4 +198,34 @@ test('sequential mode waits for the map receipt and a closed panel',()=>{
   f.panel._activityCfg.extra.rec_other_record.a=true;
   f.api.tick();assert.equal(f.api.state().idle,false);f.api.tick();
   assert.equal(f.api.state().count,1);assert.ok(f.api.state().idle);
+});
+import {createTitanMapSettings} from '../src/features/titan-map/settings.js';
+test('integrated map waiting is not shown as OFF', t=>{
+  const elements=new Map();
+  const root={querySelector(name){if(!elements.has(name))elements.set(name,{setAttribute(){},addEventListener(){}});return elements.get(name)}};
+  const env={document:{createElement:()=>root},TOPWAR_TITAN_MAP_AUTO:{state:()=>({enabled:false,count:0})},
+    TOPWAR_AUTO_SERVICE:{state:()=>({enabled:true,selected:['지도먹기','상자먹기'],active:'상자먹기'})}};
+  for(const [k,v] of Object.entries(env)){
+    const saved=globalThis[k];globalThis[k]=v;t.after(()=>{globalThis[k]=saved;});
+  }
+  createTitanMapSettings();
+  assert.equal(root.querySelector('[data-toggle]').textContent,'통합 대기');
+  assert.match(root.querySelector('[data-status]').textContent,/상자먹기 진행 중/);
+});
+test('inspecting tabs and scrolling the panel keeps map active, touching game stops it',()=>{
+  const listeners=new Map();
+  const env={setInterval:()=>1,clearInterval(){},document:{addEventListener:(k,fn)=>listeners.set(k,fn)},
+    TOPWAR_NAV:{goto:async()=>({ok:true})}};
+  const api=installTitanMapAutomation(env);api.on();
+  for(const [type,selector] of [['pointerdown','#tw-all-tabs'],['wheel','.tw-all-page']]){
+    listeners.get(type)({type,isTrusted:true,target:{closest:s=>s===selector}});
+    assert.ok(api.state().enabled);
+  }
+  listeners.get('pointerdown')({type:'pointerdown',isTrusted:true,target:{closest:()=>false}});
+  assert.equal(api.state().enabled,false);
+});
+test('expired map closes only its window and remains enabled',()=>{
+  const f=setup();f.panel.labEndTime.string='00:00:00';f.showPanel();f.api.on();
+  assert.equal(f.api.state().enabled,true);
+  assert.equal(f.scene.components.length,0);assert.equal(f.claims(),0);
 });

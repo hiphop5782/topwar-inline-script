@@ -76014,7 +76014,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           current = selected[index];
           baseline = current.state();
           started = now;
-          current.on({ sequential: selected.length > 1 });
+          current.on({ sequential: selected.length > 1 || current.name === "지도먹기" });
         }
         const s = current.state();
         message = current.name + " · " + s.message;
@@ -76048,7 +76048,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         tick();
       },
       stop,
-      state: () => ({ enabled: timer !== null, active: current?.name, message, results: structuredClone(results) })
+      state: () => ({ enabled: timer !== null, selected: timer === null ? [] : selected.map((t) => t.name), active: current?.name, message, results: structuredClone(results) })
     };
   }
 
@@ -76088,6 +76088,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function installUserInterruption(target, { active: active2, stop }) {
     const interrupt = (event) => {
       if (!event.isTrusted || !active2()) return;
+      if (event.target?.closest?.("#tw-all-tabs") && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
+      if (event.type === "wheel" && event.target?.closest?.(".tw-all-page")) return;
       const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
       if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
       if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
@@ -76519,7 +76521,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             return;
           }
           const remaining = String(panel.labEndTime?.string || "");
-          if (/^0+(:0+)*$/.test(remaining.trim())) return off("만료된 지도");
+          if (/^0+(:0+)*$/.test(remaining.trim())) {
+            remember(uuid);
+            pending = null;
+            panel.close();
+            nextSearchAt = now() + 5e3;
+            message = "만료된 지도 건너뜀";
+            return;
+          }
           if (!visible5(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
             return off("수령 버튼을 확인하지 못했습니다");
           remember(uuid);
@@ -76536,7 +76545,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           return;
         }
         if (pending) {
-          if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
+          if (now() > pending.deadline) {
+            pending = null;
+            nextSearchAt = now() + 3e4;
+            message = "지도 응답 지연 · 30초 후 재탐색";
+            idle = true;
+            return;
+          }
           if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 20) {
             if (!units.some((c) => visible5(c.mainNode))) {
               message = "지도 찾기 응답·지도 표시 대기";
@@ -76558,7 +76573,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           return;
         }
         if (now() < nextSearchAt) {
-          message = "다음 지도 검색 대기";
+          idle = true;
+          message = "다음 지도 검색까지 " + Math.ceil((nextSearchAt - now()) / 1e3) + "초";
           return;
         }
         const icon = components4.find((v) => v.type === "NWorldUIActBtn" && isTitanMapIcon(v.c))?.c;
@@ -77327,10 +77343,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const button2 = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
     const refresh = () => {
       const s = api.state();
-      button2.textContent = s.enabled ? "ON" : "OFF";
-      button2.setAttribute("aria-pressed", String(s.enabled));
-      button2.title = s.enabled ? "자동 지도먹기 중지" : "자동 지도먹기 시작";
-      status.textContent = s.message === "꺼짐" ? "대기" : s.message;
+      const service = globalThis.TOPWAR_AUTO_SERVICE?.state?.();
+      const managed = service?.enabled && service.selected?.includes("지도먹기");
+      button2.disabled = !!managed;
+      button2.textContent = managed ? s.enabled ? "통합 실행" : "통합 대기" : s.enabled ? "ON" : "OFF";
+      button2.setAttribute("aria-pressed", String(Boolean(managed || s.enabled)));
+      button2.title = managed ? "자동화 탭에서 중지" : s.enabled ? "자동 지도먹기 중지" : "자동 지도먹기 시작";
+      status.textContent = managed && !s.enabled ? "자동화 ON · " + (service.active ? service.active + " 진행 중" : service.message) + " · 자동화 탭에서 중지" : s.message === "꺼짐" ? "대기" : s.message;
       root.querySelector("[data-count]").textContent = String(s.count);
       root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
       root.querySelector("[data-unknown]").textContent = String(s.unconfirmed || 0);

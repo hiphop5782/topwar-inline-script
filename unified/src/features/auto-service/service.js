@@ -43,7 +43,7 @@ export function createService(tasks, busy, clock = globalThis, survey) {
         current = selected[index];
         baseline = current.state();
         started = now;
-        current.on({sequential:selected.length>1});
+        current.on({sequential:selected.length>1 || current.name==='지도먹기'});
       }
       const s = current.state();
       message = current.name + ' · ' + s.message;
@@ -74,6 +74,6 @@ export function createService(tasks, busy, clock = globalThis, survey) {
       tick();
     },
     stop,
-    state: () => ({ enabled: timer !== null, active: current?.name, message, results: structuredClone(results) })
+    state: () => ({ enabled: timer !== null, selected:timer===null?[]:selected.map(t=>t.name), active: current?.name, message, results: structuredClone(results) })
   };
 }

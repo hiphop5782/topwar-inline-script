@@ -23,10 +23,15 @@ export function createTitanMapSettings() {
   const button = root.querySelector('[data-toggle]'), status = root.querySelector('[data-status]');
   const refresh = () => {
     const s = api.state();
-    button.textContent = s.enabled ? 'ON' : 'OFF';
-    button.setAttribute('aria-pressed', String(s.enabled));
-    button.title = s.enabled ? '자동 지도먹기 중지' : '자동 지도먹기 시작';
-    status.textContent = s.message === '꺼짐' ? '대기' : s.message;
+    const service=globalThis.TOPWAR_AUTO_SERVICE?.state?.();
+    const managed=service?.enabled && service.selected?.includes('지도먹기');
+    button.disabled=!!managed;
+    button.textContent = managed ? (s.enabled?'통합 실행':'통합 대기') : (s.enabled ? 'ON' : 'OFF');
+    button.setAttribute('aria-pressed', String(Boolean(managed || s.enabled)));
+    button.title = managed ? '자동화 탭에서 중지' : s.enabled ? '자동 지도먹기 중지' : '자동 지도먹기 시작';
+    status.textContent = managed && !s.enabled
+      ? '자동화 ON · '+(service.active ? service.active+' 진행 중' : service.message)+' · 자동화 탭에서 중지'
+      : s.message === '꺼짐' ? '대기' : s.message;
     root.querySelector('[data-count]').textContent = String(s.count);
     root.querySelector('[data-waiting]').textContent = String(s.waiting || 0);
     root.querySelector('[data-unknown]').textContent = String(s.unconfirmed || 0);

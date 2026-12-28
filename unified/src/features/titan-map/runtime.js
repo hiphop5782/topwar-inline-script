@@ -134,7 +134,10 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         }
         // The displayed countdown uses server time, avoiding client clock skew.
         const remaining = String(panel.labEndTime?.string || '');
-        if (/^0+(:0+)*$/.test(remaining.trim())) return off('만료된 지도');
+        if (/^0+(:0+)*$/.test(remaining.trim())) {
+          remember(uuid); pending=null; panel.close();
+          nextSearchAt=now()+5000; message='만료된 지도 건너뜀'; return;
+        }
         if (!visible(panel.btnReward) || typeof panel.onGetRewardClick !== 'function')
           return off('수령 버튼을 확인하지 못했습니다');
         remember(uuid);
@@ -147,7 +150,13 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
       }
       if (popups.length) { message = '열린 창을 닫으면 계속합니다'; return; }
       if (pending) {
-        if (now() > pending.deadline) return off('지도 수령창을 열지 못해 중지');
+        if (now() > pending.deadline) {
+          pending = null;
+          nextSearchAt = now() + 30000;
+          message = '지도 응답 지연 · 30초 후 재탐색';
+          idle = true;
+          return;
+        }
         if (pending.source === 'icon' && now() >= pending.clickAt && pending.clicks < 20) {
           // The game's find-box response performs the move. Only select after a Titan map is loaded.
           if (!units.some(c => visible(c.mainNode))) { message = '지도 찾기 응답·지도 표시 대기'; return; }
@@ -165,7 +174,11 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         }
         return;
       }
-      if (now() < nextSearchAt) { message = '다음 지도 검색 대기'; return; }
+      if (now() < nextSearchAt) {
+        idle = true;
+        message = '다음 지도 검색까지 ' + Math.ceil((nextSearchAt-now())/1000) + '초';
+        return;
+      }
       const icon = components.find(v => v.type === 'NWorldUIActBtn' && isTitanMapIcon(v.c))?.c;
       if (icon) {
         pending = { source: 'icon', stage: 'move', activityId: Number(icon._activityId),
