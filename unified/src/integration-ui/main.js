@@ -1,4 +1,4 @@
-import { servicePanel } from '../features/auto-service/panel.js';
+import { servicePanel, veinMapPanel } from '../features/auto-service/panel.js';
 import { mountAppearanceImages } from "./appearance-images.js";
 import { createGiftBoxSettings } from "../features/gift-box/settings.js";
 import { createGatherFacilitySettings } from "../features/gather-facility/settings.js";
@@ -339,6 +339,7 @@ function integrate(panel) {
   const automation = servicePanel();
   map.append(createTitanMapSettings());
   map.append(createGiftBoxSettings());
+  map.append(veinMapPanel());
   map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
 
   for (const child of originalChildren) {

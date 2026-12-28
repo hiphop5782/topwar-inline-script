@@ -1,3 +1,4 @@
+import {createVeinTask,learnVeinIcon} from './vein.js';
 import { diagnosticText, marchSummaryParts } from './march-diagnostic.js';
 import { createMonitor } from './monitor.js';
 import { createService } from './service.js';
@@ -7,13 +8,23 @@ import { rewardAutomationBusy } from '../rewards/collect.js';
 import { installUserInterruption } from '../rewards/user-interruption.js';
 
 export function servicePanel() {
+  const busy=()=>rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
+  const vein=globalThis.TOPWAR_VEIN_AUTO ??= createVeinTask(globalThis,()=>busy()||
+    globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled);
+  const unlearn=learnVeinIcon(globalThis);
   const tasks = [
+    vein,
     { name: '상자먹기', ...installGiftBoxAutomation() },
     { name: '지도먹기', ...installTitanMapAutomation() }
   ];
-  const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
+  const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(1));
+  monitor.register('초능력 광맥',()=>{
+    const v=vein.state();
+    return [v.message,'영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed,
+      v.message.includes('아이콘 확인 대기')?'아이콘을 직접 한 번 눌러 목록을 열면 기억합니다.':''].filter(Boolean).join('\n');
+  });
   const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(tasks,
-    () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running, globalThis, async (signal, report) => {
+    busy, globalThis, async (signal, report) => {
       try { await monitor.survey(signal, report); }
       finally { if (root.isConnected) showSnapshot(); }
       signal.throwIfAborted();
@@ -146,7 +157,42 @@ export function servicePanel() {
   refresh();
   const id = setInterval(() => {
     if (root.isConnected) { refresh(); if (!root.hidden && copy.disabled) showSnapshot(); }
-    else { clearInterval(id); clearInterval(watch); remove(); api.stop('패널 종료'); }
+    else { clearInterval(id); clearInterval(watch); unlearn(); remove(); api.stop('패널 종료'); }
   }, 500);
+  return root;
+}
+
+// Standalone mode uses the same task and retry interval without opening the profile.
+export function veinMapPanel(){
+  const root=document.createElement('section');
+  const toggle=document.createElement('button'), info=document.createElement('div');
+  const task=globalThis.TOPWAR_VEIN_AUTO;
+  const runner=createService([task],()=>rewardAutomationBusy() ||
+    globalThis.TOPWAR_AUTO_SERVICE?.state().enabled || globalThis.TOPWAR_GATHER_FACILITY?.state().running ||
+    globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled || globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled);
+  toggle.type='button';
+  toggle.style.cssText='width:100%;border:0;border-radius:6px;color:white;padding:8px;font-weight:bold;cursor:pointer';
+  info.style.cssText='color:#b9cadd;font-size:11px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere';
+  const render=()=>{
+    const s=runner.state(),v=task.state();
+    toggle.textContent='자동 초능력 광맥 '+(s.enabled?'ON':'OFF');
+    toggle.setAttribute('aria-pressed',String(s.enabled));
+    toggle.style.background=s.enabled?'#a53030':'#285b49';
+    info.textContent='영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed+
+      '\n'+v.message+(v.message.includes('아이콘 확인 대기')?'\n광맥 아이콘을 직접 한 번 열고 목록을 닫은 뒤 다시 ON하세요.\n'+v.info:'');
+  };
+  toggle.onclick=()=>{
+    if(runner.state().enabled)runner.stop();
+    else if(!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled)runner.start([task.name]);
+    render();
+  };
+  root.append(toggle,info);
+  const remove=installUserInterruption(document,{active:()=>runner.state().enabled,
+    stop:e=>{if(!toggle.contains(e.target)){runner.stop('사용자 조작');render();}}});
+  const timer=setInterval(()=>{
+    if(root.isConnected)render();
+    else{clearInterval(timer);remove();runner.stop('패널 종료');}
+  },500);
+  render();
   return root;
 }

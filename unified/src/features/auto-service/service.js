@@ -53,7 +53,7 @@ export function createService(tasks, busy, clock = globalThis, survey) {
       if (!s.enabled || result.unconfirmed) return stop(message);
       if (now - started >= 120000) return stop(message + ' · 시간 초과');
       if (!s.idle || s.waiting) return;
-      result.status = '점검 완료';
+      result.status = current.name==='초능력 광맥' ? s.message : '점검 완료';
       current.off(result.status);
       current = null;
       index = (index + 1) % selected.length;

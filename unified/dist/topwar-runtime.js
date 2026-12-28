@@ -74391,8 +74391,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       distance2: (Number(row.x) - home.x) ** 2 + (Number(row.y) - home.y) ** 2
     })).sort((a, b) => a.distance2 - b.distance2 || a.x - b.x || a.y - b.y);
   }
-  function resourceTypeIndex(env, learned = /* @__PURE__ */ new Map()) {
-    const types = new Map([["506", 5], ["706", 7], ["1603", 20], ...learned]);
+  function resourceTypeIndex(env, learned2 = /* @__PURE__ */ new Map()) {
+    const types = new Map([["506", 5], ["706", 7], ["1603", 20], ...learned2]);
     const cache = env.cc?.loader?._cache;
     const roots = cache?._map ? Object.values(cache._map) : Object.values(cache || {});
     const stack = roots, seen = /* @__PURE__ */ new Set();
@@ -74440,9 +74440,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     for (const dialog of sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "ConfirmPanel")) {
       const content = visible(dialog.richTextContent?.node) ? dialog.richTextContent.string : dialog.LabContent?.string;
       if (!/^시설을건설하려면(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[KMBT])?(?:식량|석유|골드)(?:이|가)필요합니다[.!。]?건설하시겠습니까[?？]?$/i.test(normalize(content))) continue;
-      const node = dialog.BtnSure, button = node?.getComponent?.(env.cc.Button);
-      const events = button?.clickEvents?.filter((e) => e.handler === "OnSureClick" && e.target === dialog.node);
-      if (visible(node) && button?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
+      const node = dialog.BtnSure, button2 = node?.getComponent?.(env.cc.Button);
+      const events = button2?.clickEvents?.filter((e) => e.handler === "OnSureClick" && e.target === dialog.node);
+      if (visible(node) && button2?.interactable !== false && normalize(dialog.LabBtnSure?.string) === "확인" && events?.length === 1)
         buttons.add(node);
     }
     return [...buttons];
@@ -74573,9 +74573,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return resourcePopupMatches(popup, target) ? popup : null;
     }
     function emitButton(node, handler, customData) {
-      const button = node?.getComponent?.(env.cc.Button);
-      const events = button?.clickEvents?.filter((e) => e.handler === handler && (customData == null || String(e.customEventData ?? "") === customData));
-      if (!visible(node) || button?.interactable === false || events?.length !== 1)
+      const button2 = node?.getComponent?.(env.cc.Button);
+      const events = button2?.clickEvents?.filter((e) => e.handler === handler && (customData == null || String(e.customEventData ?? "") === customData));
+      if (!visible(node) || button2?.interactable === false || events?.length !== 1)
         throw Error(`${handler}: 활성 버튼 연결 확인 실패`);
       safe();
       env.cc.Component.EventHandler.emitEvents(events, { target: node, currentTarget: node });
@@ -74700,11 +74700,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const buttons = facilityCostConfirmButtons(env).filter((n) => !preexisting.has(n) && !accepted.has(n));
         if (!buttons.length) return false;
         if (buttons.length !== 1 || accepted.size) throw Error("시설 건설 확인창이 반복되거나 여러 개여서 재확인 필요");
-        const button = buttons[0], event = button.getComponent(env.cc.Button).clickEvents.find((e) => e.handler === "OnSureClick");
+        const button2 = buttons[0], event = button2.getComponent(env.cc.Button).clickEvents.find((e) => e.handler === "OnSureClick");
         safe();
-        accepted.add(button);
+        accepted.add(button2);
         message = `${resource.name} · 건설 비용 확인`;
-        emitButton(button, event.handler, String(event.customEventData ?? ""));
+        emitButton(button2, event.handler, String(event.customEventData ?? ""));
         return true;
       }
       const quick = await until(() => {
@@ -74817,8 +74817,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const target = await until(() => {
         const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
         for (const cell of rows) {
-          const text = labels3(cell.node).join(" ");
-          if (!/오딘/.test(text) || !/시설/.test(text)) continue;
+          const text2 = labels3(cell.node).join(" ");
+          if (!/오딘/.test(text2) || !/시설/.test(text2)) continue;
           const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
           if (positions.length !== 1) continue;
           const serverId = Number(env.TOPWAR.range?.()?.k);
@@ -75101,6 +75101,271 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return env.TOPWAR_GATHER_FACILITY = api;
   }
 
+  // src/features/auto-service/vein.js
+  var visible2 = (n) => n?.activeInHierarchy === true && n.isValid !== false;
+  var comps = (n) => n?._components || [];
+  var text = (n) => comps(n).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]+>|\s/g, "")] : []).filter(Boolean);
+  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var kind = (env, c) => env.cc.js?.getClassName?.(c) || "";
+  var iconKey = (c) => [c._data?.showUIType, c._data?.icon, c.icon?.spriteFrame?.name].filter(Boolean).join("|");
+  var mineIcon = /초능력광맥|(?:enigma|psionic|superpower|power|special|realm|domain|beast|energy|ability|crystal|psychic).{0,24}(?:mine|mining|vein|ore|treasure)|(?:mine|vein).{0,15}enigma|orevein|minevein/i;
+  var title = "초능력광맥";
+  var countPattern = /^(?:영역보물찾기)?([0-6])\/6$/;
+  function ancestor(n, fn, limit = 7) {
+    for (let p = n; p && limit--; p = p.parent) if (fn(p)) return p;
+  }
+  function button(env, n) {
+    const b = n?.getComponent?.(env.cc.Button);
+    return b && b.enabled !== false && b.interactable !== false && b.enabledInHierarchy !== false && b.clickEvents?.length === 1 && !/attack|buy|purchase|gem|speedup|recall/i.test(b.clickEvents[0].handler || "") ? b : null;
+  }
+  function press(env, node) {
+    const b = button(env, node);
+    if (!visible2(node) || !b) throw Error("버튼 상태 변경");
+    env.cc.Component.EventHandler.emitEvents(b.clickEvents, { target: node, currentTarget: node });
+  }
+  function observeVein(env) {
+    const nodes2 = sceneNodes(env), entries = [], icons = [], cache = /* @__PURE__ */ new Map();
+    for (const n of nodes2) {
+      for (const c of comps(n)) if (kind(env, c) === "NWorldUIActBtn" && typeof c.onBtnClick === "function" && visible2(c.icon?.node ?? n)) icons.push(c);
+      for (const word of text(n)) {
+        const e = { n, word };
+        entries.push(e);
+        for (let p = n, i = 0; p && i < 9; p = p.parent, i++) {
+          if (!cache.has(p)) cache.set(p, []);
+          cache.get(p).push(e);
+        }
+      }
+    }
+    const at = (p) => cache.get(p) || [];
+    const has = (p, word) => at(p).some((e) => e.word === word);
+    const label = (w) => entries.find((e) => e.word === w)?.n;
+    const panelFor = (n) => ancestor(n, (p) => comps(p).some((c) => c?.ownerDialogFrame && typeof c.close === "function") || /(?:Panel|Popup|Pop|Dialog)(?:New)?$/i.test(p.name));
+    const panel = panelFor(label(title)) || ancestor(label(title), (p) => has(p, "월드광맥") && has(p, "내광맥"));
+    const header = entries.find((e) => e.word.includes("영역보물찾기"));
+    let used = null;
+    if (header) {
+      for (let p = header.n, i = 0; p && i < 4; i++, p = p.parent) {
+        const nearby = at(p);
+        if (nearby.some((e) => /^행군/.test(e.word))) break;
+        const ratios = nearby.map((e) => e.word.match(countPattern)).filter(Boolean);
+        if (!ratios.length && nearby.length <= 5) {
+          const assembled = nearby.map((e) => e.word).reverse().join("").match(countPattern);
+          if (assembled) ratios.push(assembled);
+        }
+        if (ratios.length === 1) {
+          used = Number(ratios[0][1]);
+          break;
+        }
+        if (ratios.length > 1) break;
+      }
+    }
+    const rows = [];
+    if (panel) for (const item of at(panel).filter((e) => e.word === "이동")) {
+      const go = ancestor(item.n, (n) => button(env, n), 4);
+      const row = ancestor(item.n, (p) => p !== panel && at(p).filter((e) => e.word === "이동").length === 1 && has(p, "채굴가능") && at(p).some((e) => /\d+:\d\d:\d\d/.test(e.word)), 7);
+      if (!go || !row) continue;
+      const words = at(row).map((e) => e.word);
+      const duration = words.join(" ").match(/(\d+):(\d\d):(\d\d)/);
+      const seconds = Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]);
+      if (seconds <= 0) continue;
+      const key = words.filter((w) => !w.includes(":") && !/^(移动|이동|채굴가능)$/.test(w)).sort().join("|") + ":" + Math.round((Date.now() / 1e3 + seconds) / 10);
+      rows.push({ go, seconds, key });
+    }
+    const mine = entries.filter((e) => e.word === "채굴하기");
+    const popup = mine.length === 1 && ancestor(mine[0].n, (p) => at(p).some((e) => /발견한광맥|초능력.*광맥|채굴종료후획득가능/.test(e.word)));
+    const dig = popup && ancestor(mine[0].n, (n) => button(env, n), 4);
+    const tab = ancestor(label("월드광맥"), (p) => env.cc.Toggle && p.getComponent?.(env.cc.Toggle) || button(env, p), 5);
+    return {
+      icons,
+      used,
+      header: !!header,
+      panel,
+      tab,
+      rows: rows.sort((a, b) => b.seconds - a.seconds),
+      dig,
+      popup: popup && (panelFor(mine[0].n) || popup),
+      short: entries.some((e) => /광맥잔여시간부족/.test(e.word)),
+      full: entries.some((e) => /(영역보물찾기|이벤트대열).*(가득|한도|부족|최대)/.test(e.word))
+    };
+  }
+  function createVeinTask(env, busy, read3 = () => observeVein(env), pause3 = sleep) {
+    let generation = 0, locked = false;
+    const state = { enabled: false, idle: false, waiting: 0, count: 0, unconfirmed: 0, message: "대기", used: null, skipped: 0, info: "" };
+    const skipped = /* @__PURE__ */ new Map();
+    function off(reason = "중지") {
+      generation++;
+      if (state.waiting) {
+        state.unconfirmed++;
+        state.waiting = 0;
+      }
+      state.enabled = false;
+      state.message = reason;
+    }
+    async function run(id) {
+      const guard = () => {
+        if (id !== generation || !state.enabled) throw Error("중지");
+        if (busy()) throw Error("다른 자동화 실행 중");
+      };
+      async function until(fn, n = 32) {
+        for (let i = 0; i < n; i++) {
+          guard();
+          const v = read3();
+          if (fn(v)) return v;
+          await pause3(170);
+        }
+        guard();
+        return null;
+      }
+      async function close(root) {
+        if (!root || !visible2(root)) return;
+        guard();
+        const owner = ancestor(root, (p) => comps(p).some((c) => c?.ownerDialogFrame && typeof c.close === "function"));
+        const closer = comps(owner).find((c) => c?.ownerDialogFrame && typeof c.close === "function");
+        if (closer) closer.close();
+        else if (env.TOPWAR_NAV?.closeSalePanelByName && /Panel|Pop|Dialog/.test(root.name))
+          await env.TOPWAR_NAV.closeSalePanelByName(root.name, { timeout: 2e3 });
+        if (!await until(() => !visible2(root), 12)) throw Error("광맥 창 닫기 미확인");
+      }
+      function finish(message) {
+        state.message = message;
+        state.idle = true;
+      }
+      try {
+        guard();
+        if (locked) throw Error("이전 파견 미확인 · 중복 파견 차단");
+        if (env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
+          const result = await env.TOPWAR_NAV?.goto?.("WORLD", { timeout: 15e3 });
+          guard();
+          if (!result?.ok) throw Error("월드 이동 실패");
+        }
+        for (const [k, t] of skipped) if (t < Date.now()) skipped.delete(k);
+        for (let step = 0; step < 12; step++) {
+          guard();
+          let v = read3();
+          if (v.used == null && !v.panel) {
+            const ready = await until((x) => x.used != null, 12);
+            if (!ready) return finish("영역 보물찾기 수량 미확인 · 파견 대기");
+            v = ready;
+          }
+          state.used = v.used;
+          if (v.used === 6 || v.full) return finish("영역 보물찾기 6/6 · 빈 대열 대기");
+          if (!v.panel) {
+            const matched = v.icons.filter((c) => learned && iconKey(c) === learned);
+            const candidates = matched.length ? matched : v.icons.filter((c) => mineIcon.test(iconKey(c)));
+            state.info = v.icons.map(iconKey).filter(Boolean).slice(0, 6).join("\n").slice(0, 500);
+            if (candidates.length !== 1) return finish(candidates.length ? "광맥 아이콘 중복" : "광맥 아이콘 확인 대기");
+            state.message = "초능력 광맥 목록 열기";
+            candidates[0].onBtnClick();
+            v = await until((x) => x.panel);
+            if (!v) throw Error("초능력 광맥 목록 미확인");
+          }
+          await pause3(350);
+          guard();
+          v = read3();
+          if (!v.panel) throw Error("광맥 목록 변경");
+          if (v.tab) {
+            const toggle = env.cc.Toggle && v.tab.getComponent?.(env.cc.Toggle);
+            if (toggle && !toggle.isChecked && toggle.interactable !== false) {
+              if (typeof toggle.check === "function") toggle.check();
+              else toggle.isChecked = true;
+            } else if (!toggle && !v.rows.length) press(env, v.tab);
+          }
+          const list = await until((x) => x.panel && x.rows.length, 10);
+          const row = list?.rows.find((r) => !skipped.has(r.key));
+          if (!row) {
+            await close(v.panel);
+            return finish("채굴 가능한 광맥 대기");
+          }
+          state.message = "월드 광맥 이동 · " + row.seconds + "초 남음";
+          guard();
+          press(env, row.go);
+          const target = await until((x) => x.dig && !x.panel && !x.short, 55);
+          if (!target) throw Error("광맥 채굴하기 버튼 미확인");
+          const before = target.used ?? state.used;
+          if (before === 6 || target.full) {
+            await close(target.popup);
+            return finish("영역 보물찾기 가득 참");
+          }
+          if (before == null) throw Error("영역 보물찾기 수량 미확인 · 파견 보류");
+          guard();
+          state.waiting = 1;
+          locked = true;
+          state.message = "채굴 파견 확인 중";
+          press(env, target.dig);
+          const result = await until((x) => x.short || x.full || x.used === before + 1, 50);
+          if (!result) throw Error("영역 보물찾기 증가 미확인 · 재시도 차단");
+          state.waiting = 0;
+          locked = false;
+          skipped.set(row.key, Date.now() + row.seconds * 1e3);
+          if (result.short) {
+            state.skipped++;
+            state.message = "광맥 잔여시간 부족 · 건너뜀";
+          } else if (!result.full) {
+            state.count++;
+            state.used = result.used;
+            state.message = "채굴 파견 확인";
+          }
+          if (result.popup) await close(result.popup);
+          if (result.short && !await until((x) => !x.short, 24)) throw Error("시간 부족 안내 종료 미확인");
+          if (result.full || result.used === 6) return finish("영역 보물찾기 6/6 · 빈 대열 대기");
+          await pause3(450);
+        }
+        finish("다음 광맥 점검 대기");
+      } catch (e) {
+        if (id === generation) off(e.message);
+      }
+    }
+    return { name: "초능력 광맥", state: () => ({ ...state }), off, on() {
+      if (state.enabled) return;
+      Object.assign(state, { enabled: true, idle: false, message: "광맥 확인 중", info: "" });
+      return run(++generation);
+    } };
+  }
+  var storageKey = "TOPWAR_VEIN_ICON_V1";
+  var learned = "";
+  function learnVeinIcon(env) {
+    try {
+      learned = env.localStorage?.getItem(storageKey) || "";
+    } catch {
+    }
+    let pending = null;
+    const hooks = /* @__PURE__ */ new Map();
+    const scan = () => {
+      const buttons = /* @__PURE__ */ new Set();
+      let opened = false;
+      for (const n of sceneNodes(env)) {
+        if (pending && text(n).includes(title)) opened = true;
+        for (const c of comps(n)) if (kind(env, c) === "NWorldUIActBtn" && c.node?.on && iconKey(c)) {
+          buttons.add(c);
+          if (hooks.has(c)) continue;
+          const remember = () => {
+            pending = { key: iconKey(c), at: Date.now() };
+          };
+          c.node.on("click", remember);
+          hooks.set(c, remember);
+        }
+      }
+      for (const [c, fn] of hooks) if (!buttons.has(c)) {
+        c.node?.off?.("click", fn);
+        hooks.delete(c);
+      }
+      if (pending && Date.now() - pending.at > 4e3) pending = null;
+      if (pending && opened && observeVein(env).panel) {
+        learned = pending.key;
+        pending = null;
+        try {
+          env.localStorage?.setItem(storageKey, learned);
+        } catch {
+        }
+      }
+    };
+    const timer = env.setInterval(scan, 1500);
+    return () => {
+      env.clearInterval(timer);
+      for (const [c, fn] of hooks) c.node?.off?.("click", fn);
+    };
+  }
+
   // src/features/auto-service/march-diagnostic.js
   var wanted = /march|state|status|type|action|target|gather|collect|resource|resId|load|amount|speed|time|duration|start|end|arrival|return|rally|team|hero|army|unit|troop|monster|level|queue|slot|point|tile|pos|coord|task|mission|mine|battle|hunt|^([xy]|t[xy]|id|num|count|mode|kind|data|info|extra)$/i;
   var sensitive = /^__|token|session|secret|password|auth|cookie|credential|user|owner|player|uid|pid|name|avatar|chat|account|device|alliance|guild|email|phone|signature/i;
@@ -75154,8 +75419,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const labels3 = /* @__PURE__ */ new Set(), icons = /* @__PURE__ */ new Set(), sources = {};
       if (cell) {
         for (const node of sceneNodes(env, cell.node)) for (const c of node._components || []) {
-          const text = typeof c?.string === "string" && c.string.replace(/<[^>]+>/g, "").trim();
-          if (text && labels3.size < 12) labels3.add(text.slice(0, 64));
+          const text2 = typeof c?.string === "string" && c.string.replace(/<[^>]+>/g, "").trim();
+          if (text2 && labels3.size < 12) labels3.add(text2.slice(0, 64));
           const icon = c?.spriteFrame?.name ?? c?.spriteFrame?._name;
           if (typeof icon === "string" && icons.size < 8) icons.add(icon.slice(0, 64));
         }
@@ -75207,8 +75472,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     let page = "";
     const clean = (value) => String(value).replace(/(?:uid|pid|닉네임|계정|서버)\s*[:=]?\s*\S+|\d{15,}/gi, "[숨김]").slice(0, 80);
     for (const [i, row] of snapshot.rows.entries()) {
-      const title = "대열 " + (i + 1);
-      const lines2 = [title + " · " + row.labels.map(clean).join(" / "), "아이콘 " + row.icons.map(clean).join(", ")];
+      const title2 = "대열 " + (i + 1);
+      const lines2 = [title2 + " · " + row.labels.map(clean).join(" / "), "아이콘 " + row.icons.map(clean).join(", ")];
       const seen = /* @__PURE__ */ new Map();
       for (const [source, fields] of Object.entries(row.sources)) {
         for (const [key, value] of Object.entries(fields)) {
@@ -75226,7 +75491,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       for (const line of lines2) {
         if (page.length + line.length + 1 > 5500) {
           parts.push(page);
-          page = title + " (계속)\n";
+          page = title2 + " (계속)\n";
         }
         page += line + "\n";
       }
@@ -75301,7 +75566,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
 
   // src/features/auto-service/events.js
-  var visible2 = (n) => n?.activeInHierarchy && n.isValid !== false;
+  var visible3 = (n) => n?.activeInHierarchy && n.isValid !== false;
   var components = (n) => n?._components || [];
   var lines = (n) => components(n).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]+>/g, "").trim()].filter(Boolean) : []);
   var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -75311,8 +75576,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const found = [];
     for (const node of sceneNodes(env, root)) {
       if (excludedNodes.has(node)) continue;
-      const button = node.getComponent?.(env.cc.Button);
-      if (!button || button.enabled === false || button.interactable === false || button.enabledInHierarchy === false) continue;
+      const button2 = node.getComponent?.(env.cc.Button);
+      if (!button2 || button2.enabled === false || button2.interactable === false || button2.enabledInHierarchy === false) continue;
       const words = sceneNodes(env, node).flatMap(lines);
       if (!words.some((w) => claim.test(w)) || words.some((w) => excluded.test(w))) continue;
       const row = node.parent;
@@ -75344,13 +75609,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return null;
     };
     const entries = sceneNodes(env).filter((n) => n.name === "IconActivityRegular");
-    const button = entries.length === 1 && entries[0].getComponent?.(cc2.Button);
-    if (find2() || !button?.clickEvents?.length || button.interactable === false) {
+    const button2 = entries.length === 1 && entries[0].getComponent?.(cc2.Button);
+    if (find2() || !button2?.clickEvents?.length || button2.interactable === false) {
       update("일반 이벤트 입구 미확인", "조사 불가");
       return;
     }
     check();
-    cc2.Component.EventHandler.emitEvents(button.clickEvents, button);
+    cc2.Component.EventHandler.emitEvents(button2.clickEvents, button2);
     const panel = await poll(find2, 60);
     if (!panel) throw Error("이벤트 창 열기 시간 초과");
     const results = [];
@@ -75362,7 +75627,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const links = await poll(() => {
         const group = panel._toggleHandlerByActivityId;
         const pairs = group instanceof Map ? [...group] : Object.entries(group || {});
-        const active2 = pairs.filter(([, v]) => visible2(v?.toggleComponent?.node));
+        const active2 = pairs.filter(([, v]) => visible3(v?.toggleComponent?.node));
         return active2.length ? active2 : null;
       });
       if (!links) {
@@ -75381,7 +75646,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         results.push(row);
         publish();
         report("이벤트 " + results.length + "/" + links.length + " · " + name);
-        if (!visible2(toggle.node) || toggle.interactable === false) continue;
+        if (!visible3(toggle.node) || toggle.interactable === false) continue;
         const selected = () => String(panel._curShowActivityId) === String(id);
         if (!selected()) {
           if (typeof toggle.check === "function") toggle.check();
@@ -75392,8 +75657,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         check();
         if (!selected() || find2() !== panel) continue;
         const body = sceneNodes(env, panel.node).filter((n) => !tabs.has(n));
-        const text = body.flatMap(lines);
-        if (text.some((v) => /^(?:이벤트 종료|이벤트가 종료되었습니다\.?|진행 예정|종료됨|event ended|coming soon)$/i.test(v))) {
+        const text2 = body.flatMap(lines);
+        if (text2.some((v) => /^(?:이벤트 종료|이벤트가 종료되었습니다\.?|진행 예정|종료됨|event ended|coming soon)$/i.test(v))) {
           row.status = "종료 또는 예정";
           publish();
           continue;
@@ -75600,8 +75865,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (!ready) {
           const { signal } = controller;
           message = "현재 계정 조사 중";
-          pending = Promise.resolve().then(() => survey(signal, (text) => {
-            if (!signal.aborted) message = text;
+          pending = Promise.resolve().then(() => survey(signal, (text2) => {
+            if (!signal.aborted) message = text2;
           })).then(() => {
             if (signal.aborted) return;
             ready = true;
@@ -75635,7 +75900,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (!s.enabled || result.unconfirmed) return stop(message);
         if (now - started >= 12e4) return stop(message + " · 시간 초과");
         if (!s.idle || s.waiting) return;
-        result.status = "점검 완료";
+        result.status = current.name === "초능력 광맥" ? s.message : "점검 완료";
         current.off(result.status);
         current = null;
         index = (index + 1) % selected.length;
@@ -75711,7 +75976,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/gift-box/runtime.js
   var ICON = "image/activity/ChipBlessing_WorldItemDrop/ItemDropBuilding";
-  var visible3 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var visible4 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
   var isRobotGift = (c) => c?._uiCfg?.worldPopIcon === ICON && !!c._tileInfo?.extData;
   function giftKey(tile) {
     const e = tile?.extData;
@@ -75799,7 +76064,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
         for (const [key, r] of receipts) {
           const current = panels.find((c) => giftKey(c._tileInfo) === key);
-          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible3(c.receivedTip));
+          const confirmed = current?.getInfoLimit?.()?.isHadReviced === true || boxes.some((c) => giftKey(c._tileInfo) === key && visible4(c.receivedTip));
           if (confirmed) {
             count++;
             receipts.delete(key);
@@ -75839,7 +76104,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         for (const c of boxes) {
           const tile = c._tileInfo, key = giftKey(tile);
           if (!key || visited.has(key) || expired(c)) continue;
-          if (visible3(c.receivedTip)) {
+          if (visible4(c.receivedTip)) {
             remember(key);
             continue;
           }
@@ -75879,7 +76144,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             panel.close();
             return;
           }
-          if (!visible3(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
+          if (!visible4(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
             return off("상자 수령 버튼 확인 실패");
           remember(key);
           retries.delete(key);
@@ -75959,8 +76224,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/titan-map/runtime.js
   var POPUP = "WorldTiTanBlessingTreasurePop";
-  var visible4 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
-  var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible4(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
+  var visible5 = (n) => !!n && n.activeInHierarchy === true && n.isValid !== false;
+  var isTitanMapIcon = (c) => c?._data?.showUIType === "ActivityTitanBlessing" && c._data.icon === "image/world_common/actUI/icon_TitanBlessingBtn" && visible5(c.icon?.node) && Number(c._activityId) > 0 && typeof c.onBtnClick === "function";
   function inspectTitanScene(env) {
     const scene = env.cc?.director?.getScene?.(), stack = [scene], seen = /* @__PURE__ */ new Set();
     const components4 = [], popups = [], closers = [], frames = [];
@@ -75968,7 +76233,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const n = stack.pop();
       if (!n || seen.has(n) || n.activeInHierarchy === false) continue;
       seen.add(n);
-      if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible4));
+      if (n.name === "PopLayer") popups.push(...(n.children || []).filter(visible5));
       for (const c of n._components || []) {
         if (c?.ownerDialogFrame && typeof c.close === "function") closers.push(c);
         const type = env.cc?.js?.getClassName?.(c);
@@ -76019,7 +76284,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const units = components4.filter((v) => v.type === "NTitanBlessing").map((v) => v.c);
         for (const [uuid, receipt] of receipts) {
           const record = receipt.panel?._activityCfg?.extra?.rec_other_record;
-          const received2 = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible4(c.receivedNode)));
+          const received2 = record?.[uuid] || units.some((c) => String(c._tileEntity?.extData?.uuid) === uuid && (c._activityCfg?.extra?.rec_other_record?.[uuid] || visible5(c.receivedNode)));
           if (received2) {
             count++;
             receipts.delete(uuid);
@@ -76078,7 +76343,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const uuid = String(ext.uuid);
           const inFlight = receipts.get(uuid);
           if (inFlight && now() < inFlight.closeAfter) return;
-          if (extra.rec_other_record?.[uuid] || visible4(panel.btnRewarded) || visible4(panel.selfTip) || visited.has(uuid)) {
+          if (extra.rec_other_record?.[uuid] || visible5(panel.btnRewarded) || visible5(panel.selfTip) || visited.has(uuid)) {
             message = "이미 처리했거나 내 지도 · 새 지도 대기";
             panel.close();
             pending = null;
@@ -76096,7 +76361,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           const remaining = String(panel.labEndTime?.string || "");
           if (/^0+(:0+)*$/.test(remaining.trim())) return off("만료된 지도");
-          if (!visible4(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
+          if (!visible5(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
             return off("수령 버튼을 확인하지 못했습니다");
           remember(uuid);
           receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
@@ -76113,7 +76378,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (pending) {
           if (now() > pending.deadline) return off("지도 수령창을 열지 못해 중지");
           if (pending.source === "icon" && now() >= pending.clickAt && pending.clicks < 20) {
-            if (!units.some((c) => visible4(c.mainNode))) {
+            if (!units.some((c) => visible5(c.mainNode))) {
               message = "지도 찾기 응답·지도 표시 대기";
               return;
             }
@@ -76124,7 +76389,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             message = "지도 선택 · 수령창 대기";
             env.TOPWAR.clickCanvasCenter();
           } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
-            if (!units.some((c) => visible4(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
+            if (!units.some((c) => visible5(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
             if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
             pending.stage = "popup";
             message = "지도 선택 · 수령창 대기";
@@ -76150,7 +76415,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           icon.onBtnClick();
           return;
         }
-        const tip = components4.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible4(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
+        const tip = components4.find((v) => v.type === "TitanBlessingMainUITipsNode" && visible5(v.c.mainNode) && v.c._data && typeof v.c.onJumpToClick === "function")?.c;
         if (!tip) {
           idle = true;
           message = "보물 지도 아이콘 대기";
@@ -76288,12 +76553,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     safe();
     const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
     api.clickCanvasCenter();
-    const button = await until(() => components2().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
+    const button2 = await until(() => components2().find(match), "해당 상자의 수령 버튼을 찾지 못했습니다.");
     safe();
-    if (Number(button._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
+    if (Number(button2._cityReward.endTimeMilli) <= Date.now()) throw new Error("만료된 보상입니다.");
     beforeClaim();
     status("보상 수령 요청 중");
-    button.awardClick();
+    button2.awardClick();
     const received2 = await until(() => {
       if (api.findNewChatListPanel()) throw new Error("이미 수령한 보상입니다. 열린 공유 창을 닫아주세요.");
       return rewardPanel();
@@ -76321,14 +76586,26 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/auto-service/panel.js
   function servicePanel() {
+    const busy = () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
+    const vein = globalThis.TOPWAR_VEIN_AUTO ??= createVeinTask(globalThis, () => busy() || globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled);
+    const unlearn = learnVeinIcon(globalThis);
     const tasks = [
+      vein,
       { name: "상자먹기", ...installGiftBoxAutomation() },
       { name: "지도먹기", ...installTitanMapAutomation() }
     ];
-    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks);
+    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(1));
+    monitor.register("초능력 광맥", () => {
+      const v = vein.state();
+      return [
+        v.message,
+        "영역 보물찾기 " + (v.used ?? "?") + "/6 · 파견 " + v.count + " · 시간 부족 " + v.skipped + " · 미확인 " + v.unconfirmed,
+        v.message.includes("아이콘 확인 대기") ? "아이콘을 직접 한 번 눌러 목록을 열면 기억합니다." : ""
+      ].filter(Boolean).join("\n");
+    });
     const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(
       tasks,
-      () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running,
+      busy,
       globalThis,
       async (signal, report) => {
         try {
@@ -76343,14 +76620,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const root = document.createElement("section");
     root.className = "tw-all-page";
     root.dataset.page = "automation";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.serviceToggle = "";
-    button.style.cssText = "width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer";
+    const button2 = document.createElement("button");
+    button2.type = "button";
+    button2.dataset.serviceToggle = "";
+    button2.style.cssText = "width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer";
     const hint = document.createElement("div");
     hint.textContent = "ON → 월드 대열 → 이벤트·미수령 확인 → 프로필 → 선택 작업";
     hint.style.cssText = "margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5";
-    root.append(button, hint);
+    root.append(button2, hint);
     const inputs = tasks.map((task) => {
       const label = document.createElement("label"), input = document.createElement("input");
       input.type = "checkbox";
@@ -76363,8 +76640,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     status.style.cssText = "color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere";
-    const title = document.createElement("h4"), list = document.createElement("div");
-    title.style.cssText = "margin:12px 0 5px;color:#eee;font-size:12px";
+    const title2 = document.createElement("h4"), list = document.createElement("div");
+    title2.style.cssText = "margin:12px 0 5px;color:#eee;font-size:12px";
     const details = document.createElement("details"), summary = document.createElement("summary");
     const data = document.createElement("pre");
     summary.textContent = "대열 내부 진단 · ON 시점";
@@ -76408,7 +76685,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     };
     details.append(summary, data);
-    root.append(status, title, select, copy, note, fallback, details, list);
+    root.append(status, title2, select, copy, note, fallback, details, list);
     function showSnapshot() {
       const snapshot = monitor.marchSnapshot();
       if (stamp !== snapshot?.at || !snapshot) {
@@ -76430,7 +76707,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const { time, rows } = monitor.read();
       if (root.hidden) return;
       showSnapshot();
-      title.textContent = "캐릭터 상태 · " + time;
+      title2.textContent = "캐릭터 상태 · " + time;
       const key = JSON.stringify([...rows]);
       if (key === previous) return;
       previous = key;
@@ -76448,15 +76725,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const watch = setInterval(updateMonitor, 3e3);
     function refresh() {
       const s = api.state();
-      button.textContent = "올인원 자동화 " + (s.enabled ? "ON" : "OFF");
-      button.setAttribute("aria-pressed", String(s.enabled));
-      button.style.background = s.enabled ? "#a53030" : "#285b49";
-      button.style.color = "white";
+      button2.textContent = "올인원 자동화 " + (s.enabled ? "ON" : "OFF");
+      button2.setAttribute("aria-pressed", String(s.enabled));
+      button2.style.background = s.enabled ? "#a53030" : "#285b49";
+      button2.style.color = "white";
       inputs.forEach((i) => i.disabled = s.enabled);
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
       status.textContent = [message, ...Object.entries(s.results).map(([name, r]) => name + " 확인 " + r.confirmed + "건 / 미확인 " + r.unconfirmed + "건")].join(" · ");
     }
-    button.onclick = () => {
+    button2.onclick = () => {
       if (api.state().enabled) api.stop();
       else api.start(inputs.filter((i) => i.checked).map((i) => i.value));
       refresh();
@@ -76464,7 +76741,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const remove = installUserInterruption(document, {
       active: () => api.state().enabled,
       stop: (e) => {
-        if (!button.contains(e.target)) {
+        if (!button2.contains(e.target)) {
           api.stop("사용자 조작");
           refresh();
         }
@@ -76478,10 +76755,52 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       } else {
         clearInterval(id);
         clearInterval(watch);
+        unlearn();
         remove();
         api.stop("패널 종료");
       }
     }, 500);
+    return root;
+  }
+  function veinMapPanel() {
+    const root = document.createElement("section");
+    const toggle = document.createElement("button"), info = document.createElement("div");
+    const task = globalThis.TOPWAR_VEIN_AUTO;
+    const runner = createService([task], () => rewardAutomationBusy() || globalThis.TOPWAR_AUTO_SERVICE?.state().enabled || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled || globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled);
+    toggle.type = "button";
+    toggle.style.cssText = "width:100%;border:0;border-radius:6px;color:white;padding:8px;font-weight:bold;cursor:pointer";
+    info.style.cssText = "color:#b9cadd;font-size:11px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere";
+    const render = () => {
+      const s = runner.state(), v = task.state();
+      toggle.textContent = "자동 초능력 광맥 " + (s.enabled ? "ON" : "OFF");
+      toggle.setAttribute("aria-pressed", String(s.enabled));
+      toggle.style.background = s.enabled ? "#a53030" : "#285b49";
+      info.textContent = "영역 보물찾기 " + (v.used ?? "?") + "/6 · 파견 " + v.count + " · 시간 부족 " + v.skipped + " · 미확인 " + v.unconfirmed + "\n" + v.message + (v.message.includes("아이콘 확인 대기") ? "\n광맥 아이콘을 직접 한 번 열고 목록을 닫은 뒤 다시 ON하세요.\n" + v.info : "");
+    };
+    toggle.onclick = () => {
+      if (runner.state().enabled) runner.stop();
+      else if (!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled) runner.start([task.name]);
+      render();
+    };
+    root.append(toggle, info);
+    const remove = installUserInterruption(document, {
+      active: () => runner.state().enabled,
+      stop: (e) => {
+        if (!toggle.contains(e.target)) {
+          runner.stop("사용자 조작");
+          render();
+        }
+      }
+    });
+    const timer = setInterval(() => {
+      if (root.isConnected) render();
+      else {
+        clearInterval(timer);
+        remove();
+        runner.stop("패널 종료");
+      }
+    }, 500);
+    render();
     return root;
   }
 
@@ -76653,8 +76972,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     action.textContent = "외관 이미지 수집";
     const output = document.createElement("div");
     output.className = "tw-all-embedded-result";
-    const progress = (text) => {
-      output.textContent = text;
+    const progress = (text2) => {
+      output.textContent = text2;
     };
     let running = false, stopped = false, controller;
     action.onclick = async () => {
@@ -76736,12 +77055,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   </style><div class="tw-map-top"><span class="tw-map-title">자동 상자먹기</span><button type="button" data-toggle data-gift-box-toggle aria-label="자동 상자먹기" aria-pressed="false">OFF</button></div>
     <div data-status aria-live="polite"></div>
     <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
-    const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
+    const button2 = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
     const refresh = () => {
       const s = api.state();
-      button.textContent = s.enabled ? "ON" : "OFF";
-      button.setAttribute("aria-pressed", String(s.enabled));
-      button.title = s.enabled ? "자동 상자먹기 중지" : "자동 상자먹기 시작";
+      button2.textContent = s.enabled ? "ON" : "OFF";
+      button2.setAttribute("aria-pressed", String(s.enabled));
+      button2.title = s.enabled ? "자동 상자먹기 중지" : "자동 상자먹기 시작";
       status.textContent = s.message === "꺼짐" ? "대기" : s.message;
       root.querySelector("[data-count]").textContent = String(s.count);
       root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
@@ -76749,7 +77068,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
       root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
     };
-    button.addEventListener("click", () => {
+    button2.addEventListener("click", () => {
       api.state().enabled ? api.off() : api.on();
       refresh();
     });
@@ -76777,8 +77096,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   </style>
     <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.20)</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
-    const button = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
-    button.addEventListener("click", () => {
+    const button2 = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
+    button2.addEventListener("click", () => {
       if (api.state().running) {
         api.stop();
         return;
@@ -76788,8 +77107,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button.textContent = s.running ? "중지 (0.3.20)" : "자동채집 시작 (0.3.20)";
-      button.setAttribute("aria-pressed", String(s.running));
+      button2.textContent = s.running ? "중지 (0.3.20)" : "자동채집 시작 (0.3.20)";
+      button2.setAttribute("aria-pressed", String(s.running));
       const names = { 5: "석유", 7: "식량", 20: "오딘" };
       const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";
       status.textContent = checked ? checked + "\n" + s.message : s.message;
@@ -76824,12 +77143,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   </style><div class="tw-map-top"><span class="tw-map-title">자동 지도먹기</span><button type="button" data-toggle data-titan-map-toggle aria-label="자동 지도먹기" aria-pressed="false">OFF</button></div>
     <div data-status aria-live="polite"></div>
     <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
-    const button = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
+    const button2 = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
     const refresh = () => {
       const s = api.state();
-      button.textContent = s.enabled ? "ON" : "OFF";
-      button.setAttribute("aria-pressed", String(s.enabled));
-      button.title = s.enabled ? "자동 지도먹기 중지" : "자동 지도먹기 시작";
+      button2.textContent = s.enabled ? "ON" : "OFF";
+      button2.setAttribute("aria-pressed", String(s.enabled));
+      button2.title = s.enabled ? "자동 지도먹기 중지" : "자동 지도먹기 시작";
       status.textContent = s.message === "꺼짐" ? "대기" : s.message;
       root.querySelector("[data-count]").textContent = String(s.count);
       root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
@@ -76837,7 +77156,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
       root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
     };
-    button.addEventListener("click", () => {
+    button2.addEventListener("click", () => {
       api.state().enabled ? api.off() : api.on();
       refresh();
     });
@@ -76958,7 +77277,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
 
   // src/features/trucks/navigation.js
-  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var className = (cc2, c) => cc2.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name || "";
   function nodes(cc2) {
     const stack = [cc2.director.getScene()], out = [], seen = /* @__PURE__ */ new Set();
@@ -76979,7 +77298,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (matches.length !== 1) throw new Error("일일 임무에서 화물차 쟁탈전 항목을 하나로 확인하지 못했습니다.");
     return matches[0];
   }
-  async function waitTruckCards({ read: read3, stopped, status, wait: wait2 = sleep }) {
+  async function waitTruckCards({ read: read3, stopped, status, wait: wait2 = sleep2 }) {
     status("트럭 목록 로딩 대기 중");
     for (let i = 0; i < 100; i++) {
       if (stopped()) return false;
@@ -76989,7 +77308,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     throw new Error("트럭 목록 로딩 시간 초과: 카드가 표시되지 않았습니다.");
   }
   async function enterTruckList({ cc: cc2 = globalThis.cc, stopped = () => false, status = () => {
-  }, wait: wait2 = sleep } = {}) {
+  }, wait: wait2 = sleep2 } = {}) {
     if (!cc2?.director?.getScene?.()) throw new Error("게임 로딩 후 시작하세요.");
     const checkStop = () => {
       if (stopped()) throw new Error("트럭 화면 진입 중지");
@@ -77222,7 +77541,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   var SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
   var MAIN_PANEL = "TruckMainPanel";
   var DETAIL_PANEL = "TruckInterceptPanelV1";
-  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   function componentName(component) {
     return String(component?.__classname__ || component?.constructor?.name || component?.name || "");
   }
@@ -77299,7 +77618,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const rows = [];
     for (const node of walk(root)) {
       if (!active(node)) continue;
-      for (const text of ownTexts(node)) rows.push({ text, path: nodePath(node, root), node });
+      for (const text2 of ownTexts(node)) rows.push({ text: text2, path: nodePath(node, root), node });
     }
     return rows;
   }
@@ -77384,8 +77703,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function parsePower(value) {
     if (typeof value === "number") return Number.isFinite(value) ? value : null;
-    const text = String(value || "").replace(/,/g, "").replace(/\s+/g, "").toUpperCase();
-    const match = text.match(/^([0-9]+(?:\.[0-9]+)?)([KMBT]|만|억|조)$/i);
+    const text2 = String(value || "").replace(/,/g, "").replace(/\s+/g, "").toUpperCase();
+    const match = text2.match(/^([0-9]+(?:\.[0-9]+)?)([KMBT]|만|억|조)$/i);
     if (!match) return null;
     const factor = { K: 1e3, M: 1e6, B: 1e9, T: 1e12, "만": 1e4, "억": 1e8, "조": 1e12 }[match[2]];
     const number = Number(match[1]);
@@ -77449,8 +77768,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function normalizeId(value) {
     if (value == null) return null;
-    const text = String(value).trim();
-    return text && text !== "0" ? text : null;
+    const text2 = String(value).trim();
+    return text2 && text2 !== "0" ? text2 : null;
   }
   function extractTruckIdentity(raw) {
     const object = (value2) => {
@@ -77530,17 +77849,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return { payload: { version: 1, source: "truck-scanner", collectedAt: (/* @__PURE__ */ new Date()).toISOString(), results: [...players.values()] }, skipped };
   }
   function truckUploadSettings() {
-    const storageKey = "CROSS100_DATAHUB_SETTINGS_V1";
+    const storageKey2 = "CROSS100_DATAHUB_SETTINGS_V1";
     let saved;
     try {
-      saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      saved = JSON.parse(localStorage.getItem(storageKey2) || "{}");
     } catch {
     }
     const scannerId = String(saved?.scannerId || "").trim() || prompt("조사기 ID", "cross-pvp-01")?.trim();
     const key = String(saved?.key || "").trim() || prompt("DataHub API 키", "")?.trim();
     if (!scannerId || !key) throw new Error("업로드용 조사기 ID와 API 키가 필요합니다.");
     const settings = { scannerId, key };
-    localStorage.setItem(storageKey, JSON.stringify(settings));
+    localStorage.setItem(storageKey2, JSON.stringify(settings));
     return settings;
   }
   function createTruckUploadQueue(send) {
@@ -77704,12 +78023,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     let fallback = null;
     let current = node;
     for (let depth = 0; current && depth < 8; depth++) {
-      let button = null;
+      let button2 = null;
       try {
-        button = cc2?.Button ? current.getComponent?.(cc2.Button) : null;
+        button2 = cc2?.Button ? current.getComponent?.(cc2.Button) : null;
       } catch {
       }
-      if (button) return { node: current, button, method: "button" };
+      if (button2) return { node: current, button: button2, method: "button" };
       if (components3(current).some((component) => Array.isArray(component?.clickEvents) && component.clickEvents.length)) {
         return { node: current, button: null, method: "component-events" };
       }
@@ -77736,13 +78055,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const cc2 = globalThis.cc;
     const node = target?.node;
     if (!node) throw new Error("클릭할 트럭 노드를 찾지 못했습니다.");
-    let button = target.button;
+    let button2 = target.button;
     try {
-      button ||= cc2?.Button ? node.getComponent?.(cc2.Button) : null;
+      button2 ||= cc2?.Button ? node.getComponent?.(cc2.Button) : null;
     } catch {
     }
-    if (button?.clickEvents?.length && cc2?.Component?.EventHandler?.emitEvents) {
-      cc2.Component.EventHandler.emitEvents(button.clickEvents, node);
+    if (button2?.clickEvents?.length && cc2?.Component?.EventHandler?.emitEvents) {
+      cc2.Component.EventHandler.emitEvents(button2.clickEvents, node);
       return "button.clickEvents";
     }
     for (const component of components3(node)) {
@@ -77759,7 +78078,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     while (Date.now() - started < timeoutMs) {
       const panel = findPanel(name);
       if (present && panel || !present && !panel) return panel;
-      await sleep2(80);
+      await sleep3(80);
     }
     return null;
   }
@@ -77796,8 +78115,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const formation = normalizedModelFormation || visibleFormation;
     if (normalizedModelFormation && visibleFormation) {
       normalizedModelFormation.heroes.forEach((hero, index) => {
-        const visible5 = visibleFormation.heroes[index];
-        if (visible5 && (!visible5.heroId || visible5.heroId === hero.heroId)) hero.name ||= visible5.name;
+        const visible6 = visibleFormation.heroes[index];
+        if (visible6 && (!visible6.heroId || visible6.heroId === hero.heroId)) hero.name ||= visible6.name;
       });
     }
     const rawPower = rawConfig?.fightPower ?? rawConfig?.combatPower ?? rawConfig?.totalPower ?? rawConfig?.power;
@@ -77831,7 +78150,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return record;
   }
   async function waitForDetailStable(detail, minimumDelayMs = 400, timeoutMs = 1800) {
-    await sleep2(Math.max(400, Number(minimumDelayMs) || 0));
+    await sleep3(Math.max(400, Number(minimumDelayMs) || 0));
     const started = Date.now();
     let previous = null;
     let stable = 0;
@@ -77841,16 +78160,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       else stable = 0;
       if (stable >= 2) return;
       previous = fingerprint;
-      await sleep2(100);
+      await sleep3(100);
     }
   }
-  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait: wait2 = sleep2, timeoutMs = 4e3, now = Date.now }) {
+  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait: wait2 = sleep3, timeoutMs = 4e3, now = Date.now }) {
     if (!getDetail()) return;
     let attempted = false;
     for (const close of candidates) {
-      const visible5 = getDetail();
-      if (!visible5) return;
-      if (visible5.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
+      const visible6 = getDetail();
+      if (!visible6) return;
+      if (visible6.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
       attempted = true;
       try {
         close();
@@ -77873,15 +78192,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     for (const node of walk(scope, 2500)) {
       if (!active(node)) continue;
-      let button;
+      let button2;
       try {
-        button = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
+        button2 = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
       } catch {
       }
-      if (!button) continue;
-      const handlers = (button.clickEvents || []).map((event) => event.handler || "").join(" ");
+      if (!button2) continue;
+      const handlers = (button2.clickEvents || []).map((event) => event.handler || "").join(" ");
       if (isTruckDismissButton(node.name || "", handlers)) {
-        candidates.push(() => invokeClick({ node, button }));
+        candidates.push(() => invokeClick({ node, button: button2 }));
       }
     }
     const main = findPanel(MAIN_PANEL);
@@ -77908,17 +78227,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const rows = [];
     for (const node of walk(mainPanel.node)) {
       if (!active(node)) continue;
-      let button = null;
+      let button2 = null;
       try {
-        button = cc2?.Button ? node.getComponent?.(cc2.Button) : null;
+        button2 = cc2?.Button ? node.getComponent?.(cc2.Button) : null;
       } catch {
       }
-      if (!button) continue;
-      const handlers = (button.clickEvents || []).map((row) => `${row?.handler || ""} ${row?.component || ""}`).join(" ");
+      if (!button2) continue;
+      const handlers = (button2.clickEvents || []).map((row) => `${row?.handler || ""} ${row?.component || ""}`).join(" ");
       const hint = `${nodePath(node, mainPanel.node)} ${handlers} ${ownTexts(node).join(" ")}`;
       let score = /refresh|reload|reflush|change|reset|刷新|갱신|새로고침/i.test(hint) ? 100 : 0;
       if (/close|back|help|record|history/i.test(hint)) score -= 120;
-      if (score > 0) rows.push({ node, button, method: "button", hint, score });
+      if (score > 0) rows.push({ node, button: button2, method: "button", hint, score });
     }
     return rows.sort((a, b) => b.score - a.score)[0] || null;
   }
@@ -77931,15 +78250,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const path = nodePath(node);
       if (!/truck|PopLayer|UIFrame/i.test(path)) continue;
       const types = components3(node).map(componentName);
-      let button;
+      let button2;
       try {
-        button = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
+        button2 = globalThis.cc?.Button && node.getComponent?.(globalThis.cc.Button);
       } catch {
       }
-      const handlers = (button?.clickEvents || []).map((event) => ({ handler: event.handler || "", component: event.component || "" }));
-      const interesting = /truck.*(?:panel|popup)|UIFrame|CONTENT|HEADER|simpleReportNode|heroParent|armyParent/i.test(node.name || "") || types.some((type) => /truck|DialogFrame/.test(type)) || button;
+      const handlers = (button2?.clickEvents || []).map((event) => ({ handler: event.handler || "", component: event.component || "" }));
+      const interesting = /truck.*(?:panel|popup)|UIFrame|CONTENT|HEADER|simpleReportNode|heroParent|armyParent/i.test(node.name || "") || types.some((type) => /truck|DialogFrame/.test(type)) || button2;
       if (!interesting) continue;
-      rows.push({ path, components: types, button: button ? { interactable: button.interactable, handlers } : null });
+      rows.push({ path, components: types, button: button2 ? { interactable: button2.interactable, handlers } : null });
       if (rows.length >= 180) break;
     }
     return { capturedAt: (/* @__PURE__ */ new Date()).toISOString(), roots: roots.map((root) => nodePath(root)), examined: nodes2.length, nodes: rows };
@@ -78029,7 +78348,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             if (match.matched) {
               state.stats.itemMatches = (state.stats.itemMatches || 0) + 1;
               notify(`아이템 조건 일치 · ${settings.shareChannel} 공유 준비`);
-              while (!state.stopRequested && Date.now() - lastDispatchAt < 5e3) await sleep2(100);
+              while (!state.stopRequested && Date.now() - lastDispatchAt < 5e3) await sleep3(100);
               const shared = await dispatchTruckShare({
                 controller,
                 channel: settings.shareChannel,
@@ -78037,7 +78356,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
                 attempted: attemptedShares,
                 stopped: () => state.stopRequested,
                 isEligible: () => matchTruckItems(controller?._truckInfo?.lootRewardResult, settings).matched,
-                wait: sleep2,
+                wait: sleep3,
                 onDispatch: () => {
                   lastDispatchAt = Date.now();
                 }
@@ -78069,7 +78388,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           notify(`트럭 상세창 닫기 확인 ${index + 1}/${cards.length}`);
           await closeDetail(detail);
-          await sleep2(100);
+          await sleep3(100);
         } catch (error) {
           state.stats.failed++;
           state.lastError = error?.message || String(error);
@@ -78121,7 +78440,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           notify(settings.mode === "items" ? `새로고침 ${cycle + 1} · 중지할 때까지 계속 검색` : `새로고침 ${cycle + 1}/${cycleLimit - 1}`);
           invokeClick(refresh);
           const refreshWaitUntil = Date.now() + Math.max(500, Number(settings.refreshDelayMs) || 1200);
-          while (!state.stopRequested && Date.now() < refreshWaitUntil) await sleep2(Math.min(100, refreshWaitUntil - Date.now()));
+          while (!state.stopRequested && Date.now() < refreshWaitUntil) await sleep3(Math.min(100, refreshWaitUntil - Date.now()));
           if (state.stopRequested) break;
           await readyTruckMain();
         }
@@ -78196,7 +78515,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           component: componentName(main.component),
           cards: itemCandidates(main).map((row) => ({ serverText: row.serverText, path: row.path, method: row.method })),
           refresh: refreshCandidate(main)?.hint || null,
-          labels: visibleTexts(main.node).map(({ text, path }) => ({ text, path }))
+          labels: visibleTexts(main.node).map(({ text: text2, path }) => ({ text: text2, path }))
         } : null,
         detail: detail ? detailRecord(detail) : null,
         state: { ...state, seen: state.seen.size, records: state.records.size }
@@ -78375,9 +78694,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function rankingCsv(rows) {
     const cell = (value) => {
-      let text = String(value ?? "");
-      if (/^[=+@-]/.test(text)) text = `'${text}`;
-      return `"${text.replace(/"/g, '""')}"`;
+      let text2 = String(value ?? "");
+      if (/^[=+@-]/.test(text2)) text2 = `'${text2}`;
+      return `"${text2.replace(/"/g, '""')}"`;
     };
     return "\uFEFF" + [
       ["순위", "UID", "닉네임", "서버", "점수", "레벨", "전투력"],
@@ -78399,9 +78718,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       ])
     ].map((row) => row.map(cell).join("	")).join("\n");
   }
-  async function copyRanking(text) {
+  async function copyRanking(text2) {
     const textarea = document.createElement("textarea");
-    textarea.value = text;
+    textarea.value = text2;
     textarea.readOnly = true;
     textarea.style.cssText = "position:fixed;left:0;top:0;opacity:0;width:1px;height:1px";
     const focused = document.activeElement;
@@ -78418,7 +78737,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     if (!copied) {
       try {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(text2);
         copied = true;
       } catch {
       }
@@ -78462,12 +78781,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!activity) {
         const entries = walk2().filter((n) => n.activeInHierarchy && n.name === "IconActivityRegular");
         if (entries.length !== 1) throw new Error("일반 활동 입구를 찾지 못했습니다.");
-        const button = entries[0].getComponent(cc2.Button);
-        if (!button?.clickEvents?.length || button.interactable === false)
+        const button2 = entries[0].getComponent(cc2.Button);
+        if (!button2?.clickEvents?.length || button2.interactable === false)
           throw new Error("활동 입구를 사용할 수 없습니다.");
         status("활동창을 여는 중…");
         opened = true;
-        cc2.Component.EventHandler.emitEvents(button.clickEvents, button);
+        cc2.Component.EventHandler.emitEvents(button2.clickEvents, button2);
         activity = await wait2(() => find2("ActivityComponent"), "활동창 열기 시간 초과");
       }
       frame = manager?.DataPool?.prefabActivityNew;
@@ -78542,8 +78861,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function mountServerWarRankingTool(host, status) {
     const card2 = document.createElement("section");
     card2.className = "tw-all-embedded-tool";
-    const title = document.createElement("strong");
-    title.textContent = "서버전 개인랭킹";
+    const title2 = document.createElement("strong");
+    title2.textContent = "서버전 개인랭킹";
     const help = document.createElement("p");
     help.textContent = "활동창과 개인랭킹을 자동으로 열어 전체 인원을 읽습니다. 완료 후 원래 화면으로 돌아옵니다.";
     const action = document.createElement("button");
@@ -78595,8 +78914,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       copyButton.disabled = true;
       again.disabled = true;
       try {
-        last = await collectServerWarRanking({ status: (text) => {
-          message.textContent = text;
+        last = await collectServerWarRanking({ status: (text2) => {
+          message.textContent = text2;
         } });
         window.TOPWAR_SERVER_WAR_RANK_RESULT = last;
         again.hidden = false;
@@ -78613,17 +78932,17 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         window.__TOPWAR_SERVER_WAR_BUSY__ = false;
       }
     });
-    card2.append(title, help, action, copyButton, again, message);
+    card2.append(title2, help, action, copyButton, again, message);
     host.replaceChildren(card2);
     status.textContent = "서버전 개인랭킹 도구 연결 완료";
   }
 
   // src/features/quick-reward/client.js
-  var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep4 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var newWorkerId = () => globalThis.crypto?.randomUUID?.() || `qr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   function createDispatchClient(settings, {
     fetchImpl = globalThis.fetch,
-    delay = sleep3,
+    delay = sleep4,
     uuid = newWorkerId,
     timeout = 8e3,
     namespace = "quick-reward",
@@ -79012,8 +79331,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   function createQuickRewardDispatchSettings() {
     const group = document.createElement("section");
     group.className = "tw-all-settings-group";
-    const title = document.createElement("strong");
-    title.textContent = "빠른보상 공동 조사";
+    const title2 = document.createElement("strong");
+    title2.textContent = "빠른보상 공동 조사";
     const label = document.createElement("label");
     label.style.cssText = "display:flex;gap:5px;align-items:center;font-size:11px";
     const enabled = document.createElement("input");
@@ -79058,7 +79377,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
     window.addEventListener("topwar:quick-reward-dispatch", update);
     enabled.disabled = count.disabled = window.TOPWAR_QUICK_REWARD_DISPATCH.busy();
-    group.append(title, label, countLabel, help, message);
+    group.append(title2, label, countLabel, help, message);
     return group;
   }
 
@@ -79081,9 +79400,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     group.id = id;
     group.hidden = true;
     group.style.cssText = "margin-top:6px;padding:7px;border:1px solid #3b4657;border-radius:6px;background:#20252d";
-    const title = document.createElement("div");
-    title.style.cssText = "font-size:10px;color:#c7d2e2;margin-bottom:6px;line-height:1.4";
-    title.setAttribute("aria-live", "polite");
+    const title2 = document.createElement("div");
+    title2.style.cssText = "font-size:10px;color:#c7d2e2;margin-bottom:6px;line-height:1.4";
+    title2.setAttribute("aria-live", "polite");
     const list = document.createElement("div");
     list.style.cssText = "position:relative;display:flex;flex-wrap:wrap;gap:4px;max-height:150px;overflow:auto;align-content:flex-start";
     list.setAttribute("role", "list");
@@ -79103,7 +79422,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       const items = serverProgressItems(detail);
       group.hidden = !items.length;
       const doneCount = items.filter((item) => item.state === "completed").length;
-      title.textContent = `${label} ${detail.running ? "배정 서버" : "직전 배정"} · ${detail.cycle || "-"}회차 · ${doneCount}/${items.length} 완료`;
+      title2.textContent = `${label} ${detail.running ? "배정 서버" : "직전 배정"} · ${detail.cycle || "-"}회차 · ${doneCount}/${items.length} 완료`;
       const previousScroll = list.scrollTop;
       let current;
       const chips = items.map((item) => {
@@ -79128,7 +79447,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           list.scrollTop = current.offsetTop + current.offsetHeight - list.clientHeight;
       }
     };
-    group.append(title, list, legend);
+    group.append(title2, list, legend);
     window.addEventListener(eventName, (event) => render(event.detail));
     render(getProgress());
     return group;
@@ -79287,8 +79606,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   function createFullScanSettings() {
     const group = document.createElement("section");
     group.className = "tw-all-settings-group";
-    const title = document.createElement("strong");
-    title.textContent = "풀스캔 공동 조사";
+    const title2 = document.createElement("strong");
+    title2.textContent = "풀스캔 공동 조사";
     const countLabel = document.createElement("label");
     countLabel.style.cssText = "display:flex;gap:6px;align-items:center;margin-top:7px;font-size:11px";
     const count = document.createElement("input");
@@ -79323,7 +79642,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       count.disabled = !!event.detail.running;
       message.textContent = event.detail.message || "";
     });
-    group.append(title, countLabel, help, message);
+    group.append(title2, countLabel, help, message);
     return group;
   }
   var createFullScanServerList = () => createQuickRewardServerList({
@@ -79376,10 +79695,10 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     group.style.cssText = "margin-top:6px;padding:8px;border:1px solid #65512d;border-radius:6px;background:#28251f";
     const heading = document.createElement("div");
     heading.style.cssText = "display:flex;justify-content:space-between;gap:7px;font-size:11px;color:#eee;margin-bottom:7px";
-    const title = document.createElement("span");
+    const title2 = document.createElement("span");
     const value = document.createElement("strong");
     value.style.color = "#fbbf24";
-    heading.append(title, value);
+    heading.append(title2, value);
     const track = document.createElement("div");
     track.setAttribute("role", "progressbar");
     track.setAttribute("aria-label", "도둑찾기 현재 회차 전체 진행률");
@@ -79407,7 +79726,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       fill.style.width = `${snapshot.percent}%`;
       track.setAttribute("aria-valuenow", String(snapshot.percent));
       track.setAttribute("aria-valuetext", `${snapshot.percent}% · ${snapshot.processed}/${snapshot.total} 서버 처리`);
-      title.textContent = `도둑찾기 전체 진행 · ${snapshot.cycle || "-"}회차${snapshot.running ? "" : snapshot.stopping ? " · 중지 중" : snapshot.phase === "connectionFailure" ? " · 연결 오류" : " · 중지"}`;
+      title2.textContent = `도둑찾기 전체 진행 · ${snapshot.cycle || "-"}회차${snapshot.running ? "" : snapshot.stopping ? " · 중지 중" : snapshot.phase === "connectionFailure" ? " · 연결 오류" : " · 중지"}`;
       value.textContent = `${snapshot.percent.toFixed(1)}%`;
       caption.textContent = `${snapshot.processed.toLocaleString()} / ${snapshot.total.toLocaleString()} 서버 처리`;
       if (snapshot.currentServerId != null)
@@ -79629,12 +79948,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     function render() {
       restore.hidden = !Object.values(hidden).some((end) => end > Date.now());
       list.replaceChildren();
-      const visible5 = rows.filter((row) => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
-      if (!visible5.length) {
+      const visible6 = rows.filter((row) => row.end > Date.now() && !(hidden[rewardKey(row)] > Date.now()) && (!server.value || row.serverId === Number(server.value)) && (!type.value || String(row.cityReward.itemId) === type.value)).sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
+      if (!visible6.length) {
         list.textContent = loaded ? "표시할 보상이 없습니다." : "보상 목록을 불러오세요.";
         return;
       }
-      for (const row of visible5) {
+      for (const row of visible6) {
         const line = document.createElement("div");
         line.className = "tw-reward-row";
         line.style.cssText = "box-sizing:border-box;height:56px;display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #303e51";
@@ -79650,12 +79969,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           badge.style.color = "#fde047";
           label.prepend(badge);
         }
-        const button = document.createElement("button");
-        button.textContent = "이동";
-        button.disabled = moving;
-        button.type = "button";
-        button.dataset.move = "true";
-        button.addEventListener("click", async () => {
+        const button2 = document.createElement("button");
+        button2.textContent = "이동";
+        button2.disabled = moving;
+        button2.type = "button";
+        button2.dataset.move = "true";
+        button2.addEventListener("click", async () => {
           if (moving) return;
           moving = true;
           render();
@@ -79682,7 +80001,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           render();
           status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 내 목록에서 제거됨`;
         });
-        line.append(label, button, remove);
+        line.append(label, button2, remove);
         list.append(line);
       }
     }
@@ -80369,7 +80688,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       ui: {}
     };
     window[APP_KEY] = state;
-    const sleep4 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const sleep5 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     function randomClickDelay() {
       const min = CONFIG.clickDelayMin;
       const max = CONFIG.clickDelayMax;
@@ -80423,12 +80742,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (!node || !node.activeInHierarchy) return;
         if (node.name === "responseNode") return;
         if (node.name === "RICHTEXT_CHILD") {
-          const text2 = getLabelText(node);
-          if (text2) {
-            parts.push(text2);
+          const text3 = getLabelText(node);
+          if (text3) {
+            parts.push(text3);
             renderNodes.push(node);
-            if (!text2.trim().startsWith("@")) {
-              languageParts.push(text2);
+            if (!text3.trim().startsWith("@")) {
+              languageParts.push(text3);
             }
           }
         }
@@ -80437,22 +80756,22 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         }
       }
       walk2(richRoot);
-      const text = parts.join(" ").replace(/\s+/g, " ").trim();
-      if (!text) return null;
+      const text2 = parts.join(" ").replace(/\s+/g, " ").trim();
+      if (!text2) return null;
       return {
         type: "RICH",
-        text,
+        text: text2,
         languageText: languageParts.join(" ").replace(/\s+/g, " ").trim(),
         renderNodes: renderNodes.length ? renderNodes : [richRoot]
       };
     }
     function hasTranslatableText(info) {
       if (!info) return false;
-      const text = String(
+      const text2 = String(
         info.type === "RICH" ? info.languageText || "" : info.text || ""
       ).trim();
-      if (!text) return false;
-      return /\p{L}/u.test(text);
+      if (!text2) return false;
+      return /\p{L}/u.test(text2);
     }
     function isTranslated(item) {
       const translated = findRecursive(item, "translateMsgLabel");
@@ -80463,14 +80782,14 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       const translating = findRecursive(item, "translatingNode");
       return translating?.activeInHierarchy === true;
     }
-    function cleanForLanguage(text) {
-      return String(text || "").replace(/https?:\/\/\S+/gi, " ").replace(/@\S+/g, " ").replace(/\[[A-Za-z0-9_-]{1,20}\]/g, " ").replace(/\s+/g, " ").trim();
+    function cleanForLanguage(text2) {
+      return String(text2 || "").replace(/https?:\/\/\S+/gi, " ").replace(/@\S+/g, " ").replace(/\[[A-Za-z0-9_-]{1,20}\]/g, " ").replace(/\s+/g, " ").trim();
     }
-    function getWords(text) {
-      return cleanForLanguage(text).toLocaleLowerCase().match(/\p{L}+/gu) || [];
+    function getWords(text2) {
+      return cleanForLanguage(text2).toLocaleLowerCase().match(/\p{L}+/gu) || [];
     }
-    function countMatches(text, regex) {
-      return (text.match(regex) || []).length;
+    function countMatches(text2, regex) {
+      return (text2.match(regex) || []).length;
     }
     function confidenceFromRatio(count, total, minCount = 2) {
       if (count < minCount || total <= 0) return 0;
@@ -80481,11 +80800,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       if (ratio >= 0.45) return 0.88;
       return 0;
     }
-    function detectChineseVariant(text) {
+    function detectChineseVariant(text2) {
       const simplifiedChars = /[这们来个为国说时会对里后发过东与开关门车书长体见气点实无从现还进边变头么让学间问几经当种样应动线级]/g;
       const traditionalChars = /[這們來個為國說時會對裡後發過東與開關門車書長體見氣點實無從現還進邊變頭麼讓學間問幾經當種樣應動線級]/g;
-      const s = countMatches(text, simplifiedChars);
-      const t = countMatches(text, traditionalChars);
+      const s = countMatches(text2, simplifiedChars);
+      const t = countMatches(text2, traditionalChars);
       if (s >= 1 && t === 0) {
         return {
           language: "zh-Hans",
@@ -80506,8 +80825,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         reason: "chinese-variant-ambiguous"
       };
     }
-    function orthographicBoost(text, language) {
-      const lower = cleanForLanguage(text).toLocaleLowerCase();
+    function orthographicBoost(text2, language) {
+      const lower = cleanForLanguage(text2).toLocaleLowerCase();
       switch (language) {
         case "de":
           return /[äöüß]/i.test(lower) ? 5 : 0;
@@ -80529,11 +80848,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           return 0;
       }
     }
-    function scoreLatinLanguage(text, language) {
-      const words = getWords(text);
+    function scoreLatinLanguage(text2, language) {
+      const words = getWords(text2);
       if (!words.length) return 0;
       const hints = new Set(LATIN_HINTS[language] || []);
-      let score = orthographicBoost(text, language);
+      let score = orthographicBoost(text2, language);
       for (const word of words) {
         if (hints.has(word)) {
           score += 2;
@@ -80541,9 +80860,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
       return score;
     }
-    function detectLatinLanguage(text) {
-      const words = getWords(text);
-      const letterCount = countMatches(cleanForLanguage(text), /[A-Za-zÀ-ÖØ-öø-ÿĀ-žẠ-ỹ]/g);
+    function detectLatinLanguage(text2) {
+      const words = getWords(text2);
+      const letterCount = countMatches(cleanForLanguage(text2), /[A-Za-zÀ-ÖØ-öø-ÿĀ-žẠ-ỹ]/g);
       if (words.length < 2 || letterCount < 5) {
         return {
           language: "unknown",
@@ -80553,7 +80872,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
       const candidates = ["en", "de", "fr", "es", "it", "pt", "tr", "pl", "id", "vi"].map((language) => ({
         language,
-        score: scoreLatinLanguage(text, language)
+        score: scoreLatinLanguage(text2, language)
       })).sort((a, b) => b.score - a.score);
       const best = candidates[0];
       const second = candidates[1];
@@ -80583,8 +80902,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         reason: `latin-strong:${best.score}/${second?.score || 0}`
       };
     }
-    function detectLanguageConfidently(text) {
-      const cleaned = cleanForLanguage(text);
+    function detectLanguageConfidently(text2) {
+      const cleaned = cleanForLanguage(text2);
       if (!cleaned) {
         return {
           language: "unknown",
@@ -80656,8 +80975,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       state.languageCache.set(cacheKey, result);
       return result;
     }
-    function shouldExcludeFromTranslation(text, selectedLanguage) {
-      const detection = detectLanguageConfidently(text);
+    function shouldExcludeFromTranslation(text2, selectedLanguage) {
+      const detection = detectLanguageConfidently(text2);
       const exclude = detection.language === selectedLanguage && detection.confidence >= CONFIG.exclusionConfidence;
       return {
         exclude,
@@ -80751,16 +81070,16 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         (c) => c && typeof c.aiTranslateClick === "function"
       ) || null;
     }
-    function isCooldown(item, text) {
+    function isCooldown(item, text2) {
       const data = state.cooldown.get(item);
-      if (!data || data.text !== text) {
+      if (!data || data.text !== text2) {
         return false;
       }
       return Date.now() < data.until;
     }
-    function setCooldown(item, text) {
+    function setCooldown(item, text2) {
       state.cooldown.set(item, {
-        text,
+        text: text2,
         until: Date.now() + CONFIG.failedCooldown
       });
     }
@@ -80825,7 +81144,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (!current || current.text !== originalText) {
           return "changed";
         }
-        await sleep4(50);
+        await sleep5(50);
       }
       return "timeout";
     }
@@ -80875,13 +81194,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     async function scheduler() {
       while (!state.destroyed) {
         if (!state.enabled) {
-          await sleep4(100);
+          await sleep5(100);
           continue;
         }
         const scan = scanCurrentScreen();
         if (!scan.open) {
           updatePanelStatus(false);
-          await sleep4(250);
+          await sleep5(250);
           continue;
         }
         const freeSlots = CONFIG.maxConcurrent - state.activeCount;
@@ -80890,12 +81209,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           for (const target of candidates) {
             await processTarget(target);
             if (state.enabled && !state.destroyed) {
-              await sleep4(randomClickDelay());
+              await sleep5(randomClickDelay());
             }
           }
         }
         updatePanelStatus(true);
-        await sleep4(CONFIG.scanInterval);
+        await sleep5(CONFIG.scanInterval);
       }
     }
     function debugCurrentScreen() {
@@ -80978,8 +81297,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       ].forEach((type) => {
         root.addEventListener(type, (e) => e.stopPropagation());
       });
-      const button = document.createElement("button");
-      Object.assign(button.style, {
+      const button2 = document.createElement("button");
+      Object.assign(button2.style, {
         minWidth: "34px",
         width: "auto",
         height: "27px",
@@ -81016,7 +81335,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         root.style.bottom = "auto";
         requestAnimationFrame(() => clampRootToViewport(root));
       }
-      button.addEventListener("pointerdown", (e) => {
+      button2.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         pointerDown = true;
         dragged = false;
@@ -81028,12 +81347,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         startLeft = rect.left;
         startTop = rect.top;
         try {
-          button.setPointerCapture(e.pointerId);
+          button2.setPointerCapture(e.pointerId);
         } catch (_) {
         }
         e.stopPropagation();
       });
-      button.addEventListener("pointermove", (e) => {
+      button2.addEventListener("pointermove", (e) => {
         if (!pointerDown || e.pointerId !== pointerId) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
@@ -81054,7 +81373,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (!pointerDown || e.pointerId !== pointerId) return;
         pointerDown = false;
         try {
-          button.releasePointerCapture(e.pointerId);
+          button2.releasePointerCapture(e.pointerId);
         } catch (_) {
         }
         if (dragged) {
@@ -81067,8 +81386,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         }
         pointerId = null;
       }
-      button.addEventListener("pointerup", finishDrag);
-      button.addEventListener("pointercancel", finishDrag);
+      button2.addEventListener("pointerup", finishDrag);
+      button2.addEventListener("pointercancel", finishDrag);
       const panel = document.createElement("div");
       Object.assign(panel.style, {
         display: "none",
@@ -81145,7 +81464,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
             </div>
         `;
       root.appendChild(panel);
-      root.appendChild(button);
+      root.appendChild(button2);
       document.body.appendChild(root);
       applySavedPosition();
       const language = panel.querySelector('[data-role="language"]');
@@ -81153,7 +81472,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       const count = panel.querySelector('[data-role="count"]');
       const debug = panel.querySelector('[data-role="debug"]');
       language.value = settings.language;
-      button.addEventListener("click", (e) => {
+      button2.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (suppressClick || dragged) {
@@ -81165,7 +81484,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         refreshButton();
         updatePanelStatus();
       });
-      button.addEventListener("contextmenu", (e) => {
+      button2.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         e.stopPropagation();
         panel.style.display = panel.style.display === "none" ? "block" : "none";
@@ -81181,7 +81500,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       });
       state.ui = {
         root,
-        button,
+        button: button2,
         panel,
         language,
         status,
@@ -81196,24 +81515,24 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       return LANGUAGE_CODE[settings.language] || "??";
     }
     function refreshButton() {
-      const button = state.ui.button;
-      if (!button) return;
-      button.textContent = currentLanguageCode();
+      const button2 = state.ui.button;
+      if (!button2) return;
+      button2.textContent = currentLanguageCode();
       if (!state.enabled) {
-        button.style.background = "rgba(45,45,45,.82)";
-        button.style.borderColor = "rgba(255,255,255,.28)";
-        button.title = `${currentLanguageCode()} · 자동 번역 OFF`;
+        button2.style.background = "rgba(45,45,45,.82)";
+        button2.style.borderColor = "rgba(255,255,255,.28)";
+        button2.title = `${currentLanguageCode()} · 자동 번역 OFF`;
         return;
       }
       if (state.activeCount > 0) {
-        button.style.background = "rgba(190,120,18,.93)";
-        button.style.borderColor = "rgba(255,195,75,.82)";
-        button.title = `${currentLanguageCode()} · ${state.activeCount}개 번역 처리 중`;
+        button2.style.background = "rgba(190,120,18,.93)";
+        button2.style.borderColor = "rgba(255,195,75,.82)";
+        button2.title = `${currentLanguageCode()} · ${state.activeCount}개 번역 처리 중`;
         return;
       }
-      button.style.background = "rgba(20,155,70,.93)";
-      button.style.borderColor = "rgba(90,255,145,.78)";
-      button.title = `${currentLanguageCode()} · 자동 번역 ON`;
+      button2.style.background = "rgba(20,155,70,.93)";
+      button2.style.borderColor = "rgba(90,255,145,.78)";
+      button2.title = `${currentLanguageCode()} · 자동 번역 ON`;
     }
     function updatePanelStatus(chatOpen = null) {
       if (!state.ui.status) return;
@@ -81269,7 +81588,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           }
         } catch (_) {
         }
-        await sleep4(CONFIG.waitForGameInterval);
+        await sleep5(CONFIG.waitForGameInterval);
       }
       return false;
     }
@@ -81345,9 +81664,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   function installMemoryBadge(panel) {
     document.getElementById("tw-all-memory-badge")?.remove();
     const gauge = panel.querySelector("#tw26-memory-gauge");
-    const title = panel.querySelector("#tw26-header > span:first-child");
-    if (!gauge || !title) return;
-    title.after(gauge);
+    const title2 = panel.querySelector("#tw26-header > span:first-child");
+    if (!gauge || !title2) return;
+    title2.after(gauge);
     gauge.style.setProperty("display", "flex", "important");
     gauge.style.marginLeft = "8px";
     gauge.style.marginRight = "auto";
@@ -81513,8 +81832,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     panel.querySelectorAll(".tw-all-page").forEach((page) => {
       page.hidden = page.dataset.page !== name;
     });
-    panel.querySelectorAll("#tw-all-tabs button").forEach((button) => {
-      button.dataset.active = String(button.dataset.tab === name);
+    panel.querySelectorAll("#tw-all-tabs button").forEach((button2) => {
+      button2.dataset.active = String(button2.dataset.tab === name);
     });
     localStorage.setItem(TAB_KEY, name);
     [...panel.querySelectorAll(".tw-all-page")].find((page) => page.dataset.page === name)?.onTabShow?.();
@@ -81533,8 +81852,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     if (module.embedded) {
       const card2 = document.createElement("section");
       card2.className = "tw-all-embedded-tool";
-      const title = document.createElement("strong");
-      title.textContent = module.label;
+      const title2 = document.createElement("strong");
+      title2.textContent = module.label;
       const help = document.createElement("p");
       help.textContent = module.help || "게임에서 설원 열차 부대 정보 창을 연 뒤 조사하세요.";
       const action = document.createElement("button");
@@ -81557,7 +81876,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           action.textContent = module.retryLabel || "다시 실행";
         }
       });
-      card2.append(title, help, action, result);
+      card2.append(title2, help, action, result);
       host.replaceChildren(card2);
       status.textContent = "기존 창에 열차 멤버 도구 연결 완료";
       return;
@@ -81610,28 +81929,28 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       option.textContent = module.label;
       select.append(option);
     }
-    const button = document.createElement("button");
-    button.textContent = "열기";
+    const button2 = document.createElement("button");
+    button2.textContent = "열기";
     const status = document.createElement("div");
     status.className = "tw-all-tool-status";
     status.textContent = "도구를 선택하세요.";
     const host = document.createElement("div");
     host.className = "tw-all-tool-host";
-    button.addEventListener("click", () => {
+    button2.addEventListener("click", () => {
       const module = MODULES.find((row) => row.id === select.value);
       if (!module) return;
       host.replaceChildren();
       runModule(module, host, status);
     });
-    picker.append(select, button);
+    picker.append(select, button2);
     page.append(picker, status, host);
     return page;
   }
-  function settingsGroup(title, nodes2, actions = false) {
+  function settingsGroup(title2, nodes2, actions = false) {
     const group = document.createElement("div");
     group.className = "tw-all-settings-group";
     const heading = document.createElement("strong");
-    heading.textContent = title;
+    heading.textContent = title2;
     const content = document.createElement("div");
     if (actions) content.className = "tw-all-settings-actions";
     for (const node of nodes2.filter(Boolean)) content.append(node);
@@ -81652,11 +81971,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const tabs = document.createElement("nav");
     tabs.id = "tw-all-tabs";
     for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
-      const button = document.createElement("button");
-      button.dataset.tab = name;
-      button.textContent = label;
-      button.addEventListener("click", () => setTab(name));
-      tabs.append(button);
+      const button2 = document.createElement("button");
+      button2.dataset.tab = name;
+      button2.textContent = label;
+      button2.addEventListener("click", () => setTab(name));
+      tabs.append(button2);
     }
     const survey = document.createElement("section");
     survey.className = "tw-all-page";
@@ -81673,6 +81992,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const automation = servicePanel();
     map.append(createTitanMapSettings());
     map.append(createGiftBoxSettings());
+    map.append(veinMapPanel());
     map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
