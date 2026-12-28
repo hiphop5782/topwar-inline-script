@@ -466,7 +466,7 @@ export function createGatherFacility(env = globalThis) {
       deadline=now()+left*1000;
     }
     // The title and the action row may be populated on different frames.
-    let selected, diagnostic, previous;
+    let selected, diagnostic, previous, stationSeen=false;
     for(let attempt=0;attempt<20;attempt++){
       safe();
       if(!visible(popup.node))throw Error('오딘 시설 창이 닫혔습니다');
@@ -475,27 +475,30 @@ export function createGatherFacility(env = globalThis) {
         const button=n.getComponent?.(env.cc.Button);
         if(!button)continue;
         const words=labels(n);
+        const station=[...words,words.join(''),[...words].reverse().join('')].some(w=>/^주둔채집(?:하기|시작)?$/.test(w));
+        stationSeen ||= station;
         const events=button.clickEvents||[];
         const active=button.interactable!==false&&button.enabled!==false&&button.enabledInHierarchy!==false;
         const names=events.map(e=>e.handler+'('+String(e.customEventData??'').slice(0,8)+')');
         rows.push((active?'':'비활성 ')+n.name+' '+words.join('/').slice(0,30)+' '+names.join(','));
         if(!active||words.some(w=>/공격|건설|건축|구매|철거|회수|취소|가속|집결|약탈|수령|보상/.test(w)))continue;
-        const exact=words.some(w=>/^(?:채집(?:하기|시작|하러가기|파견)?|자원채집|시설채집|gather(?:ing)?|采集|採集)$/i.test(w));
-        const explicit=events.filter(e=>/^(?:on)?(?:btn)?(?:gather|gathering|startGather|collectResource|resourceCollect)(?:btn)?(?:click)?$/i.test(e.handler));
+        const exact=station||words.some(w=>/^(?:채집(?:하기|시작|하러가기|파견)?|자원채집|시설채집|gather(?:ing)?|采集|採集)$/i.test(w));
+        const explicit=events.filter(e=>/^(?:on)?(?:btn)?(?:gather|gathering|stationGather|garrisonGather|startGather|collectResource|resourceCollect)(?:btn)?(?:click)?$/i.test(e.handler));
         const actions=events.filter(e=>e.handler&&!/^(?:on)?(?:playSound|clickSound|playClickSound|buttonSound)$/i.test(e.handler));
         const event=explicit.length===1?explicit[0]:exact&&actions.length===1?actions[0]:null;
         if(!event||/buy|purchase|build|createTower|recall|remove|destroy|reward|rally|speedup|cancel/i.test(event.handler))continue;
         if(/attack/i.test(event.handler)&&!(event.handler==='onAttackBtnClick'&&String(event.customEventData)==='0'&&exact))continue;
         if(!exact&&words.length&&!words.some(w=>/채집|gather/i.test(w)))continue;
         if(events.filter(e=>e.handler===event.handler&&String(e.customEventData??'')===String(event.customEventData??'')).length!==1)continue;
-        candidates.push({node:n,event});
+        candidates.push({node:n,event,station});
       }
-      const match=candidates.length===1?candidates[0]:null;
+      const eligible=stationSeen?candidates.filter(c=>c.station):attempt>=6?candidates:[];
+      const match=eligible.length===1?eligible[0]:null;
       if(match&&previous?.node===match.node&&previous.event.handler===match.event.handler){
         selected=match;break;
       }
       previous=match;
-      diagnostic='오딘 채집 후보 '+candidates.length+'개 · '+(rows.join(' | ')||'버튼 없음 · '+labels(popup.node).join(' ')).slice(0,440);
+      diagnostic=(stationSeen?'오딘 주둔 채집 후보 ':'오딘 채집 후보 ')+eligible.length+'개 · '+(rows.join(' | ')||'버튼 없음 · '+labels(popup.node).join(' ')).slice(0,440);
       await wait(150);
     }
     if(!selected){
@@ -510,7 +513,8 @@ export function createGatherFacility(env = globalThis) {
     if(managed&&before.used>=before.max){await dismiss(popup);return false;}
     if (before.used >= before.max) throw Error('빈 대열 대기');
     const event = selected.event;
-    managed?.report('오딘 시설 선택 · 병력 설정 열기');
+    message=selected.station?'오딘 주둔 채집 · 병력 설정 열기':'오딘 시설 선택 · 병력 설정 열기';
+    managed?.report(message);
     emitButton(selected.node, event.handler, String(event.customEventData ?? ''));
     const panel = await until(() => read('BattleEmPanel'), '오딘 채집 병력 설정 화면 확인 실패');
     await until(() => {

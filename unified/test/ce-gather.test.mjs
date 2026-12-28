@@ -43,7 +43,7 @@ function fixture({ mode="", managed=false, empty=false, noEstimate=false, instan
       Component: { EventHandler: { emitEvents(events) {
         const handler = events[0].handler; actions.push(handler);
         if (handler === 'onOpenChat') openChat();
-        else if (handler === 'onGather') {
+        else if (handler === 'onGather'||handler==='onStationClick') {
           const popup = root.children.find(n => n.name === 'tower'); remove(popup);
           const tips = { type: 'MarchBattleTipsComponent', collectTimeNode: { activeInHierarchy: false },
             collectTimeLabel: { string: managed&&!noEstimate?'00:50:00':'' },marchTimeLabel:{string:'00:01:00'} };
@@ -79,6 +79,11 @@ function fixture({ mode="", managed=false, empty=false, noEstimate=false, instan
           btn._components[0].clickEvents=[{handler:'onAttackBtnClick',customEventData:'1'}];
         }
         popup.node=node('tower',[popup],mode==='duplicate'?[btn,button('other','onGather','채집')]:[btn]);
+        if(mode==='station'||mode==='disabled'){
+          const station=button('station','onStationClick','주둔 채집');
+          station._components[0].interactable=mode!=='disabled';
+          popup.node.children.push(station);
+        }
         root.children.push(popup.node);
       }
     }
@@ -149,4 +154,18 @@ for(const mode of ['duplicate','attack'])test('standalone CE stops safely and re
   assert.equal(f.dispatched(),0);
   assert.match(f.api.state().message,mode==='duplicate'?/후보 2개/:/onAttackBtnClick/);
   assert.equal(f.actions.filter(x=>x==='onOpenChat').length,1);
+});
+
+for(const managed of [false,true])test('prefer 주둔 채집 over ordinary gather, managed='+managed,async()=>{
+  const f=fixture({managed,mode:'station'});
+  if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});
+  else await f.api.start();
+  assert.equal(f.actions.includes('onGather'),false);
+  assert.equal(f.actions.filter(x=>x==='onStationClick').length,managed?4:1);
+  assert.equal(f.dispatched(),managed?4:1);
+});
+test('disabled stationing never redirects to ordinary gathering',async()=>{
+  const f=fixture({mode:'disabled'});await f.api.start();
+  assert.equal(f.dispatched(),0);
+  assert.match(f.api.state().message,/주둔 채집 후보 0/);
 });

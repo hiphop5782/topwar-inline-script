@@ -74987,7 +74987,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         deadline = now() + left * 1e3;
       }
-      let selected, diagnostic, previous;
+      let selected, diagnostic, previous, stationSeen = false;
       for (let attempt = 0; attempt < 20; attempt++) {
         safe();
         if (!visible(popup.node)) throw Error("오딘 시설 창이 닫혔습니다");
@@ -74996,28 +74996,31 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const button2 = n.getComponent?.(env.cc.Button);
           if (!button2) continue;
           const words = labels4(n);
+          const station = [...words, words.join(""), [...words].reverse().join("")].some((w) => /^주둔채집(?:하기|시작)?$/.test(w));
+          stationSeen ||= station;
           const events = button2.clickEvents || [];
           const active2 = button2.interactable !== false && button2.enabled !== false && button2.enabledInHierarchy !== false;
           const names = events.map((e) => e.handler + "(" + String(e.customEventData ?? "").slice(0, 8) + ")");
           rows.push((active2 ? "" : "비활성 ") + n.name + " " + words.join("/").slice(0, 30) + " " + names.join(","));
           if (!active2 || words.some((w) => /공격|건설|건축|구매|철거|회수|취소|가속|집결|약탈|수령|보상/.test(w))) continue;
-          const exact = words.some((w) => /^(?:채집(?:하기|시작|하러가기|파견)?|자원채집|시설채집|gather(?:ing)?|采集|採集)$/i.test(w));
-          const explicit = events.filter((e) => /^(?:on)?(?:btn)?(?:gather|gathering|startGather|collectResource|resourceCollect)(?:btn)?(?:click)?$/i.test(e.handler));
+          const exact = station || words.some((w) => /^(?:채집(?:하기|시작|하러가기|파견)?|자원채집|시설채집|gather(?:ing)?|采集|採集)$/i.test(w));
+          const explicit = events.filter((e) => /^(?:on)?(?:btn)?(?:gather|gathering|stationGather|garrisonGather|startGather|collectResource|resourceCollect)(?:btn)?(?:click)?$/i.test(e.handler));
           const actions = events.filter((e) => e.handler && !/^(?:on)?(?:playSound|clickSound|playClickSound|buttonSound)$/i.test(e.handler));
           const event2 = explicit.length === 1 ? explicit[0] : exact && actions.length === 1 ? actions[0] : null;
           if (!event2 || /buy|purchase|build|createTower|recall|remove|destroy|reward|rally|speedup|cancel/i.test(event2.handler)) continue;
           if (/attack/i.test(event2.handler) && !(event2.handler === "onAttackBtnClick" && String(event2.customEventData) === "0" && exact)) continue;
           if (!exact && words.length && !words.some((w) => /채집|gather/i.test(w))) continue;
           if (events.filter((e) => e.handler === event2.handler && String(e.customEventData ?? "") === String(event2.customEventData ?? "")).length !== 1) continue;
-          candidates.push({ node: n, event: event2 });
+          candidates.push({ node: n, event: event2, station });
         }
-        const match = candidates.length === 1 ? candidates[0] : null;
+        const eligible = stationSeen ? candidates.filter((c) => c.station) : attempt >= 6 ? candidates : [];
+        const match = eligible.length === 1 ? eligible[0] : null;
         if (match && previous?.node === match.node && previous.event.handler === match.event.handler) {
           selected = match;
           break;
         }
         previous = match;
-        diagnostic = "오딘 채집 후보 " + candidates.length + "개 · " + (rows.join(" | ") || "버튼 없음 · " + labels4(popup.node).join(" ")).slice(0, 440);
+        diagnostic = (stationSeen ? "오딘 주둔 채집 후보 " : "오딘 채집 후보 ") + eligible.length + "개 · " + (rows.join(" | ") || "버튼 없음 · " + labels4(popup.node).join(" ")).slice(0, 440);
         await wait2(150);
       }
       if (!selected) {
@@ -75038,7 +75041,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       if (before.used >= before.max) throw Error("빈 대열 대기");
       const event = selected.event;
-      managed?.report("오딘 시설 선택 · 병력 설정 열기");
+      message = selected.station ? "오딘 주둔 채집 · 병력 설정 열기" : "오딘 시설 선택 · 병력 설정 열기";
+      managed?.report(message);
       emitButton(selected.node, event.handler, String(event.customEventData ?? ""));
       const panel = await until(() => read3("BattleEmPanel"), "오딘 채집 병력 설정 화면 확인 실패");
       await until(() => {
