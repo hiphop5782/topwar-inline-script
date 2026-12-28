@@ -512,9 +512,19 @@ export function createGatherFacility(env = globalThis) {
       if (visible(record.filterPanel)) { safe(); record.filterToggleClick(); }
     }
     await wait(400);safe();
+    const components=sceneNodes(env,record.node).flatMap(n=>n._components||[]);
+    const views=components.filter(c=>typeof c.scrollToTop==='function');
+    const view=views.length===1?views[0]:views.find(v=>v.content &&
+      sceneNodes(env,v.content).some(n=>n._components?.some(c=>env.cc.js.getClassName(c)==='AllianceRecordChatCell')));
+    if(view){
+      view.stopAutoScroll?.();
+      view.scrollToTop(0,false);
+      await wait(350);safe();
+    }
     const chatStarted=now();
+    let previous='', stableSince=chatStarted;
     const target = await until(() => {
-      const rows = sceneNodes(env, record.node).flatMap(n => n._components || [])
+      const rows = sceneNodes(env, record.node).reverse().flatMap(n => n._components || [])
         .filter(c => env.cc.js.getClassName(c) === 'AllianceRecordChatCell');
       const choices=[];
       for (const cell of rows) {
@@ -529,13 +539,23 @@ export function createGatherFacility(env = globalThis) {
         const serverId = Number(env.TOPWAR.range?.()?.k);
         if (!(serverId > 0)) throw Error('현재 서버 확인 실패');
         if(used.has([serverId,Number(positions[0]._targetX),Number(positions[0]._targetY)].join(':')))continue;
-        const time=eventTime([cell._data,cell.data,cell._itemData,cell._msg,cell.msg,cell._record,cell],
-          ['sendTime','createTime','msgTime','timestamp','time','send_time','create_time','recordTime']);
-        choices.push({x:Number(positions[0]._targetX),y:Number(positions[0]._targetY),serverId,position:positions[0],time});
+        const box=cell.node.getBoundingBoxToWorld?.();
+        const top=box ? box.y+(box.height||0) : undefined;
+        choices.push({x:Number(positions[0]._targetX),y:Number(positions[0]._targetY),serverId,
+          position:positions[0],top,node:cell.node});
       }
-      const newest=[...choices,...network].sort((a,b)=>b.time-a.time)[0];
-      if(newest&&(choices.length||now()-chatStarted>=1800))return newest;
-      return (managed||used.size)&&now()-chatStarted>=1800?'EMPTY':null;
+      if(choices.length){
+        // Cocos world Y increases upwards. Without geometry retain forward sibling order.
+        if(choices.every(c=>Number.isFinite(c.top))) choices.sort((a,b)=>b.top-a.top);
+        else if(choices.every(c=>c.node.parent===choices[0].node.parent && Number.isFinite(c.node.y)))
+          choices.sort((a,b)=>b.node.y-a.node.y);
+        const signature=choices.map(coordinate).join('|');
+        if(previous!==signature){previous=signature;stableSince=now();}
+        return now()-stableSince>=450?choices[0]:null;
+      }
+      previous='';
+      if(now()-chatStarted<1800)return null;
+      return network[0]||((managed||used.size)?'EMPTY':null);
     }, '현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다');
     if(target==='EMPTY'){
       safe(); chat.closeClick();
@@ -1405,7 +1425,7 @@ export function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ version:"0.3.29", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.30", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

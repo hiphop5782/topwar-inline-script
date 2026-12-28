@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ own=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let skipped=own==='march'?1:0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
@@ -39,8 +39,18 @@ function fixture({ own=false, dated=false, lateShort=false,preview=false, occupi
       for(const x of (dated?[107,106,105,104]:[104,105,106,107])){
         const c={type:'AllianceRecordChatCell',_data:dated?{sendTime:(started-1000*x)/1000}:null};
         c.node=node('recordCell',[c,{...position,_targetX:x}],[label('오딘 채집 시설 건설 메시지')]);
+        c.node.getBoundingBoxToWorld=()=>({y:(108-x)*80,height:80});
         record.node.children.unshift(c.node);
       }
+    }
+    if(multiple)cell.node.getBoundingBoxToWorld=()=>({y:320,height:80});
+    if(scroll){
+      const rows=record.node.children.splice(0);
+      record.node.children.push(rows[0]);
+      record.node._components.push({type:'ScrollView',scrollToTop(duration){
+        assert.equal(duration,0);
+        record.node.children=rows;
+      }});
     }
     const header = { type: 'TLChatHeadListPrefab', currChannel: 5,
       onClickSubToggle(e, channel) { assert.equal(channel, '98'); this.currChannel = Number(channel); } };
@@ -189,7 +199,7 @@ function fixture({ own=false, dated=false, lateShort=false,preview=false, occupi
       }
     }
   };
-  if(managed)env.TOPWAR_FACILITY_901={recent:()=>[0,1,2,3].map(i=>({serverId:123,x:104+i,y:105,type:20})),note(){}};
+  if(managed)env.TOPWAR_FACILITY_901={recent:()=>[0,1,2,3].map(i=>({serverId:123,x:104+i,y:105,type:20,createTime:scroll?started-5000+i*1000:undefined})),note(){}};
   api = createGatherFacility(env);
   { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if(stopAfterFirst&&dispatched===1&&ms===650)api.stop();if (clock - started > 90000) api.stop(ambiguous||full?'사용자 중지':api.state().message); cb(); }, ms); }
   return { api, actions, tap:i=>env.tap(i), dispatched: () => dispatched };
@@ -403,6 +413,12 @@ for(const managed of [false,true])for(const own of ['return','march'])test('skip
 });
 test('newest dated Odin messages win over reversed hierarchy and undated 901',async()=>{
  const f=fixture({mode:'defense',multiple:true,occupied:2,managed:true,dated:true});
+ await f.api.fillOdin(new AbortController().signal,()=>{});
+ assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105]);
+});
+
+test('scroll to top and prefer highest visual row over newer 901 entries',async()=>{
+ const f=fixture({mode:'defense',multiple:true,occupied:2,managed:true,scroll:true});
  await f.api.fillOdin(new AbortController().signal,()=>{});
  assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105]);
 });
