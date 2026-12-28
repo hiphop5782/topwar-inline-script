@@ -9,12 +9,12 @@
     const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
     const number = value => {const out = new Uint8Array(4); new DataView(out.buffer).setUint32(0, value); return out;};
     const concat = (...parts) => {const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) {out.set(p, at); at += p.length;} return out;};
-    async function save(data, {filename = 'topwar-character.twchar', onProgress = () => {}, picker = window.showSaveFilePicker, asBlob = false, publicKeyUrl = endpoint} = {}) {
+    async function save(data, {filename = 'topwar-character.twchar', onProgress = () => {}, picker = window.showSaveFilePicker, publicKeyUrl = endpoint} = {}) {
         if (!data) throw Error('저장할 조사 결과가 없습니다.');
         if (!window.crypto?.subtle) throw Error('암호화 저장을 지원하는 HTTPS 브라우저가 필요합니다.');
         if (!window.TOPWAR_RESULT_EXPORT?.tokens) throw Error('조사 결과 저장 모듈이 없습니다.');
         let writer = null;
-        if (picker && !asBlob) try {
+        if (picker) try {
             const handle = await picker.call(window, {suggestedName: filename, types: [{description: 'TopWar 캐릭터 조사 파일', accept: {'application/octet-stream': ['.twchar']}}]});
             writer = await handle.createWritable();
         } catch (e) {if (e.name === 'AbortError') throw e; if (!['SecurityError', 'NotAllowedError', 'TypeError'].includes(e.name)) throw e;}
@@ -56,7 +56,6 @@
             }
             if (buffer) await flush();
             await frame(new Uint8Array(), true); // Authenticated terminator detects truncated files, including exact frame boundaries.
-            if (asBlob) return new Blob(parts, {type:'application/octet-stream'});
             if (writer) await writer.close();
             else {
                 const url = URL.createObjectURL(new Blob(parts, {type: 'application/octet-stream'})), a = document.createElement('a');
