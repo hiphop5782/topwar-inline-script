@@ -521,15 +521,53 @@ export function createGatherFacility(env = globalThis) {
           fitted={troops,travel,collect,left:left()};
           break;
         }
-        const minus=controls().filter(({n,e})=>
-          !/delete|remove|kick|recall|dismiss|buy|attack/i.test(n.name+' '+e.handler)&&
-          (/army|troop|soldier|unit/i.test(n.name+' '+e.handler)&&/minus|decrease|reduce|subtract|subBtn/i.test(n.name+' '+e.handler)||
-          labels(n).some(w=>/^[-−－]$/.test(w))&&/minus|decrease|reduce|subtract|sub/i.test(e.handler)));
-        if(!minus.length||++steps>250)fail('병력 감소 버튼 미확인 · '+troops+'명 · '+controls().map(b=>b.n.name+'/'+b.e.handler).join(', ').slice(0,220));
-        report('주둔 채집 '+troops+'명 · 예상 '+Math.round(collect/60)+'분 / 목표 '+Math.round(goal/60)+'분 · 조절 중');
-        press(minus[minus.length-1]);
-        await wait(220);check();
-        if(count()>=troops)fail('병력 감소 미확인 · '+troops+'명');
+        const seenSlots=controls().filter(({n,e})=>{
+          if(n.name!=='TroopsHeadItem'||e.handler!=='onItemClick')return false;
+          for(let p=n.parent;p&&p!==panel.node;p=p.parent)if(/hero|preset/i.test(p.name))return false;
+          return !sceneNodes(env,n).some(child=>child.name==='levelHero');
+        });
+        const params=panel.getBattleParams();
+        const units=(params?.armyListNew||[]).map(u=>Number(u.armyNum)).filter(n=>n>0);
+        const extra=Number(params?.extraArmy?.armyNum||0);
+        if(extra>0&&seenSlots.length===units.length+1)units.push(extra);
+        const slots=seenSlots.map(slot=>{
+          const n=slot.n;
+          const num=sceneNodes(env,n).find(child=>/^(num|armyNum|unitNum|count)$/i.test(child.name));
+          const text=num&&labels(num).find(w=>/^[x×]?\d[\d,]*$/i.test(w));
+          const data=(n._components||[]).map(c=>c._data?.armyNum??c._itemData?.armyNum??c.armyNum).find(v=>v!=null);
+          let size=Number(text?text.replace(/[^\d]/g,''):data);
+          if(!Number.isInteger(size)&&units.length===seenSlots.length&&new Set(units).size===1)size=units[0];
+          return {...slot,size};
+        }).filter(v=>Number.isInteger(v.size)&&v.size>0);
+        const total=slots.reduce((sum,v)=>sum+v.size,0);
+        if(!slots.length||slots.length>9||(total!==troops&&total!==troops-extra)){
+          const detail=seenSlots[0]&&sceneNodes(env,seenSlots[0].n).map(n=>n.name).slice(0,18).join(',');
+          fail('병력 슬롯 확인 필요 · '+slots.length+'/'+seenSlots.length+'칸 · '+total+'/'+troops+'명 · '+(detail||'슬롯 없음'));
+        }
+        // At most 512 combinations. Recompute from the actual timer after every removal.
+        let best;
+        for(let mask=0;mask<(1<<slots.length);mask++){
+          const remaining=troops-slots.reduce((sum,v,i)=>sum+((mask>>i)&1?v.size:0),0);
+          if(remaining<minimum||remaining>cap)continue;
+          const error=Math.abs(collect*remaining/troops-goal);
+          if(!best||error<best.error)best={mask,error,remaining};
+        }
+        if(!best)fail('슬롯 단위 편성 불가 · 목표 '+minimum+'~'+cap+'명 · '+slots.map(v=>v.size).join('/'));
+        if(!best.mask){
+          fitted={troops,travel,collect,left:left()};
+          break;
+        }
+        if(++steps>9)fail('병력 슬롯 재확인 필요');
+        const remove=slots.find((v,i)=>best.mask&(1<<i));
+        report('주둔 채집 '+troops+'명 → '+best.remaining+'명 · '+remove.size+'명 슬롯 해제');
+        press(remove);
+        let updated=false;
+        for(let i=0;i<16;i++){
+          await wait(150);check();
+          const current=count(),next=timing().collect;
+          if(current===troops-remove.size&&next>0&&next<collect){updated=true;break;}
+        }
+        if(!updated)fail('슬롯 해제 결과 미확인 · '+troops+'→'+count()+'명 · '+collect+'→'+timing().collect+'초');
       }
       check();
       const current=marches();

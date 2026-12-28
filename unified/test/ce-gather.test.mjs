@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ mode="", free=105, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ mode="", free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -40,7 +40,7 @@ function fixture({ mode="", free=105, managed=false, empty=false, noEstimate=fal
   const env = {
     Date: { now: () => clock }, setTimeout(callback, ms) { clock += ms; queueMicrotask(callback); },
     cc: { Button: 'Button', js: { getClassName: c => c.type }, director: { getScene: () => root },
-      Component: { EventHandler: { emitEvents(events) {
+      Component: { EventHandler: { emitEvents(events,evt) {
         const handler = events[0].handler; actions.push(handler);
         if (handler === 'onOpenChat') openChat();
         else if(handler==='onStationClick'&&mode==='defense'){
@@ -52,12 +52,26 @@ function fixture({ mode="", free=105, managed=false, empty=false, noEstimate=fal
           remove(root.children.find(n=>n.name==='DefensePanel'));
           const tips={type:'MarchBattleTipsComponent',collectTimeLabel:{string:'12:00:00'},marchTimeLabel:{string:'00:00:30'}};
           panel={type:'BattleEmPanel',fightNode:button('fight','StartFight'),getBattleParams:()=>panel.params,tips};
-          panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),button('armyMinus','onMinus','-'),panel.fightNode]);
+          const slots=sizes.map((size,i)=>{
+            const slot=button('TroopsHeadItem','onItemClick');
+            const num=label(String(size));num.name='num';slot.children.push(num);slot.index=i;
+            return slot;
+          });
+          const hero=button('TroopsHeadItem','onItemClick');
+          hero.parent=node('heroParent');
+          panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),...slots,hero,panel.fightNode]);
           root.children.push(panel.node);
         }
-        else if(handler==='quickGather')panel.params={armyListNew:[{armyNum:120}]};
-        else if(handler==='onMinus'){
-          const n=--panel.params.armyListNew[0].armyNum;
+        else if(handler==='quickGather'){
+          panel.params={armyListNew:sizes.map((armyNum,pos)=>({armyNum,pos}))};
+          panel.tips.collectTimeLabel.string=sizes[0]===38?'34:12:00':'12:00:00';
+        }
+        else if(handler==='onItemClick'){
+          const slot=evt.target;
+          assert.ok(panel.params.armyListNew[slot.index]?.armyNum>0,'must be occupied troop slot');
+          if(frozen)return;
+          panel.params.armyListNew[slot.index].armyNum=0;slot.activeInHierarchy=false;
+          const n=panel.params.armyListNew.reduce((sum,u)=>sum+u.armyNum,0);
           panel.tips.collectTimeLabel.string=String(Math.floor(n/10)).padStart(2,'0')+':'+String(n%10*6).padStart(2,'0')+':00';
         }
         else if (handler === 'onGather'||handler==='onStationClick') {
@@ -204,6 +218,17 @@ test('skip a 10 hour station with fewer than 100 slots',async()=>{
 
 test('reduce excessive duration even when the tower has ample space',async()=>{
   const f=fixture({mode:'defense',free:500});await f.api.start();
-  assert.equal(f.dispatched(),1);assert.ok(f.actions.includes('onMinus'));
+  assert.equal(f.dispatched(),1);assert.ok(f.actions.includes('onItemClick'));
   assert.ok(f.api.state().results[0].collect<=37800);
+});
+
+test('342 troops in nine equal slots keeps three slots for ten hours',async()=>{
+  const f=fixture({mode:'defense',free:500,sizes:Array(9).fill(38)});await f.api.start();
+  assert.equal(f.actions.filter(a=>a==='onItemClick').length,6);
+  assert.equal(f.api.state().results[0].troops,114);
+});
+test('unconfirmed slot removal does not repeat or dispatch',async()=>{
+  const f=fixture({mode:'defense',frozen:true});await f.api.start();
+  assert.equal(f.actions.filter(a=>a==='onItemClick').length,1);
+  assert.equal(f.dispatched(),0);
 });
