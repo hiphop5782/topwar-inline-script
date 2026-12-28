@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.20
+// @version      0.3.21
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -75628,7 +75628,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.21", running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -78058,7 +78058,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
     .tw-gather-facility [hidden]{display:none!important}
   </style>
-    <button type="button" data-run aria-pressed="false">자동채집 시작 (0.3.20)</button>
+    <button type="button" data-run aria-pressed="false">자동채집 준비</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button2 = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
     button2.addEventListener("click", () => {
@@ -78071,12 +78071,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
-      button2.textContent = s.running ? "중지 (0.3.20)" : "자동채집 시작 (0.3.20)";
+      button2.textContent = (s.running ? "중지" : "자동채집 시작") + " (" + (s.version || "구버전 중복 실행") + ")";
       button2.setAttribute("aria-pressed", String(s.running));
       const names = { 5: "석유", 7: "식량", 20: "오딘" };
       const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";
       status.textContent = checked ? checked + "\n" + s.message : s.message;
-      status.hidden = !s.running && s.message === "준비";
+      if (!s.version) status.textContent = "구버전 채집 기능이 먼저 로드됐습니다. 올인원 UI와 Loader 중 하나만 켜세요.";
+      status.hidden = !!s.version && !s.running && s.message === "준비";
     }
     const timer2 = setInterval(() => {
       if (!root.isConnected) clearInterval(timer2);
