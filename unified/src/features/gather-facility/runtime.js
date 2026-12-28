@@ -431,7 +431,7 @@ export function createGatherFacility(env = globalThis) {
     expiry=env.setTimeout(()=>{if(active){stopLearning();update('슬롯 학습 시간 종료 · 확인된 위치만 저장');}},180000);
     update('슬롯 위치 학습 · '+goalCount+'명이 남을 때까지 병력을 1초 간격으로 한 칸씩 눌러 주세요. 다음 실행부터 적용됩니다.');
   }
-  let managed=null,slotReport='',fullSkipped=0;
+  let managed=null,slotReport='',fullSkipped=0,shortSkipped=0;
   const coordinate=t=>[t.serverId,t.x,t.y].join(':');
   async function runCE(used,firstWorldReady=false) {
     if(!firstWorldReady){
@@ -887,11 +887,15 @@ export function createGatherFacility(env = globalThis) {
         Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
     }), '오딘 시설 팝업 위치 확인 실패');
     let deadline;
+    const minimumFor=seconds=>Math.ceil(Math.min(36000,Math.max(0,seconds))*100/36000);
+    const insufficient=c=>c&&(c.used>=c.max||(deadline&&c.max-c.used<minimumFor((deadline-now())/1000)));
     const skipFull=async capacity=>{
       message='오딘 ('+target.x+','+target.y+') · 부대 용량 '+capacity.used+'/'+capacity.max+' · 만석 건너뜀';
+      const free=capacity.max-capacity.used;
+      if(free>0)message='주둔 여유 '+free+'명 · 목표 최소 '+minimumFor((deadline-now())/1000)+'명 · 다음 시설 확인';
       managed?.report(message);
       await dismiss(popup);
-      fullSkipped++;
+      if(free>0)shortSkipped++;else fullSkipped++;
       return true;
     };
     await wait(350);safe();
@@ -915,6 +919,7 @@ export function createGatherFacility(env = globalThis) {
       const left=timer([popup],['timeLeftLabel','leftTimeLabel','remainTimeLabel','countDownLabel','labEndTime'])??labeledTime(labels(popup.node),/^(?:시설)?(?:남은시간|잔여시간|남은기간)/);
       if(left!=null)deadline=now()+left*1000;
     }
+    if(insufficient(capacity))return skipFull(capacity);
     // The title and the action row may be populated on different frames.
     const existingDefense=stationDialog(new Set(),popup.node);
     let selected, diagnostic, previous, stationSeen=false;
@@ -967,7 +972,7 @@ export function createGatherFacility(env = globalThis) {
     message=selected?.station?'오딘 주둔 채집 · 병력 설정 열기':'오딘 시설 선택 · 병력 설정 열기';
     managed?.report(message);
     const refreshed=previewCapacity(popup.node);
-    if(refreshed&&refreshed.used>=refreshed.max)return skipFull(refreshed);
+    if(insufficient(refreshed))return skipFull(refreshed);
     const beforeDefense=new Set(sceneNodes(env));
     if(selected)emitButton(selected.node, event.handler, String(event.customEventData ?? ''));
     let panel,defense;
@@ -979,18 +984,38 @@ export function createGatherFacility(env = globalThis) {
         const dialog=existingDefense?stationDialog(new Set(),popup.node):stationDialog(beforeDefense);
         if(dialog){
           const secondsLeft=deadline?Math.floor((deadline-now())/1000):36000;
-          const minimum=Math.ceil(Math.min(36000,secondsLeft)*100/36000);
+          const minimum=minimumFor(secondsLeft);
           if(dialog.free<minimum||secondsLeft<=5){
-            message='주둔 여유 '+dialog.free+'명 · 목표 최소 '+minimum+'명 · 시설 건너뜀';
-            {
-              if(managed)managed.report(managed.reason=message);
-              if(!dialog.free)fullSkipped++;
-              const parent=dialog.root;
-              const closer=sceneNodes(env,parent).find(n=>n.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>/^(?:on)?(?:btn)?close(?:btn)?(?:click)?$/i.test(e.handler)));
-              const e=closer?.getComponent(env.cc.Button).clickEvents.find(e=>/close/i.test(e.handler));
-              if(e){emitButton(closer,e.handler,String(e.customEventData??''));await wait(400);if(!visible(parent))return true;}
+            message='주둔 여유 '+dialog.free+'명 · 목표 최소 '+minimum+'명 · 창 닫는 중';
+            managed?.report(message);
+            if(existingDefense)await dismiss(popup);
+            else {
+              const scene=env.cc.director.getScene();
+              const opened=()=>sceneNodes(env).includes(dialog.n);
+              for(let root=dialog.root;root&&root!==scene&&!beforeDefense.has(root);root=root.parent){
+                const owner=(root._components||[]).find(c=>c.ownerDialogFrame&&typeof c.close==='function');
+                const closers=sceneNodes(env,root).flatMap(n=>{
+                  const b=n.getComponent?.(env.cc.Button);
+                  if(!b||b.interactable===false||b.enabled===false)return [];
+                  return (b.clickEvents||[]).filter(e=>/^(?:on)?(?:btn)?(?:close|back)(?:btn)?(?:click)?$/i.test(e.handler)).map(e=>({n,e}));
+                });
+                safe();
+                if(owner){owner.close();break;}
+                if(closers.length===1){
+                  const {n,e}=closers[0];
+                  emitButton(n,e.handler,String(e.customEventData??''));break;
+                }
+                if(/(?:Panel|Popup|Pop|Dialog|Prefab)(?:New)?$/i.test(root.name)&&env.TOPWAR_NAV?.closeSalePanelByName){
+                  await env.TOPWAR_NAV.closeSalePanelByName(root.name,{timeout:3000});break;
+                }
+              }
+              for(let k=0;k<24&&opened();k++){await wait(150);safe();}
+              if(opened())throw Object.assign(Error(message+' · 방어창 닫기 미확인'),{facilityBlocked:true});
+              if(visible(popup.node)&&sceneNodes(env).includes(popup.node))await dismiss(popup);
             }
-            throw Object.assign(Error(message),{facilityBlocked:true});
+            if(dialog.free<=0)fullSkipped++;else shortSkipped++;
+            message='정원 부족 · 다음 시설 확인';
+            return true;
           }
           if(dialog.n.getComponent(env.cc.Button).interactable!==false){
             defense=dialog;
@@ -1161,7 +1186,7 @@ export function createGatherFacility(env = globalThis) {
   }
   const learnedTypes = new Map();
   async function fillAvailable(free,offset,report,worldReady){
-    fullSkipped=0;
+    fullSkipped=shortSkipped=0;
     const used=new Set(),limit=free.max-free.used;
     const sent=()=>results.length-offset;
     while(sent()<limit){
@@ -1179,7 +1204,7 @@ export function createGatherFacility(env = globalThis) {
       }
     }
     const estimated=results.slice(offset).filter(r=>r.collect==null).length;
-    return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(fullSkipped?' · 만석 '+fullSkipped+'곳 제외':'')+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||'추가 파견 가능 시설 미확인'):'');
+    return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(fullSkipped?' · 만석 '+fullSkipped+'곳 제외':'')+(shortSkipped?' · 정원 부족 '+shortSkipped+'곳 제외':'')+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||'추가 파견 가능 시설 미확인'):'');
   }
   async function run() {
     safe();
@@ -1328,7 +1353,7 @@ export function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ version:"0.3.27", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.28", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

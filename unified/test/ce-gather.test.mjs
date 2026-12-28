@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let skipped=0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
@@ -55,8 +55,15 @@ function fixture({ preview=false, occupied=0,stopAfterFirst=false,multiple=false
         if (handler === 'onOpenChat') openChat();
         else if(handler==='onStationClick'&&mode==='defense'){
           remove(root.children.find(n=>n.name==='tower'));
-          const r=node('DefensePanel',[],[label('3레벨 정제'),label('유닛 수량 '+(2500-free)+'/2500'),button('defend','onDefend','방어'),button('trash','kick','삭제')]);
-          r.children.forEach(n=>n.parent=r);root.children.push(r);
+          const r=node('DefensePanel',[],[label('3레벨 정제'),label('유닛 수량 '+(lateShort&&!skipped?2476:2500-free)+'/2500'),button('defend','onDefend','방어'),button('trash','kick','삭제')]);
+          r.children.forEach(n=>n.parent=r);
+          if(lateShort&&!skipped){
+            const outer=node('DialogShell',[],[r,button('X','onCloseBtnClick')]);
+            r.parent=outer;root.children.push(outer);
+          }else root.children.push(r);
+        }
+        else if(handler==='onCloseBtnClick'){
+          skipped++;remove(root.children.find(n=>n.name==='DialogShell'));
         }
         else if(handler==='onDefend'){
           remove(root.children.find(n=>n.name==='DefensePanel'));
@@ -150,7 +157,7 @@ function fixture({ preview=false, occupied=0,stopAfterFirst=false,multiple=false
         return { ok: true, source: 'network901' };
       },
       clickCanvasCenter() {
-        const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:mode==='defense'?'10:00:30':'01:00:00'}, ownerDialogFrame: {},
+        const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:(lateShort||preview==='short')&&!skipped?'08:40:00':mode==='defense'?'10:00:30':'01:00:00'}, ownerDialogFrame: {},
           _tileInfo: { type: 24, tileX: 104+skipped+((managed||multiple)?dispatched:0), tileY: 105, serverId: 123 } };
         const btn=button('gather', 'onGather', mode==='late'?'채집하기':'채집');
         if(mode==='late'){
@@ -171,7 +178,7 @@ function fixture({ preview=false, occupied=0,stopAfterFirst=false,multiple=false
           const full=!skipped||preview==='all';
           popup.node.children.push(label('남은 시간: 06:08:42'));
           if(preview==='split')popup.node.children.push(label('부대 용량:'),label(full?'2,500/2,500':'2395/2500'));
-          else popup.node.children.push(label('부대 용량: '+(full?'2500/2500':'2395/2500')));
+          else popup.node.children.push(label('부대 용량: '+(full?(preview==='short'?'2476/2500':'2500/2500'):'2395/2500')));
           popup.close=()=>{actions.push('closeFull');skipped++;remove(popup.node);};
         }
         root.children.push(popup.node);
@@ -371,4 +378,14 @@ test('no station or defense click when all previews are full',async()=>{
   assert.equal(f.actions.filter(a=>a==='closeFull').length,4);
   assert.ok(!f.actions.includes('onStationClick')&&!f.actions.includes('onDefend'));
   assert.match(f.api.state().message,/만석 4곳/);
+});
+
+for(const managed of [false,true])for(const lateShort of [true,false])test('24 free, minimum 87: skip and continue, late='+lateShort+' managed='+managed,async()=>{
+  const f=fixture({mode:'defense',multiple:true,occupied:2,preview:lateShort?false:'short',lateShort,managed});
+  if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
+  assert.deepEqual(f.api.state().results.map(r=>r.x),[105,106],f.api.state().message);
+  assert.equal(f.actions.filter(a=>a==='onDefend').length,2);
+  assert.equal(f.actions.filter(a=>a==='onStationClick').length,lateShort?3:2);
+  assert.equal(f.actions.filter(a=>a===(lateShort?'onCloseBtnClick':'closeFull')).length,1);
+  assert.match(f.api.state().message,/정원 부족 1곳 제외/);
 });
