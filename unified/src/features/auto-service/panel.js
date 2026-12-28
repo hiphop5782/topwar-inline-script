@@ -1,3 +1,4 @@
+import {checkTask,mothership,gathering,shop} from './checks.js';
 import {createVeinTask,learnVeinIcon} from './vein.js';
 import { diagnosticText, marchSummaryParts } from './march-diagnostic.js';
 import { createMonitor } from './monitor.js';
@@ -15,7 +16,17 @@ export function servicePanel(rewardTask) {
   const tasks = [
     { name: '지도먹기', ...installTitanMapAutomation() },
     { name: '상자먹기', ...installGiftBoxAutomation(), timeout:150000 },
-    vein, rewardTask
+    vein,
+    checkTask('메카 모함',signal=>mothership(globalThis,signal)),
+    checkTask('채집',signal=>gathering(globalThis,monitor,signal)),
+    checkTask('상점 미수령',async (signal,report)=>{
+      const result=await shop(globalThis,signal,report);
+      signal.throwIfAborted();
+      const moved=await globalThis.TOPWAR_NAV.goto('WORLD',{timeout:15000});
+      if(!moved?.ok)throw Error('상점 확인 후 월드 복귀 실패');
+      return result;
+    }),
+    rewardTask
   ];
   const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(0,2));
   monitor.register('초능력 광맥',()=>{
@@ -25,7 +36,7 @@ export function servicePanel(rewardTask) {
   });
   const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(tasks,
     busy, globalThis, async (signal, report) => {
-      try { await monitor.survey(signal, report); }
+      try { await monitor.survey(signal, report, true); }
       finally { if (root.isConnected) showSnapshot(); }
       signal.throwIfAborted();
       updateMonitor();
@@ -155,7 +166,7 @@ export function servicePanel(rewardTask) {
       const result=s.results[task.name], active=s.active===task.name && s.enabled;
       const phase=active?'진행 중':result?'최근 결과':s.enabled?'대기':'미실행';
       name.style.color=active?'#72e8bc':'#e2e8f0';
-      const line=result ? phase+' · '+result.status+' · 확인 '+result.confirmed+'건 · 미확인 '+result.unconfirmed+'건' : phase;
+      const line=result ? phase+' · '+result.status+(task.inspection?'':' · 확인 '+result.confirmed+'건 · 미확인 '+result.unconfirmed+'건') : phase;
       if(info.textContent!==line)info.textContent=line;
     }
   }

@@ -74429,8 +74429,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function isFacilityDeployment(env, panel) {
     const nodes2 = sceneNodes(env, panel?.node);
     if (nodes2.some((n) => n._components?.some((c) => env.cc.js.getClassName(c) === "MarchCreatTowerTipsComponent"))) return true;
-    const labels3 = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
-    return labels3.includes("예상건설시간:") && labels3.includes("건설필요자원:");
+    const labels4 = nodes2.flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/\s/g, "")));
+    return labels4.includes("예상건설시간:") && labels4.includes("건설필요자원:");
   }
   function facilityCostConfirmButtons(env) {
     const normalize = (value) => String(value || "").replace(/<[^>]*>/g, "").replace(/\s/g, "");
@@ -74529,7 +74529,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       popup.close();
       await until(() => !read3("NWorldResourcePopup"), "자원 팝업 닫기 실패");
     }
-    async function move(target, scale = 1) {
+    async function move2(target, scale = 1) {
       safe();
       const result = await env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
         serverId: target.serverId,
@@ -74547,7 +74547,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const position = (target) => target.serverId + ":" + target.x + ":" + target.y;
     async function open(target) {
       await closePopup();
-      await move(target);
+      await move2(target);
       const stillFree = () => nearbyCandidates(env.TOPWAR.objects(), target, target.since, now()).some((row) => row.resourceKey === target.resourceKey);
       if (!stillFree()) return null;
       safe();
@@ -74769,7 +74769,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       });
       return true;
     }
-    function labels3(root) {
+    function labels4(root) {
       return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
     }
     async function runCE() {
@@ -74804,7 +74804,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         const building = sceneNodes(env, record.filterPanel).find((n) => {
           const b = n.getComponent?.(env.cc.Button);
-          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels3(n).some((t) => /^(건물|건물메시지)$/.test(t));
+          return b?.interactable !== false && b?.clickEvents?.some((e) => e.handler === "onToggle") && labels4(n).some((t) => /^(건물|건물메시지)$/.test(t));
         });
         if (building) emitButton(building, "onToggle");
         if (visible(record.filterPanel)) {
@@ -74815,7 +74815,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const target = await until(() => {
         const rows = sceneNodes(env, record.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCell");
         for (const cell of rows) {
-          const text2 = labels3(cell.node).join(" ");
+          const text2 = labels4(cell.node).join(" ");
           if (!/오딘/.test(text2) || !/시설/.test(text2)) continue;
           const positions = sceneNodes(env, cell.node).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "AllianceRecordChatCellPosClickEvent" && Number(c.resultLen) === 1 && typeof c.posClick === "function" && c._targetX != null && c._targetY != null && Number.isInteger(Number(c._targetX)) && Number.isInteger(Number(c._targetY)));
           if (positions.length !== 1) continue;
@@ -74831,7 +74831,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       safe();
       chat.closeClick();
       await until(() => !read3("TLChatMainPrefab"), "채팅 닫기 실패");
-      await move(target);
+      await move2(target);
       safe();
       env.TOPWAR.clickCanvasCenter();
       const popup = await until(() => sceneNodes(env).flatMap((n) => n._components || []).find((c) => {
@@ -74840,7 +74840,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }), "오딘 시설 팝업 위치 확인 실패");
       const gather = sceneNodes(env, popup.node).filter((n) => {
         const b = n.getComponent?.(env.cc.Button);
-        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels3(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
+        return b?.interactable !== false && b?.clickEvents?.length === 1 && labels4(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
       });
       if (gather.length !== 1) throw Error("해당 오딘 시설의 채집 버튼을 하나로 확인하지 못했습니다");
       const before = marches();
@@ -74916,7 +74916,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         return "RETURNING_WITHOUT_FACILITY";
       if (march && typeof cell.checkMarchGathering === "function" && cell.checkMarchGathering(march))
         return "GATHERING_WITHOUT_OWN_FACILITY";
-      await move({ x: result.x, y: result.y, serverId: home.serverId });
+      await move2({ x: result.x, y: result.y, serverId: home.serverId });
       const towers = sceneNodes(env).flatMap((n) => n._components || []).filter((c) => env.cc.js.getClassName(c) === "NWorldModelTower");
       for (const tower of towers) {
         const tile = tower._tileInfo;
@@ -74956,7 +74956,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         await closeFacilityList();
         if (completed.size < 3) {
           message = "기지 주변 미보유 자원 확인";
-          await move(home, 0.27);
+          await move2(home, 0.27);
         }
         const targets = completed.size === 3 ? [] : nearbyCandidates(env.TOPWAR.objects(), home, since, now()).filter((target) => {
           const type = types.get(target.itemId);
@@ -75099,11 +75099,277 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return env.TOPWAR_GATHER_FACILITY = api;
   }
 
+  // src/features/auto-service/events.js
+  var visible2 = (n) => n?.activeInHierarchy && n.isValid !== false;
+  var components = (n) => n?._components || [];
+  var lines = (n) => components(n).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]+>/g, "").trim()].filter(Boolean) : []);
+  var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var claim = /^(?:일괄\s*수령|모두\s*받기|전체\s*수령|수령(?:하기)?|보상\s*받기|받기|무료\s*받기|claim(?: all)?|collect(?: all)?|领取|一键领取|受け取る)$/i;
+  var excluded = /구매|결제|광고|충전|₩|\$|purchase|watch ad/i;
+  function readClaims(env, root, excludedNodes = /* @__PURE__ */ new Set()) {
+    const found = [];
+    for (const node of sceneNodes(env, root)) {
+      if (excludedNodes.has(node)) continue;
+      const button2 = node.getComponent?.(env.cc.Button);
+      if (!button2 || button2.enabled === false || button2.interactable === false || button2.enabledInHierarchy === false) continue;
+      const words = sceneNodes(env, node).flatMap(lines);
+      if (!words.some((w) => claim.test(w)) || words.some((w) => excluded.test(w))) continue;
+      const row = node.parent;
+      const local = row && row !== root ? sceneNodes(env, row) : [];
+      const single = local.filter((n) => n.getComponent?.(env.cc.Button)).length === 1;
+      const items = single ? local.flatMap((n) => components(n).flatMap((c) => {
+        const item = c?._itemData ?? c?.itemData;
+        const name = item?.name ?? item?.itemName;
+        if (typeof name !== "string" || !name.trim()) return [];
+        const qty = Number(item.count ?? item.num);
+        return [name + (qty > 0 ? " × " + qty : "")];
+      })) : [];
+      found.push([...new Set(items)].join(", ") || "수령 가능 · 아이템명 미확인");
+    }
+    return found;
+  }
+  async function inspectEvents(env, signal, report, update, pause3 = wait) {
+    const cc2 = env.cc, nav = env.TOPWAR_NAV;
+    const check = () => signal.throwIfAborted();
+    const find2 = () => sceneNodes(env).flatMap(components).find((c) => cc2.js?.getClassName?.(c) === "ActivityComponent");
+    const poll = async (fn, n = 30) => {
+      for (let i = 0; i < n; i++) {
+        check();
+        const v = fn();
+        if (v) return v;
+        await pause3(150);
+      }
+      check();
+      return null;
+    };
+    const entries = sceneNodes(env).filter((n) => n.name === "IconActivityRegular");
+    const button2 = entries.length === 1 && entries[0].getComponent?.(cc2.Button);
+    if (find2() || !button2?.clickEvents?.length || button2.interactable === false) {
+      update("일반 이벤트 입구 미확인", "조사 불가");
+      return;
+    }
+    check();
+    cc2.Component.EventHandler.emitEvents(button2.clickEvents, button2);
+    const panel = await poll(find2, 60);
+    if (!panel) throw Error("이벤트 창 열기 시간 초과");
+    const results = [];
+    const publish = () => update(
+      results.map((r) => "• " + r.name + " · " + r.status).join("\n") || "이벤트 목록 확인 중",
+      results.flatMap((r) => r.claims.map((v) => r.name + " · " + v)).join("\n") || "수령 가능 버튼 미확인"
+    );
+    try {
+      const links = await poll(() => {
+        const group = panel._toggleHandlerByActivityId;
+        const pairs = group instanceof Map ? [...group] : Object.entries(group || {});
+        const active2 = pairs.filter(([, v]) => visible2(v?.toggleComponent?.node));
+        return active2.length ? active2 : null;
+      });
+      if (!links) {
+        update("이벤트 목록 미확인", "조사 불가");
+        return;
+      }
+      const tabs = new Set(links.flatMap(([, v]) => sceneNodes(env, v.toggleComponent.node)));
+      for (const [id, link] of links) {
+        check();
+        if (find2() !== panel) throw Error("이벤트 화면 변경");
+        const toggle = link.toggleComponent;
+        const nodes2 = sceneNodes(env, toggle.node);
+        const name = nodes2.flatMap(lines).find((v) => v.length <= 50 && /[가-힣A-Za-z一-龥]/.test(v) && !/남음|종료까지/.test(v)) || "이벤트 #" + id;
+        const dot = nodes2.some((n) => /red[_-]?(dot|point)|reddotnode/i.test(n.name));
+        const row = { name, claims: [], status: dot ? "알림 · 상세 미확인" : "상세 미확인" };
+        results.push(row);
+        publish();
+        report("이벤트 " + results.length + "/" + links.length + " · " + name);
+        if (!visible2(toggle.node) || toggle.interactable === false) continue;
+        const selected = () => String(panel._curShowActivityId) === String(id);
+        if (!selected()) {
+          if (typeof toggle.check === "function") toggle.check();
+          else toggle.isChecked = true;
+          if (!await poll(selected, 12)) continue;
+        }
+        await pause3(550);
+        check();
+        if (!selected() || find2() !== panel) continue;
+        const body = sceneNodes(env, panel.node).filter((n) => !tabs.has(n));
+        const text2 = body.flatMap(lines);
+        if (text2.some((v) => /^(?:이벤트 종료|이벤트가 종료되었습니다\.?|진행 예정|종료됨|event ended|coming soon)$/i.test(v))) {
+          row.status = "종료 또는 예정";
+          publish();
+          continue;
+        }
+        row.claims = readClaims(env, panel.node, tabs);
+        row.status = row.claims.length ? "수령 가능 버튼 " + row.claims.length + "개" : dot ? "알림 있음 · 수령 여부 미확인" : "수령 버튼 미확인";
+        publish();
+      }
+    } finally {
+      if (!signal.aborted && find2() === panel) {
+        if (typeof panel.close === "function") panel.close();
+        else if (panel.node?.name && sceneNodes(env).filter((n) => n.name === panel.node.name).length === 1)
+          await nav.closeSalePanelByName?.(panel.node.name, { timeout: 3e3 });
+        if (!await poll(() => !find2(), 20)) throw Error("이벤트 창 닫기 미확인");
+      }
+    }
+  }
+
+  // src/features/auto-service/checks.js
+  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var labels = (n) => sceneNodes({}, n).flatMap((x) => (x._components || []).map((c) => c.string).filter((v) => typeof v === "string"));
+  var unique = (list) => list.length === 1 ? list[0] : null;
+  async function move(env, state, signal) {
+    signal.throwIfAborted();
+    const nav = env.TOPWAR_NAV;
+    if (nav.detect?.()?.state !== state) {
+      const result = await nav.goto(state, { timeout: 15e3 });
+      signal.throwIfAborted();
+      if (!result?.ok) throw Error(state + " 이동 실패");
+    }
+  }
+  async function close(env, node, signal) {
+    signal.throwIfAborted();
+    const live = () => sceneNodes(env).filter((n) => n.name === node.name);
+    if (!live().includes(node)) return;
+    if (unique(live()) !== node) throw Error("창 식별 실패");
+    await env.TOPWAR_NAV.closeSalePanelByName(node.name, { timeout: 3e3 });
+    if (live().includes(node)) throw Error(node.name + " 닫기 실패");
+  }
+  async function mothership(env, signal, pause3 = sleep) {
+    await move(env, "BASE", signal);
+    const find2 = () => unique(sceneNodes(env).filter((n) => n.name === "MechaMainPanel"));
+    if (find2()) throw Error("기존 메카 창 열림");
+    const opened = await env.TOPWAR_NAV.inspectBuildingFeature("mecha");
+    signal.throwIfAborted();
+    const panel = find2();
+    if (!panel) return opened?.reason || "메카 모함 화면 미확인";
+    const main = panel.getComponent("MechaMainPanel"), initial = main?._curSelectMecha;
+    try {
+      if (initial == null || !main.cellSelectCall) return "메카 선택 상태 미확인";
+      main.cellSelectCall(1008);
+      await pause3(350);
+      signal.throwIfAborted();
+      const r = env.TOPWAR_HT_CHIP_COLLECTION.readMothership(main);
+      return r.ok ? "부품 " + r.currentParts + "/" + r.totalParts + " · 해제 " + r.unlockedStage + "/" + r.totalStages : r.reason;
+    } finally {
+      if (!signal.aborted && find2() === panel) {
+        try {
+          if (initial != null && main.cellSelectCall && main._curSelectMecha !== initial) {
+            main.cellSelectCall(initial);
+            await pause3(250);
+          }
+        } finally {
+          await close(env, panel, signal);
+        }
+      }
+    }
+  }
+  async function shop(env, signal, report, pause3 = sleep) {
+    await move(env, "BASE", signal);
+    const cc2 = env.cc;
+    const panels = () => sceneNodes(env).filter((n) => /^(?:Mall|Store|Shop|ShopMain|MallMain|StoreMain|MainShop|MainMall|MainStore)(?:Panel|View|UI)$/i.test(n.name) && /shop|mall|store/i.test(n.name));
+    if (panels().length) throw Error("기존 상점 창 열림");
+    const entry = unique(sceneNodes(env).filter((n) => {
+      const b2 = n.getComponent?.(cc2.Button);
+      if (!b2?.clickEvents?.length || b2.interactable === false || b2.enabled === false) return false;
+      const key = [n.name, ...b2.clickEvents.map((e) => e.handler)].join(" ");
+      return !/guild|alliance|buy|pay|charge|gift|purchase|vip|quest/i.test(key) && (/^(?:btn|icon)?(?:shop|store|mall)(?:btn|icon)?$/i.test(n.name) || labels(n).some((v) => /^상점$/.test(v.trim())));
+    }));
+    if (!entry) return "상점 입구 미확인";
+    const b = entry.getComponent(cc2.Button);
+    signal.throwIfAborted();
+    cc2.Component.EventHandler.emitEvents(b.clickEvents, b);
+    for (let i = 0; i < 30 && !panels().length; i++) {
+      await pause3(150);
+      signal.throwIfAborted();
+    }
+    const root = unique(panels());
+    if (!root) throw Error("상점 화면 미확인");
+    try {
+      await pause3(450);
+      signal.throwIfAborted();
+      const groups = /* @__PURE__ */ new Map();
+      for (const n of sceneNodes(env, root).reverse()) {
+        const t = n.getComponent?.(cc2.Toggle);
+        if (!t || t.interactable === false || t.enabled === false || !/tab|toggle|category|menu/i.test(n.name + " " + n.parent?.name)) continue;
+        const group = t.toggleGroup || n.parent;
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(t);
+      }
+      const tabs = unique([...groups.values()].filter((g) => g.length > 1 && g.some((t) => t.isChecked)));
+      if (!tabs) return "탭 미확인 · 현재 화면 수령 버튼 " + readClaims(env, root).length + "개";
+      const excluded3 = new Set(tabs.flatMap((t) => sceneNodes(env, t.node)));
+      const results = [];
+      for (const [i, t] of tabs.entries()) {
+        signal.throwIfAborted();
+        if (unique(panels()) !== root || !sceneNodes(env, root).includes(t.node)) throw Error("상점 화면 변경");
+        const name = labels(t.node).find((v) => v.trim() && v.length < 30) || "탭 " + (i + 1);
+        report(name + " 확인 중");
+        if (!t.isChecked) {
+          if (t.check) t.check();
+          else t.isChecked = true;
+        }
+        await pause3(650);
+        signal.throwIfAborted();
+        if (unique(panels()) !== root) throw Error("상점 화면 변경");
+        const items = t.isChecked ? readClaims(env, root, excluded3) : null;
+        results.push(name + " " + (!items ? "탭 미확인" : items.length ? items.length + "건 " + items.join(", ") : "수령 버튼 없음"));
+      }
+      return results.join(" · ");
+    } finally {
+      if (!signal.aborted) await close(env, root, signal);
+    }
+  }
+  function checkTask(name, run) {
+    let controller, state = { enabled: false, count: 0, unconfirmed: 0, message: "대기" };
+    return {
+      name,
+      inspection: true,
+      state: () => ({ ...state }),
+      off() {
+        controller?.abort();
+        state.enabled = false;
+      },
+      on() {
+        controller = new AbortController();
+        const { signal } = controller;
+        state = { ...state, enabled: true, idle: false, message: "확인 중" };
+        const report = (text2) => {
+          if (!signal.aborted) state.message = text2;
+        };
+        Promise.resolve().then(() => {
+          signal.throwIfAborted();
+          return run(signal, report);
+        }).then((text2) => {
+          if (signal.aborted) return;
+          report(text2);
+          state.idle = true;
+        }).catch((e) => {
+          if (!signal.aborted) {
+            report(e.message);
+            state.enabled = false;
+          }
+        });
+      }
+    };
+  }
+  async function gathering(env, monitor, signal, pause3 = sleep) {
+    await move(env, "WORLD", signal);
+    for (let i = 0; i < 10; i++) {
+      signal.throwIfAborted();
+      const march = monitor.read(true).rows.get("부대 현황");
+      if (march?.startsWith("출정") && !march.includes("마지막 확인")) {
+        const lines2 = march.split("\n");
+        const active2 = lines2.slice(1).filter((v) => /채집|gather/i.test(v));
+        return lines2[0] + " · 채집 " + active2.length + "개 확인 · " + lines2.slice(1).join(" · ");
+      }
+      await pause3(300);
+    }
+    return "현재 채집 대열 미확인";
+  }
+
   // src/features/auto-service/vein.js
-  var visible2 = (n) => n?.activeInHierarchy === true && n.isValid !== false;
+  var visible3 = (n) => n?.activeInHierarchy === true && n.isValid !== false;
   var comps = (n) => n?._components || [];
   var text = (n) => comps(n).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]+>|\s/g, "")] : []).filter(Boolean);
-  var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var kind = (env, c) => env.cc.js?.getClassName?.(c) || "";
   var iconKey = (c) => c.key || [c._data?.showUIType, c._data?.icon, c.icon?.spriteFrame?.name].filter(Boolean).join("|");
   var mineIcon = /초능력광맥|(?:enigma|psionic|superpower|power|special|realm|domain|beast|energy|ability|crystal|psychic).{0,24}(?:mine|mining|vein|ore|treasure)|(?:mine|vein).{0,15}enigma|orevein|minevein/i;
@@ -75150,7 +75416,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
   function press(env, node) {
     const b = button(env, node);
-    if (!visible2(node) || !b || guildControl(env, node)) throw Error("버튼 상태 변경");
+    if (!visible3(node) || !b || guildControl(env, node)) throw Error("버튼 상태 변경");
     env.cc.Component.EventHandler.emitEvents(b.clickEvents, { target: node, currentTarget: node });
   }
   function observeVein(env) {
@@ -75223,7 +75489,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       full: entries.some((e) => /(영역보물찾기|이벤트대열).*(가득|한도|부족|최대)/.test(e.word))
     };
   }
-  function createVeinTask(env, busy, read3 = () => observeVein(env), pause3 = sleep) {
+  function createVeinTask(env, busy, read3 = () => observeVein(env), pause3 = sleep2) {
     let generation = 0, locked = false;
     const state = { enabled: false, idle: false, waiting: 0, count: 0, unconfirmed: 0, message: "대기", used: null, skipped: 0, info: "" };
     const skipped = /* @__PURE__ */ new Map();
@@ -75251,15 +75517,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         guard();
         return null;
       }
-      async function close(root) {
-        if (!root || !visible2(root)) return;
+      async function close2(root) {
+        if (!root || !visible3(root)) return;
         guard();
         const owner = ancestor(root, (p) => comps(p).some((c) => c?.ownerDialogFrame && typeof c.close === "function"));
         const closer = comps(owner).find((c) => c?.ownerDialogFrame && typeof c.close === "function");
         if (closer) closer.close();
         else if (env.TOPWAR_NAV?.closeSalePanelByName && /Panel|Pop|Dialog/.test(root.name))
           await env.TOPWAR_NAV.closeSalePanelByName(root.name, { timeout: 2e3 });
-        if (!await until(() => !visible2(root), 12)) throw Error("광맥 창 닫기 미확인");
+        if (!await until(() => !visible3(root), 12)) throw Error("광맥 창 닫기 미확인");
       }
       function finish(message) {
         state.message = message;
@@ -75326,13 +75592,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const list = await until((x) => x.panel && x.rows.length, 10);
           if (list?.full || list?.used === 6) {
             state.used = 6;
-            await close(list.panel);
+            await close2(list.panel);
             return finish("영역 보물찾기 6/6 · 빈 대열 대기");
           }
           const available = list?.rows.filter((r) => !skipped.has(r.key)) || [];
           const row = available[0];
           if (!row) {
-            await close(v.panel);
+            await close2(v.panel);
             return finish("채굴 가능한 광맥 대기");
           }
           state.message = "월드 광맥 이동 · " + row.seconds + "초 남음";
@@ -75343,7 +75609,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const before = target.used ?? list?.used ?? state.used;
           const first = before == null;
           if (before === 6 || target.full) {
-            await close(target.popup);
+            await close2(target.popup);
             return finish("영역 보물찾기 가득 참");
           }
           guard();
@@ -75365,7 +75631,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             state.used = result.used;
             state.message = "채굴 파견 확인";
           }
-          if (result.popup) await close(result.popup);
+          if (result.popup) await close2(result.popup);
           if (result.short && !await until((x) => !x.short, 24)) throw Error("시간 부족 안내 종료 미확인");
           if (result.full || result.used === 6) return finish("영역 보물찾기 6/6 · 빈 대열 대기");
           if (available.length === 1) return finish("목록 처리 완료 · 다음 광맥 대기");
@@ -75566,11 +75832,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const key = String(id);
       if (!id || key === "0" || seen.has(key) || rows.length >= used) return;
       seen.add(key);
-      const labels3 = /* @__PURE__ */ new Set(), icons = /* @__PURE__ */ new Set(), sources = {};
+      const labels4 = /* @__PURE__ */ new Set(), icons = /* @__PURE__ */ new Set(), sources = {};
       if (cell) {
         for (const node of sceneNodes(env, cell.node)) for (const c of node._components || []) {
           const text2 = typeof c?.string === "string" && c.string.replace(/<[^>]+>/g, "").trim();
-          if (text2 && labels3.size < 12) labels3.add(text2.slice(0, 64));
+          if (text2 && labels4.size < 12) labels4.add(text2.slice(0, 64));
           const icon = c?.spriteFrame?.name ?? c?.spriteFrame?._name;
           if (typeof icon === "string" && icons.size < 8) icons.add(icon.slice(0, 64));
         }
@@ -75584,7 +75850,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const entry = lookup(table, id);
         if (entry && typeof entry === "object") sources[name] = marchFields(entry);
       }
-      rows.push({ id: key, labels: [...labels3], icons: [...icons], sources });
+      rows.push({ id: key, labels: [...labels4], icons: [...icons], sources });
     }
     for (const cell of ui.cells || []) if (cell?.node?.activeInHierarchy) add(cell._marchId, cell);
     const own = groups.own;
@@ -75651,8 +75917,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
 
   // src/features/auto-service/profile.js
-  function resolveAccountBasicInfo(labels3) {
-    const rows = labels3 || [];
+  function resolveAccountBasicInfo(labels4) {
+    const rows = labels4 || [];
     const evidence = {};
     const textAt = (key, pattern) => {
       const found = rows.filter((row) => pattern.test(row.path || ""));
@@ -75679,7 +75945,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const account = { uid, nickname, server: serverMatch ? Number(serverMatch[1]) : null, level, vip, power };
     return { ...account, missingFields: Object.keys(account).filter((key) => account[key] == null), evidence };
   }
-  function labels(env, root) {
+  function labels2(env, root) {
     const rows = [];
     for (const node of sceneNodes(env, root)) {
       const parts = [];
@@ -75699,7 +75965,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (typeof nav.inspectAccountBasicInfo === "function") return nav.inspectAccountBasicInfo();
     if (!nav.openOwnProfile || !nav.findProfileRoot || !nav.closeOwnProfile)
       throw Error("내 프로필 열기 또는 닫기 기능 미확인");
-    const vip = labels(env, env.cc?.director?.getScene?.()).filter((r) => /vip/i.test(r.path) && /mainTopNode/i.test(r.path));
+    const vip = labels2(env, env.cc?.director?.getScene?.()).filter((r) => /vip/i.test(r.path) && /mainTopNode/i.test(r.path));
     const opened = await nav.openOwnProfile({ timeout: 4e3 });
     signal.throwIfAborted();
     if (!opened?.ok) return opened;
@@ -75709,122 +75975,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       signal.throwIfAborted();
       const root = nav.findProfileRoot();
       if (!root) continue;
-      account = resolveAccountBasicInfo([...labels(env, root), ...vip]);
+      account = resolveAccountBasicInfo([...labels2(env, root), ...vip]);
       if (i >= 2 && account.uid && account.nickname && account.server) break;
     }
     return { account };
-  }
-
-  // src/features/auto-service/events.js
-  var visible3 = (n) => n?.activeInHierarchy && n.isValid !== false;
-  var components = (n) => n?._components || [];
-  var lines = (n) => components(n).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]+>/g, "").trim()].filter(Boolean) : []);
-  var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  var claim = /^(?:일괄\s*수령|모두\s*받기|전체\s*수령|수령(?:하기)?|보상\s*받기|받기|무료\s*받기|claim(?: all)?|collect(?: all)?|领取|一键领取|受け取る)$/i;
-  var excluded = /구매|결제|광고|충전|₩|\$|purchase|watch ad/i;
-  function readClaims(env, root, excludedNodes = /* @__PURE__ */ new Set()) {
-    const found = [];
-    for (const node of sceneNodes(env, root)) {
-      if (excludedNodes.has(node)) continue;
-      const button2 = node.getComponent?.(env.cc.Button);
-      if (!button2 || button2.enabled === false || button2.interactable === false || button2.enabledInHierarchy === false) continue;
-      const words = sceneNodes(env, node).flatMap(lines);
-      if (!words.some((w) => claim.test(w)) || words.some((w) => excluded.test(w))) continue;
-      const row = node.parent;
-      const local = row && row !== root ? sceneNodes(env, row) : [];
-      const single = local.filter((n) => n.getComponent?.(env.cc.Button)).length === 1;
-      const items = single ? local.flatMap((n) => components(n).flatMap((c) => {
-        const item = c?._itemData ?? c?.itemData;
-        const name = item?.name ?? item?.itemName;
-        if (typeof name !== "string" || !name.trim()) return [];
-        const qty = Number(item.count ?? item.num);
-        return [name + (qty > 0 ? " × " + qty : "")];
-      })) : [];
-      found.push([...new Set(items)].join(", ") || "수령 가능 · 아이템명 미확인");
-    }
-    return found;
-  }
-  async function inspectEvents(env, signal, report, update, pause3 = wait) {
-    const cc2 = env.cc, nav = env.TOPWAR_NAV;
-    const check = () => signal.throwIfAborted();
-    const find2 = () => sceneNodes(env).flatMap(components).find((c) => cc2.js?.getClassName?.(c) === "ActivityComponent");
-    const poll = async (fn, n = 30) => {
-      for (let i = 0; i < n; i++) {
-        check();
-        const v = fn();
-        if (v) return v;
-        await pause3(150);
-      }
-      check();
-      return null;
-    };
-    const entries = sceneNodes(env).filter((n) => n.name === "IconActivityRegular");
-    const button2 = entries.length === 1 && entries[0].getComponent?.(cc2.Button);
-    if (find2() || !button2?.clickEvents?.length || button2.interactable === false) {
-      update("일반 이벤트 입구 미확인", "조사 불가");
-      return;
-    }
-    check();
-    cc2.Component.EventHandler.emitEvents(button2.clickEvents, button2);
-    const panel = await poll(find2, 60);
-    if (!panel) throw Error("이벤트 창 열기 시간 초과");
-    const results = [];
-    const publish = () => update(
-      results.map((r) => "• " + r.name + " · " + r.status).join("\n") || "이벤트 목록 확인 중",
-      results.flatMap((r) => r.claims.map((v) => r.name + " · " + v)).join("\n") || "수령 가능 버튼 미확인"
-    );
-    try {
-      const links = await poll(() => {
-        const group = panel._toggleHandlerByActivityId;
-        const pairs = group instanceof Map ? [...group] : Object.entries(group || {});
-        const active2 = pairs.filter(([, v]) => visible3(v?.toggleComponent?.node));
-        return active2.length ? active2 : null;
-      });
-      if (!links) {
-        update("이벤트 목록 미확인", "조사 불가");
-        return;
-      }
-      const tabs = new Set(links.flatMap(([, v]) => sceneNodes(env, v.toggleComponent.node)));
-      for (const [id, link] of links) {
-        check();
-        if (find2() !== panel) throw Error("이벤트 화면 변경");
-        const toggle = link.toggleComponent;
-        const nodes2 = sceneNodes(env, toggle.node);
-        const name = nodes2.flatMap(lines).find((v) => v.length <= 50 && /[가-힣A-Za-z一-龥]/.test(v) && !/남음|종료까지/.test(v)) || "이벤트 #" + id;
-        const dot = nodes2.some((n) => /red[_-]?(dot|point)|reddotnode/i.test(n.name));
-        const row = { name, claims: [], status: dot ? "알림 · 상세 미확인" : "상세 미확인" };
-        results.push(row);
-        publish();
-        report("이벤트 " + results.length + "/" + links.length + " · " + name);
-        if (!visible3(toggle.node) || toggle.interactable === false) continue;
-        const selected = () => String(panel._curShowActivityId) === String(id);
-        if (!selected()) {
-          if (typeof toggle.check === "function") toggle.check();
-          else toggle.isChecked = true;
-          if (!await poll(selected, 12)) continue;
-        }
-        await pause3(550);
-        check();
-        if (!selected() || find2() !== panel) continue;
-        const body = sceneNodes(env, panel.node).filter((n) => !tabs.has(n));
-        const text2 = body.flatMap(lines);
-        if (text2.some((v) => /^(?:이벤트 종료|이벤트가 종료되었습니다\.?|진행 예정|종료됨|event ended|coming soon)$/i.test(v))) {
-          row.status = "종료 또는 예정";
-          publish();
-          continue;
-        }
-        row.claims = readClaims(env, panel.node, tabs);
-        row.status = row.claims.length ? "수령 가능 버튼 " + row.claims.length + "개" : dot ? "알림 있음 · 수령 여부 미확인" : "수령 버튼 미확인";
-        publish();
-      }
-    } finally {
-      if (!signal.aborted && find2() === panel) {
-        if (typeof panel.close === "function") panel.close();
-        else if (panel.node?.name && sceneNodes(env).filter((n) => n.name === panel.node.name).length === 1)
-          await nav.closeSalePanelByName?.(panel.node.name, { timeout: 3e3 });
-        if (!await poll(() => !find2(), 20)) throw Error("이벤트 창 닫기 미확인");
-      }
-    }
   }
 
   // src/features/auto-service/monitor.js
@@ -75832,7 +75986,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function recordCityReward(key) {
     received.add(key);
   }
-  function labels2(node) {
+  function labels3(node) {
     return (node._components || []).flatMap((c) => typeof c?.string === "string" ? [c.string.replace(/<[^>]*>/g, "").trim()] : []);
   }
   function marchActivity(m, now) {
@@ -75865,7 +76019,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         info = cell.getMarchInfo?.(cell._marchId);
       } catch {
       }
-      const words = sceneNodes({}, cell.node).flatMap(labels2);
+      const words = sceneNodes({}, cell.node).flatMap(labels3);
       const action = marchActivity(info, now) || [...words, info?.state, info?.status, info?.type, info?.marchType].find((v) => typeof v === "string" && /귀환|복귀|채집|사냥|집결|지원|주둔|공격|정찰|행군|방어|gather|hunt|return|rally|attack/i.test(v));
       const known = dispatches.find((d) => d.marchId === String(cell._marchId) && d.status === "DISPATCH_CONFIRMED");
       const coords = [info?.target_tx, info?.target_ty].every(Number.isInteger) ? "  (" + info.target_tx + ", " + info.target_ty + ")" : "";
@@ -75879,7 +76033,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     let snapshot = null;
     let donation, lastMarch, account, lastUid;
     let cityOffset = 0, offsets = [];
-    async function survey(signal, report) {
+    async function survey(signal, report, worldOnly = false) {
       signal.throwIfAborted();
       let nav = env.TOPWAR_NAV;
       for (let i = 0; !nav?.goto && i < 20; i++) {
@@ -75892,11 +76046,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       account = null;
       lastMarch = snapshot = null;
       events = claims = "조사 대기";
-      report("월드 이동 · 출정 대열 확인 중");
+      report(worldOnly ? "지도 확인 준비 · 월드 이동" : "월드 이동 · 출정 대열 확인 중");
       if (nav.detect?.()?.state !== "WORLD") {
         const moved = await nav.goto("WORLD", { timeout: 15e3 });
         signal.throwIfAborted();
         if (!moved?.ok) throw Error("월드 이동 실패");
+      }
+      if (worldOnly) {
+        events = claims = "자동 조사 제외";
+        read3(true);
+        return;
       }
       for (let i = 0; i < 10; i++) {
         signal.throwIfAborted();
@@ -75951,7 +76110,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         let ui;
         for (const node of nodes2) {
           for (const c of node._components || []) if (c?.myMarchLabel) ui = c;
-          for (const line of labels2(node)) {
+          for (const line of labels3(node)) {
             if (line.length <= 90 && /기부|기증|donation/i.test(line) && /\d+\s*\/\s*\d+|\d+\s*회|기부\s*완료|donation complete/i.test(line) && !/보상|목표|랭킹|순위|연맹 전체|reward|ranking/i.test(line)) donations.add(line);
           }
         }
@@ -76735,7 +76894,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       throw error;
     }
   }
-  async function collectReward(row, channel, { move, stopped, status, onReceived, beforeClaim = () => {
+  async function collectReward(row, channel, { move: move2, stopped, status, onReceived, beforeClaim = () => {
   } }) {
     const safe = () => {
       if (stopped()) throw new Error("자동수집 중지");
@@ -76758,7 +76917,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (rewardPanel() || api.findNewChatListPanel()) throw new Error("열린 보상·공유 창을 먼저 닫아주세요.");
     safe();
     status("보상 위치로 이동 중");
-    await move(row);
+    await move2(row);
     safe();
     const match = (c) => String(c._cityReward?.instanceId) === String(row.cityReward.instanceId) && Number(c._tileEntity?.tileX) === row.x && Number(c._tileEntity?.tileY) === row.y && Number(c._tileEntity?.extData?.w) === row.serverId && typeof c.awardClick === "function";
     api.clickCanvasCenter();
@@ -76802,6 +76961,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       { name: "지도먹기", ...installTitanMapAutomation() },
       { name: "상자먹기", ...installGiftBoxAutomation(), timeout: 15e4 },
       vein,
+      checkTask("메카 모함", (signal) => mothership(globalThis, signal)),
+      checkTask("채집", (signal) => gathering(globalThis, monitor, signal)),
+      checkTask("상점 미수령", async (signal, report) => {
+        const result = await shop(globalThis, signal, report);
+        signal.throwIfAborted();
+        const moved = await globalThis.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
+        if (!moved?.ok) throw Error("상점 확인 후 월드 복귀 실패");
+        return result;
+      }),
       rewardTask
     ];
     const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(0, 2));
@@ -76819,7 +76987,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       globalThis,
       async (signal, report) => {
         try {
-          await monitor.survey(signal, report);
+          await monitor.survey(signal, report, true);
         } finally {
           if (root.isConnected) showSnapshot();
         }
@@ -76961,7 +77129,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const result = s.results[task.name], active2 = s.active === task.name && s.enabled;
         const phase = active2 ? "진행 중" : result ? "최근 결과" : s.enabled ? "대기" : "미실행";
         name.style.color = active2 ? "#72e8bc" : "#e2e8f0";
-        const line = result ? phase + " · " + result.status + " · 확인 " + result.confirmed + "건 · 미확인 " + result.unconfirmed + "건" : phase;
+        const line = result ? phase + " · " + result.status + (task.inspection ? "" : " · 확인 " + result.confirmed + "건 · 미확인 " + result.unconfirmed + "건") : phase;
         if (info.textContent !== line) info.textContent = line;
       }
     }
@@ -77512,7 +77680,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
 
   // src/features/trucks/navigation.js
-  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var className = (cc2, c) => cc2.js?.getClassName?.(c) || c.__classname__ || c.constructor?.name || "";
   function nodes(cc2) {
     const stack = [cc2.director.getScene()], out = [], seen = /* @__PURE__ */ new Set();
@@ -77533,7 +77701,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (matches.length !== 1) throw new Error("일일 임무에서 화물차 쟁탈전 항목을 하나로 확인하지 못했습니다.");
     return matches[0];
   }
-  async function waitTruckCards({ read: read3, stopped, status, wait: wait2 = sleep2 }) {
+  async function waitTruckCards({ read: read3, stopped, status, wait: wait2 = sleep3 }) {
     status("트럭 목록 로딩 대기 중");
     for (let i = 0; i < 100; i++) {
       if (stopped()) return false;
@@ -77543,7 +77711,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     throw new Error("트럭 목록 로딩 시간 초과: 카드가 표시되지 않았습니다.");
   }
   async function enterTruckList({ cc: cc2 = globalThis.cc, stopped = () => false, status = () => {
-  }, wait: wait2 = sleep2 } = {}) {
+  }, wait: wait2 = sleep3 } = {}) {
     if (!cc2?.director?.getScene?.()) throw new Error("게임 로딩 후 시작하세요.");
     const checkStop = () => {
       if (stopped()) throw new Error("트럭 화면 진입 중지");
@@ -77583,13 +77751,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return list.length && list;
     }, "트럭 탭 로딩 시간 초과");
     const matches = toggles.filter((toggle2) => {
-      const stack = [toggle2.node], labels3 = [];
+      const stack = [toggle2.node], labels4 = [];
       while (stack.length) {
         const n = stack.pop();
-        for (const c of n?._components || []) if (typeof c.string === "string") labels3.push(c.string.trim());
+        for (const c of n?._components || []) if (typeof c.string === "string") labels4.push(c.string.trim());
         stack.push(...n?.children || []);
       }
-      return labels3.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
+      return labels4.some((label) => /^(강탈 기록|강탈|강탈 목록|Intercept|Interception|Plunder|抢夺记录|拦截记录)$/i.test(label));
     });
     if (matches.length !== 1) throw new Error("강탈 기록 탭을 하나로 확인하지 못했습니다. 해당 탭을 연 뒤 다시 시작하세요.");
     const toggle = matches[0];
@@ -77776,7 +77944,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   var SETTINGS_KEY = "TOPWAR_TRUCK_SCANNER_SETTINGS_V1";
   var MAIN_PANEL = "TruckMainPanel";
   var DETAIL_PANEL = "TruckInterceptPanelV1";
-  var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep4 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   function componentName(component) {
     return String(component?.__classname__ || component?.constructor?.name || component?.name || "");
   }
@@ -78313,7 +78481,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     while (Date.now() - started < timeoutMs) {
       const panel = findPanel(name);
       if (present && panel || !present && !panel) return panel;
-      await sleep3(80);
+      await sleep4(80);
     }
     return null;
   }
@@ -78385,7 +78553,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return record;
   }
   async function waitForDetailStable(detail, minimumDelayMs = 400, timeoutMs = 1800) {
-    await sleep3(Math.max(400, Number(minimumDelayMs) || 0));
+    await sleep4(Math.max(400, Number(minimumDelayMs) || 0));
     const started = Date.now();
     let previous = null;
     let stable = 0;
@@ -78395,19 +78563,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       else stable = 0;
       if (stable >= 2) return;
       previous = fingerprint;
-      await sleep3(100);
+      await sleep4(100);
     }
   }
-  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait: wait2 = sleep3, timeoutMs = 4e3, now = Date.now }) {
+  async function closeTruckDetailWithVerification(detail, { getDetail, candidates, wait: wait2 = sleep4, timeoutMs = 4e3, now = Date.now }) {
     if (!getDetail()) return;
     let attempted = false;
-    for (const close of candidates) {
+    for (const close2 of candidates) {
       const visible6 = getDetail();
       if (!visible6) return;
       if (visible6.node !== detail.node) throw new Error("다른 트럭 상세창이 열렸습니다. 자동 닫기를 중단합니다.");
       attempted = true;
       try {
-        close();
+        close2();
       } catch {
         continue;
       }
@@ -78583,7 +78751,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             if (match.matched) {
               state.stats.itemMatches = (state.stats.itemMatches || 0) + 1;
               notify(`아이템 조건 일치 · ${settings.shareChannel} 공유 준비`);
-              while (!state.stopRequested && Date.now() - lastDispatchAt < 5e3) await sleep3(100);
+              while (!state.stopRequested && Date.now() - lastDispatchAt < 5e3) await sleep4(100);
               const shared = await dispatchTruckShare({
                 controller,
                 channel: settings.shareChannel,
@@ -78591,7 +78759,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
                 attempted: attemptedShares,
                 stopped: () => state.stopRequested,
                 isEligible: () => matchTruckItems(controller?._truckInfo?.lootRewardResult, settings).matched,
-                wait: sleep3,
+                wait: sleep4,
                 onDispatch: () => {
                   lastDispatchAt = Date.now();
                 }
@@ -78623,7 +78791,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           notify(`트럭 상세창 닫기 확인 ${index + 1}/${cards.length}`);
           await closeDetail(detail);
-          await sleep3(100);
+          await sleep4(100);
         } catch (error) {
           state.stats.failed++;
           state.lastError = error?.message || String(error);
@@ -78675,7 +78843,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           notify(settings.mode === "items" ? `새로고침 ${cycle + 1} · 중지할 때까지 계속 검색` : `새로고침 ${cycle + 1}/${cycleLimit - 1}`);
           invokeClick(refresh);
           const refreshWaitUntil = Date.now() + Math.max(500, Number(settings.refreshDelayMs) || 1200);
-          while (!state.stopRequested && Date.now() < refreshWaitUntil) await sleep3(Math.min(100, refreshWaitUntil - Date.now()));
+          while (!state.stopRequested && Date.now() < refreshWaitUntil) await sleep4(Math.min(100, refreshWaitUntil - Date.now()));
           if (state.stopRequested) break;
           await readyTruckMain();
         }
@@ -79173,11 +79341,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   }
 
   // src/features/quick-reward/client.js
-  var sleep4 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep5 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var newWorkerId = () => globalThis.crypto?.randomUUID?.() || `qr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   function createDispatchClient(settings, {
     fetchImpl = globalThis.fetch,
-    delay = sleep4,
+    delay = sleep5,
     uuid = newWorkerId,
     timeout = 8e3,
     namespace = "quick-reward",
@@ -79651,7 +79819,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       failed: "background:#48272b;border-color:#a34f59;color:#fecaca",
       pending: "background:#2d3440;border-color:#485261;color:#bac3d1"
     };
-    const labels3 = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
+    const labels4 = { current: "조사 중", completed: "완료", failed: "실패·재시도 예정", pending: "대기" };
     const symbols = { current: "▶ ", completed: "✓ ", failed: "! ", pending: "" };
     const render = (detail = {}) => {
       const items = serverProgressItems(detail);
@@ -79666,7 +79834,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         chip.dataset.state = item.state;
         chip.setAttribute("role", "listitem");
         chip.textContent = `${symbols[item.state]}S${item.serverId}`;
-        chip.title = `서버 ${item.serverId} · ${labels3[item.state]}`;
+        chip.title = `서버 ${item.serverId} · ${labels4[item.state]}`;
         chip.style.cssText = "display:inline-flex;align-items:center;border:1px solid;border-radius:4px;padding:4px 5px;font-size:10px;line-height:13px;white-space:nowrap;" + colors[item.state];
         if (item.state === "current") {
           chip.setAttribute("aria-current", "step");
@@ -79998,16 +80166,16 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
   var SOURCES = ["https://datahub.progamer.info/api/v1/data/city-rewards", "https://reward.progamer.info/data/city-rewards.json", "https://raw.githubusercontent.com/hiphop5782/topwar-reward-finder/main/data/city-rewards.json"];
   function normalizeRewards(data, now = Date.now()) {
     if (!Array.isArray(data?.locations)) throw new Error("보상 목록 형식이 올바르지 않습니다.");
-    const unique = /* @__PURE__ */ new Map();
+    const unique2 = /* @__PURE__ */ new Map();
     for (const row of data.locations) {
       const { serverId, x, y } = row || {};
       const end = Number(row?.cityReward?.endTimeMilli);
       if (![serverId, x, y].every((v) => v !== null && v !== "" && Number.isInteger(Number(v))) || Number(serverId) <= 0 || Number(x) < 0 || Number(y) < 0 || !Number.isFinite(end) || end <= now || !REWARD_TYPES[row?.cityReward?.itemId]) continue;
       const discoveredAt = [row.cityRewardSeenAt, row.foundAt].map((value) => Date.parse(value ?? "")).find(Number.isFinite) ?? 0;
       const item = { ...row, serverId: Number(serverId), x: Number(x), y: Number(y), end, discoveredAt };
-      unique.set(`${serverId}:${row.cityReward.instanceId ?? `${x}:${y}:${row.cityReward.itemId}:${end}`}`, item);
+      unique2.set(`${serverId}:${row.cityReward.instanceId ?? `${x}:${y}:${row.cityReward.itemId}:${end}`}`, item);
     }
-    return [...unique.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
+    return [...unique2.values()].sort((a, b) => b.discoveredAt - a.discoveredAt || a.serverId - b.serverId);
   }
   async function loadRewards(fetcher = fetch, signal) {
     for (const [index, url] of SOURCES.entries()) {
@@ -80048,7 +80216,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     if (!result?.ok) throw new Error("해당 서버·좌표 이동을 확인하지 못했습니다. 다시 시도하세요.");
     return result;
   }
-  function createRewardsPage({ move = moveToReward, collect = collectAndShareReward } = {}) {
+  function createRewardsPage({ move: move2 = moveToReward, collect = collectAndShareReward } = {}) {
     const page = document.createElement("section");
     page.className = "tw-all-page";
     page.dataset.page = "rewards";
@@ -80137,7 +80305,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       try {
         const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
         await collect(row, managed ? "공유 안 함" : channel.value, {
-          move,
+          move: move2,
           stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
           onReceived: () => {
             recordCityReward(rewardKey(row));
@@ -80266,7 +80434,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           render();
           status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 중…`;
           try {
-            await move(row);
+            await move2(row);
             status.textContent = `S${row.serverId} (${row.x}, ${row.y}) 이동 완료`;
           } catch (error) {
             status.textContent = error.message;
@@ -80974,7 +81142,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       ui: {}
     };
     window[APP_KEY] = state;
-    const sleep5 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const sleep6 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     function randomClickDelay() {
       const min = CONFIG.clickDelayMin;
       const max = CONFIG.clickDelayMax;
@@ -81430,7 +81598,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (!current || current.text !== originalText) {
           return "changed";
         }
-        await sleep5(50);
+        await sleep6(50);
       }
       return "timeout";
     }
@@ -81480,13 +81648,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     async function scheduler() {
       while (!state.destroyed) {
         if (!state.enabled) {
-          await sleep5(100);
+          await sleep6(100);
           continue;
         }
         const scan = scanCurrentScreen();
         if (!scan.open) {
           updatePanelStatus(false);
-          await sleep5(250);
+          await sleep6(250);
           continue;
         }
         const freeSlots = CONFIG.maxConcurrent - state.activeCount;
@@ -81495,12 +81663,12 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           for (const target of candidates) {
             await processTarget(target);
             if (state.enabled && !state.destroyed) {
-              await sleep5(randomClickDelay());
+              await sleep6(randomClickDelay());
             }
           }
         }
         updatePanelStatus(true);
-        await sleep5(CONFIG.scanInterval);
+        await sleep6(CONFIG.scanInterval);
       }
     }
     function debugCurrentScreen() {
@@ -81874,7 +82042,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           }
         } catch (_) {
         }
-        await sleep5(CONFIG.waitForGameInterval);
+        await sleep6(CONFIG.waitForGameInterval);
       }
       return false;
     }

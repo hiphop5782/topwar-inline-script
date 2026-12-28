@@ -57,7 +57,7 @@ export function createMonitor(env, tasks) {
   let snapshot = null;
   let donation, lastMarch, account, lastUid;
   let cityOffset = 0, offsets = [];
-  async function survey(signal, report) {
+  async function survey(signal, report, worldOnly=false) {
     signal.throwIfAborted();
     let nav = env.TOPWAR_NAV;
     for (let i=0; !nav?.goto && i<20; i++) {
@@ -70,12 +70,13 @@ export function createMonitor(env, tasks) {
     account = null;
     lastMarch = snapshot = null;
     events = claims = '조사 대기';
-    report('월드 이동 · 출정 대열 확인 중');
+    report(worldOnly?'지도 확인 준비 · 월드 이동':'월드 이동 · 출정 대열 확인 중');
     if (nav.detect?.()?.state !== 'WORLD') {
       const moved = await nav.goto('WORLD', {timeout:15000});
       signal.throwIfAborted();
       if (!moved?.ok) throw Error('월드 이동 실패');
     }
+    if(worldOnly){events=claims='자동 조사 제외';read(true);return;}
     for (let i=0; i<10; i++) {
       signal.throwIfAborted();
       read(true);

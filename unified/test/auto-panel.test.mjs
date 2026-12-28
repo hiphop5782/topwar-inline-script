@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {servicePanel} from '../src/features/auto-service/panel.js';
 
-test('one switch starts all four; expanding status leaves automation running',t=>{
+test('one switch starts ordered checks before city rewards; expanding status leaves automation running',t=>{
   const listeners=[];
   const element=tag=>({tag,style:{},dataset:{},children:[],open:false,textContent:'',
     append(...items){this.children.push(...items)},setAttribute(){},contains(v){return v===this}});
@@ -21,7 +21,7 @@ test('one switch starts all four; expanding status leaves automation running',t=
   const [toggle,details]=root.children;
   assert.equal(details.open,false);
   toggle.onclick();
-  assert.deepEqual(selected,['지도먹기','상자먹기','초능력 광맥','도시 보상']);
+  assert.deepEqual(selected,['지도먹기','상자먹기','초능력 광맥','메카 모함','채집','상점 미수령','도시 보상']);
   for(const fn of listeners)fn({type:'pointerdown',isTrusted:true,target:{closest:s=>s==='[data-automation-progress]'}});
   details.open=true;details.ontoggle();
   assert.equal(enabled,true);
