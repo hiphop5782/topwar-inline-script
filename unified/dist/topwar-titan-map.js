@@ -56,13 +56,41 @@
     if (handlers.length) {
       const { n, e } = handlers[0];
       unit[e.handler]({ target: n, currentTarget: n }, e.customEventData);
-      return true;
+      return "직접 함수 " + e.handler;
+    }
+    for (const n of /* @__PURE__ */ new Set([unit.mainNode, root])) {
+      if (!visible(n) || typeof n.emit !== "function" || typeof n.hasEventListener !== "function") continue;
+      const button = env.cc?.Button && n.getComponent?.(env.cc.Button);
+      if (button && (button.clickEvents?.length || button.interactable === false || button.enabled === false || button.enabledInHierarchy === false)) continue;
+      const click = env.cc?.Button?.EventType?.CLICK || "click";
+      const touch = env.cc?.Node?.EventType?.TOUCH_END || "touchend";
+      if (n.hasEventListener(click)) {
+        n.emit(click, button || { type: click, target: n, currentTarget: n });
+        return "지도 이벤트 click";
+      }
+      if (!button && n.hasEventListener(touch)) {
+        const box = n.getBoundingBoxToWorld?.();
+        const getLocation = () => box && env.cc?.v2?.(box.x + box.width / 2, box.y + box.height / 2);
+        n.emit(touch, {
+          type: touch,
+          target: n,
+          currentTarget: n,
+          bubbles: false,
+          getLocation,
+          touch: { getLocation },
+          stopPropagation() {
+          },
+          stopPropagationImmediate() {
+          }
+        });
+        return "지도 이벤트 touchend";
+      }
     }
     const methods = ["onClick", "onBtnClick", "onTileClick", "onClickTile", "onClickMainNode", "onClickTreasure", "onClickMap"];
     const fn = methods.find((name) => typeof unit[name] === "function" && unit[name].length === 0);
     if (!fn) return false;
     unit[fn]();
-    return true;
+    return "직접 함수 " + fn;
   }
   function screenBox(env, node) {
     const b = node?.getBoundingBoxToWorld?.();
@@ -113,6 +141,7 @@
     return { components, blockers, popups, closers, frames, sceneName: scene?.name || "" };
   }
   function createTitanMapAutomation(env = globalThis, inspect = () => inspectTitanScene(env)) {
+    let trace = "";
     let enabled = false, timer2 = null, pending = null, count = 0, message = "꺼짐";
     let nextSearchAt = 0;
     let navigation = null, generation = 0, unconfirmed = 0;
@@ -225,6 +254,7 @@
             return off("이동한 지도와 수령창 위치가 달라 중지");
           const uuid = String(ext.uuid);
           if (pending?.uuid != null && String(pending.uuid) !== uuid) return off("선택한 지도와 수령창 불일치");
+          if (pending?.method) trace = pending.method + " 후 수령창 확인";
           const inFlight = receipts.get(uuid);
           if (inFlight && now() < inFlight.closeAfter) return;
           if (sequential && (extra.rec_other_record?.[uuid] || visible(panel.btnRewarded) || visible(panel.selfTip) || visited.has(uuid) || Number(extra.left) === 0 || Number(ext.receive_max) <= Number(ext.receive_cnt) || /^0+(:0+)*$/.test(String(panel.labEndTime?.string || "").trim()))) {
@@ -322,10 +352,17 @@
             let opened = false;
             try {
               opened = openTreasure(env, unit);
-            } catch {
+            } catch (e) {
+              trace = "직접 선택 오류 · " + String(e.message).slice(0, 65);
+            }
+            if (!opened && !trace.startsWith("직접 선택 오류")) {
+              const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(unit) || {}).filter((k) => /click|touch|select|open/i.test(k));
+              trace = "직접 연결 미확인 · " + (methods.slice(0, 5).join(", ") || "후보 없음");
             }
             if (opened) {
-              message = "지도 직접 선택 · 수령창 대기";
+              pending.method = opened;
+              trace = opened + " 시도";
+              message = "수령창 대기";
               pending.clickAt = now() + 1600;
               return;
             }
@@ -359,8 +396,10 @@
             return;
           }
           if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 선택 도구 미확인");
+          pending.method = "좌표 클릭";
+          trace = "좌표 클릭 시도";
           pending.stage = "popup";
-          message = "지도 위치 선택 · 수령창 대기";
+          message = "수령창 대기";
           env.TOPWAR.clickCanvasCenter();
           return;
         }
@@ -409,6 +448,7 @@
     return {
       on(options = {}) {
         if (enabled) return;
+        trace = "";
         stale = 0;
         emptySince = null;
         if (options.sequential) nextSearchAt = 0;
@@ -431,7 +471,7 @@
         idle: enabled && idle,
         version: 4,
         enabled,
-        message,
+        message: enabled && trace ? message + " · " + trace : message,
         count,
         waiting: receipts.size,
         unconfirmed,

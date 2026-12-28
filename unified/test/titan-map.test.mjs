@@ -267,3 +267,14 @@ for(const direct of [false,true])test('map fallback waits for march to pass and 
   assert.equal(f.clicks(),1);
   f.panel._activityCfg.id=81200453;f.showPanel();f.api.tick();assert.equal(f.claims(),1);
 });
+
+for(const type of ['click','touchend'])test('dynamic treasure listener '+type+' opens a verified popup without canvas input',()=>{
+  const f=setup(),i=addIcon(f);let events=0;
+  const node={activeInHierarchy:true,hasEventListener:key=>key===type,emit(key){
+    assert.equal(key,type);events++;f.panel._activityCfg.id=81200453;f.showPanel();
+  }};
+  f.api.on();i.advance(600);
+  f.scene.components.push({type:'NTitanBlessing',c:{mainNode:node,_tileEntity:{extData:{uuid:'a'}}}});
+  f.api.tick();f.api.tick();assert.equal(events,1);assert.equal(f.clicks(),0);
+  assert.equal(f.claims(),1);assert.ok(f.api.state().message.includes(type+' 후 수령창 확인'));
+});
