@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -13,6 +13,8 @@ function fixture({ storage=new Map(), mode="", model="", shared=false, free=105,
     [{ type: 'Button', interactable: true, clickEvents: [{ handler, customEventData: '' }] }], text ? [label(text)] : []);
   const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: full ? '1/1' : '0/4' },
     cells: full ? [{ _marchId: 'old', getMarchInfo: () => ({ target_tx: 1, target_ty: 1 }) }] : [] };
+  for(let i=0;i<occupied;i++)ui.cells.push({_marchId:'existing'+i,getMarchInfo:()=>({target_tx:i+1,target_ty:2})});
+  if(occupied)ui.myMarchLabel.string=occupied+'/4';
   const root = node('root', [], [node('marches', [ui])]);
   const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
   const building = { type: 'BuildingItem', GroupId: 7700, ProfessionTalentNewClick() {
@@ -32,6 +34,13 @@ function fixture({ storage=new Map(), mode="", model="", shared=false, free=105,
     cell.node = node('recordCell', [cell, position], [label('오딘 채집 시설 건설 메시지')]);
     const record = { type: 'NAllianceRecordChatView' };
     record.node = node('record', [record], [cell.node]);
+    if(multiple){
+      for(const x of [104,105,106,107]){
+        const c={type:'AllianceRecordChatCell'};
+        c.node=node('recordCell',[c,{...position,_targetX:x}],[label('오딘 채집 시설 건설 메시지')]);
+        record.node.children.unshift(c.node);
+      }
+    }
     const header = { type: 'TLChatHeadListPrefab', currChannel: 5,
       onClickSubToggle(e, channel) { assert.equal(channel, '98'); this.currChannel = Number(channel); } };
     chat = { type: 'TLChatMainPrefab', closeClick() { remove(chat.node); } };
@@ -127,8 +136,8 @@ function fixture({ storage=new Map(), mode="", model="", shared=false, free=105,
         } else if (handler === 'onClick'&&!instant) panel.params = { armyListNew: [{ armyNum: 2 }] };
         else if (handler === 'StartFight'||(instant&&handler==='onClick')) {
           dispatched++;
-          ui.cells.push({ _marchId: managed?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: managed?103+dispatched:104, target_ty: 105 }) });
-          ui.myMarchLabel.string = dispatched+'/4'; remove(panel.node);
+          ui.cells.push({ _marchId: (managed||multiple)?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: (managed||multiple)?103+dispatched:104, target_ty: 105 }) });
+          ui.myMarchLabel.string = (occupied+dispatched)+'/4'; remove(panel.node);
         } else throw Error('Unexpected action: ' + handler);
       } } } },
     TOPWAR_NAV: { goto: async state => { actions.push(state); return { ok: true }; } },
@@ -136,12 +145,12 @@ function fixture({ storage=new Map(), mode="", model="", shared=false, free=105,
       range: () => ({ k: 123 }),
       objects: () => { throw Error('CE must not scan MM resource candidates'); },
       moveMapToStableUnified: async (x, y) => {
-        if(!managed)assert.equal(jumped, true); assert.equal(x, 104+(managed?dispatched:0)); assert.equal(y, 105);
+        if(!managed)assert.equal(jumped, true); assert.equal(x, 104+((managed||multiple)?dispatched:0)); assert.equal(y, 105);
         return { ok: true, source: 'network901' };
       },
       clickCanvasCenter() {
         const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:mode==='defense'?'10:00:30':'01:00:00'}, ownerDialogFrame: {},
-          _tileInfo: { type: 24, tileX: 104+(managed?dispatched:0), tileY: 105, serverId: 123 } };
+          _tileInfo: { type: 24, tileX: 104+((managed||multiple)?dispatched:0), tileY: 105, serverId: 123 } };
         const btn=button('gather', 'onGather', mode==='late'?'채집하기':'채집');
         if(mode==='late'){
           btn.activeInHierarchy=false;
@@ -163,11 +172,11 @@ function fixture({ storage=new Map(), mode="", model="", shared=false, free=105,
   };
   if(managed)env.TOPWAR_FACILITY_901={recent:()=>[0,1,2,3].map(i=>({serverId:123,x:104+i,y:105,type:20})),note(){}};
   api = createGatherFacility(env);
-  if (ambiguous || full) { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if (clock - started > 30000) api.stop(); cb(); }, ms); }
+  { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if(stopAfterFirst&&dispatched===1&&ms===650)api.stop();if (clock - started > 90000) api.stop(ambiguous||full?'사용자 중지':api.state().message); cb(); }, ms); }
   return { api, actions, tap:i=>env.tap(i), dispatched: () => dispatched };
 }
 
-test('CE opens system chat and gathers one Odin facility using unmodified quick deployment', async () => {
+test('CE checks again after dispatch but never reuses the same Odin facility', async () => {
   const f = fixture(); await f.api.start();
   const s = f.api.state();
   assert.equal(s.results.length, 1, s.message);
@@ -175,7 +184,7 @@ test('CE opens system chat and gathers one Odin facility using unmodified quick 
   assert.equal(s.results[0].action, 'GATHER');
   assert.equal(s.results[0].troopMode, 'GAME_QUICK_DEPLOY');
   assert.equal(f.dispatched(), 1);
-  assert.deepEqual(f.actions, ['BASE', 'WORLD', 'onOpenChat', 'onGather', 'onClick', 'StartFight']);
+  assert.deepEqual(f.actions, ['BASE', 'WORLD', 'onOpenChat', 'onGather', 'onClick', 'StartFight','WORLD','onOpenChat']);
 });
 
 test('ambiguous system-message coordinates cannot trigger a dispatch', async () => {
@@ -319,4 +328,22 @@ test('no learning prompt when the smallest feasible formation exceeds capacity',
   await f.api.start();
   assert.match(f.api.state().message,/시설 여유 105명 · 슬롯 단위 최소 114명/);
   assert.equal(f.dispatched(),0);
+});
+
+test('standalone defense continues after first deployment until all four queues are filled',async()=>{
+  const f=fixture({mode:'defense',multiple:true,free:500,sizes:Array(9).fill(38)});
+  await f.api.start();
+  assert.equal(f.dispatched(),4,f.api.state().message);
+  assert.deepEqual(f.api.state().results.map(v=>v.x),[104,105,106,107]);
+  assert.equal(f.actions.filter(a=>a==='onDefend').length,4);
+  assert.match(f.api.state().message,/4\/4대열/);
+});
+test('standalone only takes the two remaining slots',async()=>{
+  const f=fixture({mode:'defense',multiple:true,occupied:2});
+  await f.api.start();assert.equal(f.dispatched(),2);assert.match(f.api.state().message,/2\/2대열/);
+});
+test('stop between facilities prevents second dispatch',async()=>{
+  const f=fixture({mode:'defense',multiple:true,stopAfterFirst:true});
+  await f.api.start();assert.equal(f.dispatched(),1);assert.equal(f.actions.filter(a=>a==='onOpenChat').length,1);
+  assert.match(f.api.state().message,/사용자 중지/);
 });

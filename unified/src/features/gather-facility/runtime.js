@@ -433,15 +433,21 @@ export function createGatherFacility(env = globalThis) {
   }
   let managed=null,slotReport='';
   const coordinate=t=>[t.serverId,t.x,t.y].join(':');
-  async function runCE() {
-    const world = await env.TOPWAR_NAV.goto('WORLD', { timeout: 15000 }); safe();
-    if (!world?.ok) throw Error('CE 월드맵 진입 실패');
+  async function runCE(used,firstWorldReady=false) {
+    if(!firstWorldReady){
+      const world=await env.TOPWAR_NAV.goto('WORLD',{timeout:15000});safe();
+      if(!world?.ok)throw Error('CE 월드맵 진입 실패');
+    }
     const initial = marches();
     if (initial.used >= initial.max) throw Error('빈 대열 대기');
-    if(managed){
+    {
       const server=Number(env.TOPWAR.range?.()?.k);
-      const row=env.TOPWAR_FACILITY_901?.recent().find(r=>r.serverId===server&&server>0&&r.type===20&&!managed.used.has(coordinate(r)));
-      if(row)return visitOdin(row);
+      for(const cell of initial.cells){
+        const m=cell.getMarchInfo?.(cell._marchId);
+        if(m?.target_tx!=null&&m.target_ty!=null)used.add([server,Number(m.target_tx),Number(m.target_ty)].join(':'));
+      }
+      const row=env.TOPWAR_FACILITY_901?.recent().find(r=>r.serverId===server&&server>0&&r.type===20&&!used.has(coordinate(r)));
+      if(row){used.add(coordinate(row));return visitOdin(row);}
     }
     message = 'CE · 시스템 건물 메시지 확인';
     if (!read('TLChatMainPrefab')) {
@@ -487,10 +493,10 @@ export function createGatherFacility(env = globalThis) {
         if (positions.length !== 1) continue;
         const serverId = Number(env.TOPWAR.range?.()?.k);
         if (!(serverId > 0)) throw Error('현재 서버 확인 실패');
-        if(managed?.used.has([serverId,Number(positions[0]._targetX),Number(positions[0]._targetY)].join(':')))continue;
+        if(used.has([serverId,Number(positions[0]._targetX),Number(positions[0]._targetY)].join(':')))continue;
         return { x: Number(positions[0]._targetX), y: Number(positions[0]._targetY), serverId, position: positions[0] };
       }
-      return managed&&now()-chatStarted>=1800?'EMPTY':null;
+      return (managed||used.size)&&now()-chatStarted>=1800?'EMPTY':null;
     }, '현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다');
     if(target==='EMPTY'){
       safe(); chat.closeClick();
@@ -501,6 +507,7 @@ export function createGatherFacility(env = globalThis) {
     if (typeof chat.closeClick !== 'function') throw Error('채팅 닫기 기능 확인 실패');
     safe(); chat.closeClick();
     await until(() => !read('TLChatMainPrefab'), '채팅 닫기 실패');
+    used.add(coordinate(target));
     return visitOdin(target);
   }
   function stationCapacity(root){
@@ -872,8 +879,7 @@ export function createGatherFacility(env = globalThis) {
         Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
     }), '오딘 시설 팝업 위치 확인 실패');
     let deadline;
-    if(managed){
-      managed.used.add(coordinate(target));
+    if(managed||!target.position){
       await wait(350);safe();
       const words=labels(popup.node);
       const tile=popup._tileInfo??popup.tileInfo??popup._tileEntity;
@@ -882,7 +888,8 @@ export function createGatherFacility(env = globalThis) {
       env.TOPWAR_FACILITY_901?.note('시설 '+coordinate(target)+' '+words.join(' '));
       const odin=type>0?type===20:words.some(w=>/오딘.*시설|시설.*오딘/.test(w));
       if(!odin||!(left>5)){
-        managed.report(managed.reason=!odin?'오딘 시설 여부 미확인':left==null?'시설 잔여 시간 미확인':'시설 잔여 시간 부족');
+        message=!odin?'오딘 시설 여부 미확인':left==null?'시설 잔여 시간 미확인':'시설 잔여 시간 부족';
+        if(managed)managed.report(managed.reason=message);
         await dismiss(popup);return true;
       }
       deadline=now()+left*1000;
@@ -1059,6 +1066,7 @@ export function createGatherFacility(env = globalThis) {
     }
     await quickDispatch(panel, before, target, RESOURCE_TYPES.find(r => r.type === 20), 'GATHER');
     message = 'CE · 오딘 시설 채집 파견 확인 완료';
+    return true;
   }
   async function detectProfession() {
     message = '사관학교 직업 확인';
@@ -1132,6 +1140,26 @@ export function createGatherFacility(env = globalThis) {
     return null;
   }
   const learnedTypes = new Map();
+  async function fillAvailable(free,offset,report,worldReady){
+    const used=new Set(),limit=free.max-free.used;
+    const sent=()=>results.length-offset;
+    while(sent()<limit){
+      safe();
+      const current=marches();
+      if(current.used>=current.max)break;
+      report('오딘 '+sent()+'/'+limit+'대열 파견 · 남은 '+(current.max-current.used)+'대열 · 다음 시설 확인');
+      const prev=used.size;
+      if(!await runCE(used,worldReady))break;
+      if(used.size<=prev)throw Error('시설 좌표 중복 · 추가 출정 중지');
+      worldReady=false;
+      if(sent()<limit){
+        report('오딘 '+sent()+'/'+limit+'대열 파견 · 대열 목록 갱신 중');
+        await wait(650);safe();
+      }
+    }
+    const estimated=results.slice(offset).filter(r=>r.collect==null).length;
+    return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||'추가 파견 가능 시설 미확인'):'');
+  }
   async function run() {
     safe();
     if (!env.TOPWAR?.moveMapToStableUnified || !env.TOPWAR?.clickCanvasCenter || !env.TOPWAR_NAV?.goto)
@@ -1139,7 +1167,13 @@ export function createGatherFacility(env = globalThis) {
     if (read('BattleEmPanel')) throw Error('열린 병력 설정 화면을 먼저 닫아 주세요');
     await closePopup();
     profession ||= await detectProfession();
-    if (profession.role === 'CE') { await runCE(); return; }
+    if(profession.role==='CE'){
+      const world=await env.TOPWAR_NAV.goto('WORLD',{timeout:15000});safe();
+      if(!world?.ok)throw Error('CE 월드맵 진입 실패');
+      const free=marches();
+      if(free.used>=free.max)throw Error('빈 대열 대기');
+      return fillAvailable(free,results.length,text=>{message=text;},true);
+    }
     const since = now() - 1000;
     const home = await locateHome(false);
     const existing = await refreshOwnedFacilities();
@@ -1250,19 +1284,10 @@ export function createGatherFacility(env = globalThis) {
       if(read('BattleEmPanel')||read('TLChatMainPrefab'))throw Error('기존 창 열림');
       results=results.filter(r=>free.ids.has(String(r.marchId)));
       const offset=results.length;
-      managed={signal,report,used:new Set(),sent:()=>results.length-offset};
+      managed={signal,report,sent:()=>results.length-offset};
       running=true;cancelled=false;
       try{
-        const limit=free.max-free.used;
-        while(managed.sent()<limit&&managed.used.size<limit+8){
-          safe();
-          const current=marches();
-          if(current.used>=current.max)break;
-          report('오딘 시설 확인 · 빈 대열 '+(current.max-current.used));
-          if(!await runCE())break;
-        }
-        const estimated=results.slice(offset).filter(r=>r.collect==null).length;
-        return message='오딘 '+managed.sent()+'/'+limit+'대열 파견 확인'+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(managed.sent()<limit?' · '+(managed.reason||'추가 파견 가능 시설 미확인'):'');
+        return await fillAvailable(free,offset,report,false);
       }finally{running=false;managed=null;}
     },
     start() {
@@ -1282,7 +1307,7 @@ export function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ version:"0.3.25", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.26", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
