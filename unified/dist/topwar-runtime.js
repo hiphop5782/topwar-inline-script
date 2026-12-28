@@ -75156,15 +75156,15 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const panelFor = (n) => ancestor(n, (p) => comps(p).some((c) => c?.ownerDialogFrame && typeof c.close === "function") || /(?:Panel|Popup|Pop|Dialog)(?:New)?$/i.test(p.name));
     const panel = panelFor(label(title)) || ancestor(label(title), (p) => has(p, "월드광맥") && has(p, "내광맥")) || panelFor(label("월드광맥"));
     const header = entries.find((e) => e.word.includes("영역보물찾기"));
-    const normal = /* @__PURE__ */ new Set();
-    for (const n of nodes2) for (const c of comps(n)) if (/\d+\s*\/\s*[1-9]/.test(c?.myMarchLabel?.string || "")) normal.add(c.myMarchLabel);
-    const hud = normal.size > 0;
-    const unknownRatio = entries.some((e) => !comps(e.n).some((c) => normal.has(c)) && /^\d+\/6$/.test(e.word) && !ancestor(e.n, (p) => at(p).some((w) => w.word === "행군"), 3));
     let used = null;
     if (header) {
       for (let p = header.n, i = 0; p && i < 4; i++, p = p.parent) {
         const nearby = at(p);
         if (nearby.some((e) => /^행군/.test(e.word)) && !header.word.match(countPattern)) break;
+        if (nearby.some((e) => /^(?:영역보물찾기)?6\/6$/.test(e.word))) {
+          used = 6;
+          break;
+        }
         const ratios = nearby.map((e) => e.word.match(countPattern)).filter(Boolean);
         if (!ratios.length && nearby.length <= 5) {
           const assembled = nearby.map((e) => e.word).reverse().join("").match(countPattern);
@@ -75196,7 +75196,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return {
       icons,
       used,
-      hiddenEmpty: hud && !header && !unknownRatio,
       header: !!header,
       panel,
       tab,
@@ -75261,18 +75260,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         for (let step = 0; step < 12; step++) {
           guard();
           let v = read3();
-          let first = false;
-          if (v.used == null && !v.panel) {
-            const hidden = v.hiddenEmpty;
-            const ready = await until((x) => x.used != null, 12);
-            if (ready) v = ready;
-            else {
-              v = read3();
-              first = hidden && v.hiddenEmpty && !v.full;
-            }
+          if (v.used == null && !v.panel && v.header) {
+            v = await until((x) => x.used != null, 6) || read3();
           }
-          if (v.used != null) state.used = v.used;
-          if (v.used == null) state.used = null;
+          state.used = v.used;
           if (v.used === 6 || v.full) return finish("영역 보물찾기 6/6 · 빈 대열 대기");
           if (!v.panel) {
             const matched = v.icons.filter((c) => learned && iconKey(c) === learned);
@@ -75315,8 +75306,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             } else if (!toggle && !v.rows.length) press(env, v.tab);
           }
           const list = await until((x) => x.panel && x.rows.length, 10);
-          if (list && v.used == null && list.used == null && !first && state.used == null) {
-            return off("광맥 목록 확인 · 영역 보물찾기 수량 미확인 · 파견 보류");
+          if (list?.full || list?.used === 6) {
+            state.used = 6;
+            await close(list.panel);
+            return finish("영역 보물찾기 6/6 · 빈 대열 대기");
           }
           const row = list?.rows.find((r) => !skipped.has(r.key));
           if (!row) {
@@ -75328,19 +75321,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           press(env, row.go);
           const target = await until((x) => x.dig && !x.panel && !x.short, 55);
           if (!target) throw Error("광맥 채굴하기 버튼 미확인");
-          const before = target.used ?? list?.used ?? (first && !target.header ? 0 : state.used);
+          const before = target.used ?? list?.used ?? state.used;
+          const first = before == null;
           if (before === 6 || target.full) {
             await close(target.popup);
             return finish("영역 보물찾기 가득 참");
           }
-          if (before == null || target.header && target.used == null) throw Error("광맥 발견 · 영역 보물찾기 수량 미확인 · 파견 보류");
           guard();
           state.waiting = 1;
           locked = true;
           state.message = first ? "첫 파견 · 1/6 확인 중" : "채굴 파견 확인 중";
           press(env, target.dig);
-          const result = await until((x) => x.short || x.full || x.used === before + 1, 50);
-          if (!result) throw Error("영역 보물찾기 증가 미확인 · 재시도 차단");
+          const expected = first ? 1 : before + 1;
+          const result = await until((x) => x.short || x.full || x.used === expected, 50);
+          if (!result) throw Error(first ? "첫 채굴 요청 후 1/6 미확인 · 추가 파견 중지" : "영역 보물찾기 증가 미확인 · 재시도 차단");
           state.waiting = 0;
           locked = false;
           skipped.set(row.key, Date.now() + row.seconds * 1e3);

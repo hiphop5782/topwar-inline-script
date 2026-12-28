@@ -54,8 +54,8 @@ test('full regular marches do not block event; longest first, skip time error, s
 test('six event slots occupied: no interaction',async()=>{
   const {task,log}=fixture(6);await task.on();assert.deepEqual(log,[]);
 });
-test('ambiguous event counter blocks dispatch',async()=>{
-  const {task,log,ratio}=fixture();ratio._components[0].string='5/5';await task.on();assert.deepEqual(log,['open']);
+test('unreadable event counter permits one attempt only until reliable confirmation',async()=>{
+  const {task,log,ratio}=fixture();ratio._components[0].string='5/5';await task.on();assert.deepEqual(log,['open','first','dig']);assert.equal(task.state().unconfirmed,1);
 });
 test('no repeat when march was not confirmed',async()=>{
   const {task,log,popup}=fixture();popup.children[1].button.clickEvents[0].click=()=>log.push('dig');
@@ -88,8 +88,8 @@ test('never confuse a normal 6/6 count with a missing treasure counter',async()=
   scene.children[0]._components[0].string='행군 6/6';
   scene.children[1].activeInHierarchy=false;
   await task.on();
-  assert.deepEqual(log,['open']);
-  assert.match(task.state().message,/수량 미확인/);
+  assert.deepEqual(log,['open','first','dig']);
+  assert.match(task.state().message,/1\/6 미확인/);
 });
 test('hidden zero with a loaded march HUD tries only once when the event count stays hidden',async()=>{
   const {env,task,log}=fixture(0);
@@ -145,4 +145,17 @@ test('unknown component opens the list by canvas click; detects dedicated queue 
   await task.on();
   assert.deepEqual(log,['open','first','dig']);
   assert.equal(task.state().count,1);
+});
+test('already open list, no march HUD at all, reaches Move and Mine, then reads 1/6',async()=>{
+  const {env,task,log,popup,list}=fixture(0);
+  const scene=env.cc.director.getScene();
+  scene.children[0].activeInHierarchy=false;
+  scene.children[1].activeInHierarchy=false;
+  list.activeInHierarchy=true;
+  const event=popup.children[1].button.clickEvents[0], original=event.click;
+  event.click=()=>{original();scene.children[1].activeInHierarchy=true;};
+  await task.on();
+  assert.deepEqual(log.slice(0,2),['first','dig']);
+  assert.equal(task.state().count,2);
+  assert.equal(task.state().used,2);
 });

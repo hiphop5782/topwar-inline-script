@@ -56,16 +56,12 @@ export function observeVein(env){
     /(?:Panel|Popup|Pop|Dialog)(?:New)?$/i.test(p.name));
   const panel=panelFor(label(title))||ancestor(label(title),p=>has(p,'월드광맥')&&has(p,'내광맥'))||panelFor(label('월드광맥'));
   const header=entries.find(e=>e.word.includes('영역보물찾기'));
-  const normal=new Set();
-  for(const n of nodes)for(const c of comps(n))if(/\d+\s*\/\s*[1-9]/.test(c?.myMarchLabel?.string||''))normal.add(c.myMarchLabel);
-  const hud=normal.size>0;
-  const unknownRatio=entries.some(e=>!comps(e.n).some(c=>normal.has(c)) && /^\d+\/6$/.test(e.word) &&
-    !ancestor(e.n,p=>at(p).some(w=>w.word==='행군'),3));
   let used=null;
   if(header){
     for(let p=header.n,i=0;p&&i<4;i++,p=p.parent){
       const nearby=at(p);
       if(nearby.some(e=>/^행군/.test(e.word)) && !header.word.match(countPattern))break;
+      if(nearby.some(e=>/^(?:영역보물찾기)?6\/6$/.test(e.word))){used=6;break;}
       const ratios=nearby.map(e=>e.word.match(countPattern)).filter(Boolean);
       if(!ratios.length && nearby.length<=5){
         const assembled=nearby.map(e=>e.word).reverse().join('').match(countPattern);
@@ -93,7 +89,7 @@ export function observeVein(env){
   const popup=mine.length===1 && ancestor(mine[0].n,p=>at(p).some(e=>/발견한광맥|초능력.*광맥|채굴종료후획득가능/.test(e.word)));
   const dig=popup && ancestor(mine[0].n,n=>button(env,n),4);
   const tab=ancestor(label('월드광맥'),p=>env.cc.Toggle&&p.getComponent?.(env.cc.Toggle)||button(env,p),5);
-  return {icons,used,hiddenEmpty:hud&&!header&&!unknownRatio,header:!!header,panel,tab,rows:rows.sort((a,b)=>b.seconds-a.seconds),dig,
+  return {icons,used,header:!!header,panel,tab,rows:rows.sort((a,b)=>b.seconds-a.seconds),dig,
     popup:popup && (panelFor(mine[0].n)||popup),short:entries.some(e=>/광맥잔여시간부족/.test(e.word)),
     full:entries.some(e=>/(영역보물찾기|이벤트대열).*(가득|한도|부족|최대)/.test(e.word))};
 }
@@ -142,18 +138,12 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
       for(let step=0;step<12;step++){
         guard();
         let v=read();
-        let first=false;
-        if(v.used==null&&!v.panel){
-          const hidden=v.hiddenEmpty;
-          const ready=await until(x=>x.used!=null,12);
-          if(ready)v=ready;
-          else {
-            v=read();
-            first=hidden && v.hiddenEmpty && !v.full;
-          }
+        // The game can hide the whole treasure HUD until the very first march.
+        // A normal 6/6 army label has no bearing on the six event slots.
+        if(v.used==null && !v.panel && v.header){
+          v=await until(x=>x.used!=null,6) || read();
         }
-        if(v.used!=null)state.used=v.used;
-        if(v.used==null)state.used=null;
+        state.used=v.used;
         if(v.used===6||v.full)return finish('영역 보물찾기 6/6 · 빈 대열 대기');
         if(!v.panel){
           const matched=v.icons.filter(c=>learned && iconKey(c)===learned);
@@ -189,8 +179,10 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
           }else if(!toggle&&!v.rows.length)press(env,v.tab);
         }
         const list=await until(x=>x.panel&&x.rows.length,10);
-        if(list && v.used==null && list.used==null && !first && state.used==null){
-          return off('광맥 목록 확인 · 영역 보물찾기 수량 미확인 · 파견 보류');
+        if(list?.full || list?.used===6){
+          state.used=6;
+          await close(list.panel);
+          return finish('영역 보물찾기 6/6 · 빈 대열 대기');
         }
         const row=list?.rows.find(r=>!skipped.has(r.key));
         if(!row){await close(v.panel);return finish('채굴 가능한 광맥 대기');}
@@ -198,13 +190,14 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
         guard();press(env,row.go);
         const target=await until(x=>x.dig&&!x.panel&&!x.short,55);
         if(!target)throw Error('광맥 채굴하기 버튼 미확인');
-        const before=target.used??list?.used??(first&&!target.header?0:state.used);
+        const before=target.used??list?.used??state.used;
+        const first=before==null;
         if(before===6||target.full){await close(target.popup);return finish('영역 보물찾기 가득 참');}
-        if(before==null || (target.header && target.used==null))throw Error('광맥 발견 · 영역 보물찾기 수량 미확인 · 파견 보류');
         guard();state.waiting=1;locked=true;state.message=first?'첫 파견 · 1/6 확인 중':'채굴 파견 확인 중';
         press(env,target.dig);
-        const result=await until(x=>x.short||x.full||x.used===before+1,50);
-        if(!result)throw Error('영역 보물찾기 증가 미확인 · 재시도 차단');
+        const expected=first?1:before+1;
+        const result=await until(x=>x.short||x.full||x.used===expected,50);
+        if(!result)throw Error(first?'첫 채굴 요청 후 1/6 미확인 · 추가 파견 중지':'영역 보물찾기 증가 미확인 · 재시도 차단');
         state.waiting=0;locked=false;
         skipped.set(row.key,Date.now()+row.seconds*1000);
         if(result.short){state.skipped++;state.message='광맥 잔여시간 부족 · 건너뜀';}
