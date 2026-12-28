@@ -61,6 +61,11 @@ function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15
               slot.parent=armyParent;slot.children.push(node('levelHero'));
               slot._components[0].clickEvents.push({handler:'onOtherEvent'});
             }
+            if(model==='grid'){
+              slot.name='pos'+i;slot.parent=armyParent;slot._components=[];
+              slot.getBoundingBoxToWorld=()=>({x:100+(i%3)*100,y:100+Math.floor(i/3)*100,width:80,height:80});
+              return slot;
+            }
             if(model){
               slot.name='army'+i;slot._components.push({type:model,pos:i});
               slot.parent=armyParent;
@@ -70,6 +75,15 @@ function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15
           const hero=button('TroopsHeadItem','onItemClick');
           hero.parent=node(model?'myHeroNode':'heroParent');hero.parent.parent=common;
           panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),...slots,hero,...(model?[hero,hero].map(v=>({...v})):[]),panel.fightNode]);
+          if(model==='grid'){
+            panel.armyParent=armyParent;armyParent.children=slots;
+            panel.node.children=[panel.node.children[0],armyParent,hero,panel.fightNode];
+            env.cc.view={getVisibleSize:()=>({width:600,height:800})};
+            env.TOPWAR.clickCanvasRatio=(x,y)=>{
+              const index=Math.round((x*600-140)/100)+3*Math.round(((1-y)*800-140)/100);
+              env.cc.Component.EventHandler.emitEvents([{handler:'onItemClick'}],{target:slots[index]});
+            };
+          }
           root.children.push(panel.node);
         }
         else if(handler==='quickGather'){
@@ -256,5 +270,11 @@ for(const model of ['NBattleArmy','BattleArmyItem'])test('three hero buttons do 
   const f=fixture({mode:'defense',model,free:500,sizes:Array(9).fill(38)});
   await f.api.start();
   assert.equal(f.dispatched(),1,f.api.state().message);
+  assert.equal(f.api.state().results[0].troops,114);
+});
+
+test('nine placed grid cells without button events are selected by their own bounds',async()=>{
+  const f=fixture({mode:'defense',model:'grid',free:500,sizes:Array(9).fill(38)});
+  await f.api.start();assert.equal(f.dispatched(),1,f.api.state().message);
   assert.equal(f.api.state().results[0].troops,114);
 });

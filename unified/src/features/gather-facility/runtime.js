@@ -556,7 +556,67 @@ export function createGatherFacility(env = globalThis) {
         };
         const occupied=(params?.armyListNew||[]).filter(u=>Number(u.armyNum)>0);
         const panelNodes=sceneNodes(env,panel.node);
+        const layoutInfo=['편성 pos='+occupied.map(u=>u.pos).join(',')];
+        const excluded=n=>{
+          for(let up=n;up&&up!==panel.node;up=up.parent){
+            if(/^(?:myHeroNode|heroParent|heroSlot|heroGrid|heroList|preset.*|armyBag|armyInventory|Bottom|New ScrollView)$/i.test(up.name)||
+              up._components?.some(c=>kind(c)==='BattleSelectArmyLayout'))return true;
+          }
+          return false;
+        };
+        // The deployable grid can be a node, a layout component or an array of slot components.
+        const nodeOf=v=>v?.node||v;
+        const gridRows=[];
+        for(const key of ['armyParent','armyseled','armylayout']){
+          const ref=panel[key],root=nodeOf(ref);
+          const list=Array.isArray(ref)?ref:root?.children||[];
+          const keys=ref&&typeof ref==='object'&&!Array.isArray(ref)?Object.keys(ref).filter(k=>/army|slot|pos|item|grid|node|cell|list/i.test(k)).slice(0,12):[];
+          layoutInfo.push(key+' '+(Array.isArray(ref)?'array':root?.name||typeof ref)+' ['+list.length+'] '+keys.join(','));
+          const lists=[[key,list]];
+          for(const k of keys)if(Array.isArray(ref[k]))lists.push([key+'.'+k,ref[k]]);
+          if(!Array.isArray(ref)&&root&&panelNodes.includes(root)&&!excluded(root)){
+            for(const sub of sceneNodes(env,root).slice(1,160)){
+              if(sub.children?.length===9)lists.push([key+'/'+sub.name,sub.children]);
+            }
+          }
+          for(const [name,items] of lists){
+            const nodes=items.map(nodeOf);
+            const sample=nodes.find(n=>n?.activeInHierarchy);
+            if(sample)layoutInfo.push(name+' '+nodes.slice(0,10).map(n=>n?.name||'?').join(',')+' · '+(sample._components||[]).map(kind).join(',')+' · 子 '+(sample.children||[]).slice(0,10).map(n=>n.name).join(','));
+            if(items.length!==9||new Set(nodes).size!==9||nodes.some(n=>!n||excluded(n)))continue;
+            const group=[];
+            for(let i=0;i<9;i++){
+              const n=nodes[i];
+              if(!panelNodes.includes(n)||!visible(n))continue;
+              const model=items[i];
+              const pos=model.pos??model._pos??model.armyPos;
+              const record=pos!=null?occupied.find(u=>u.pos!=null&&+u.pos===+pos):null;
+              const num=sceneNodes(env,n).find(c=>/^(num|armyNum|unitNum|count|numLabel|labNum)$/i.test(c.name));
+              const text=num&&labels(num).find(w=>/^[x×]?\d[\d,]*$/i.test(w));
+              const size=Number(text?text.replace(/[^\d]/g,''):model.armyNum??model._data?.armyNum??record?.armyNum);
+              if(size===0||pos!=null&&!record&&occupied.every(u=>u.pos!=null))continue;
+              const button=n.getComponent?.(env.cc.Button);
+              if(button&&(button.enabled===false||button.interactable===false))continue;
+              const events=button?.clickEvents||[];
+              if(events.length){
+                if(events.length===1&&/^(?:on)?(?:army|slot|unit|item|armyItem|armySlot)(?:btn)?click$/i.test(events[0].handler))group.push({n,e:events[0],size});
+                continue;
+              }
+              if(n.hasEventListener?.('click')&&n.emit){group.push({n,listener:'click',size});continue;}
+              const box=n.getBoundingBoxToWorld?.(),view=env.cc.view,sz=view?.getVisibleSize?.();
+              if(!env.TOPWAR?.clickCanvasRatio||!sz||!box||!(box.width>0&&box.height>0)||box.width>sz.width*.45||box.height>sz.height*.45)continue;
+              const origin=view.getVisibleOrigin?.()||{x:0,y:0};
+              const x=(box.x+box.width/2-origin.x)/sz.width,y=1-(box.y+box.height/2-origin.y)/sz.height;
+              if(x>0&&x<1&&y>0&&y<1)group.push({n,size,point:{x,y}});
+            }
+            const pts=group.filter(v=>v.point);
+            if(pts.some((r,i)=>pts.slice(i+1).some(v=>Math.hypot(r.point.x-v.point.x,r.point.y-v.point.y)<0.01)))continue;
+            if(group.length)gridRows.push([name,group]);
+          }
+        }
+        for(const [key,group] of gridRows)groups.set(key,group);
         for(const n of panelNodes){
+          if(excluded(n))continue;
           const comps=n._components||[];
           const model=comps.find(c=>/^(NBattleArmy|BattleArmyItem|BattleArmySlot|BattleEmArmyItem)$/.test(kind(c)));
           const id=model?kind(model):n.name;
@@ -612,9 +672,9 @@ export function createGatherFacility(env = globalThis) {
             if(!kinds.length&&!events.length)return [];
             return [n.name+'@'+n.parent?.name+' '+[...kinds,...events].join(',')];
           });
-          const detail=[...summary.slice(0,6),fields.join(','),...active.slice(0,5)].join(' | ');
+          const detail=[...layoutInfo.slice(0,6),...summary.slice(0,6),fields.join(','),...active.slice(0,5)].join(' | ');
           const info='병력 슬롯 '+slots.length+'/'+inspected.length+'칸 · '+total+'/'+troops+'명 · 편성 '+expected.join(',')+' · '+detail.slice(0,340);
-          slotReport=[info,'패널 '+fields.join(','),...new Set(active),...extraRows.slice(0,24),...inspected.slice(0,3)].join('\n').slice(0,3600);
+          slotReport=[info,...layoutInfo,'패널 '+fields.join(','),...new Set(active),...extraRows.slice(0,24),...inspected.slice(0,3)].join('\n').slice(0,3600);
           env.TOPWAR_FACILITY_901?.note(info);
           fail(info);
         }
@@ -634,7 +694,10 @@ export function createGatherFacility(env = globalThis) {
         if(++steps>9)fail('병력 슬롯 재확인 필요');
         const remove=slots.find((v,i)=>best.mask&(1<<i));
         report('주둔 채집 '+troops+'명 → '+best.remaining+'명 · '+remove.size+'명 슬롯 해제');
-        if(remove.listener){
+        if(remove.point){
+          check();
+          env.TOPWAR.clickCanvasRatio(remove.point.x,remove.point.y);
+        }else if(remove.listener){
           const n=remove.n;
           const event={target:n,currentTarget:n,type:remove.listener,bubbles:false,stopPropagation(){},stopPropagationImmediate(){}};
           n.emit(remove.listener,remove.listener==='click'?n.getComponent?.(env.cc.Button)||event:event);
@@ -645,6 +708,7 @@ export function createGatherFacility(env = globalThis) {
           const current=count(),next=timing().collect;
           if(current===troops-remove.size&&next>0&&next<collect){updated=true;break;}
         }
+        if(!updated)slotReport=layoutInfo.join('\n').slice(0,3600);
         if(!updated)fail('슬롯 해제 결과 미확인 · '+troops+'→'+count()+'명 · '+collect+'→'+timing().collect+'초');
       }
       check();
@@ -1084,7 +1148,7 @@ export function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ version:"0.3.22", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.23", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
