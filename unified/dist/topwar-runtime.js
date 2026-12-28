@@ -74604,7 +74604,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         if (value) return value;
         if (now() >= nextNotice) {
-          if (managed) throw Error(reason);
+          if (managed || reason === "채집 화면 닫기 실패") throw Object.assign(Error(reason), { facilityBlocked: true });
           message = reason + " · 계속 대기 중";
           if (retry) {
             safe();
@@ -74977,7 +74977,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }, 18e4);
       update("슬롯 위치 학습 · " + goalCount + "명이 남을 때까지 병력을 1초 간격으로 한 칸씩 눌러 주세요. 다음 실행부터 적용됩니다.");
     }
-    let managed = null, slotReport = "";
+    let managed = null, slotReport = "", fullSkipped = 0;
     const coordinate = (t) => [t.serverId, t.x, t.y].join(":");
     async function runCE(used, firstWorldReady = false) {
       if (!firstWorldReady) {
@@ -75062,6 +75062,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       await until(() => !read3("TLChatMainPrefab"), "채팅 닫기 실패");
       used.add(coordinate(target));
       return visitOdin(target);
+    }
+    function previewCapacity(root) {
+      const words = labels4(root).map((s) => s.replace(/[,，]/g, ""));
+      const inline = words.map((w) => w.match(/부대용량[:：]?(\d+)\/(\d+)/)).filter(Boolean);
+      const values = inline.length ? inline : words.some((w) => /^부대용량[:：]?$/.test(w)) ? words.map((w) => w.match(/^(\d+)\/(\d+)$/)).filter(Boolean) : [];
+      if (values.length !== 1 || +values[0][2] <= 0) return null;
+      return { used: +values[0][1], max: +values[0][2] };
     }
     function stationCapacity(root) {
       const words = labels4(root).map((w) => w.replace(/,/g, ""));
@@ -75441,9 +75448,18 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         return c.ownerDialogFrame && visible(c.node) && Number(tile2?.type ?? tile2?.pointType) === 24 && Number(tile2.tileX) === target.x && Number(tile2.tileY) === target.y && Number(tile2.serverId) === target.serverId;
       }), "오딘 시설 팝업 위치 확인 실패");
       let deadline;
+      const skipFull = async (capacity2) => {
+        message = "오딘 (" + target.x + "," + target.y + ") · 부대 용량 " + capacity2.used + "/" + capacity2.max + " · 만석 건너뜀";
+        managed?.report(message);
+        await dismiss(popup);
+        fullSkipped++;
+        return true;
+      };
+      await wait2(350);
+      safe();
+      const capacity = previewCapacity(popup.node);
+      if (capacity && capacity.used >= capacity.max) return skipFull(capacity);
       if (managed || !target.position) {
-        await wait2(350);
-        safe();
         const words = labels4(popup.node);
         const tile2 = popup._tileInfo ?? popup.tileInfo ?? popup._tileEntity;
         const type = Number(popup._cfg?.produce_type ?? tile2.extData?.produce_type);
@@ -75519,6 +75535,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const event = selected?.event;
       message = selected?.station ? "오딘 주둔 채집 · 병력 설정 열기" : "오딘 시설 선택 · 병력 설정 열기";
       managed?.report(message);
+      const refreshed = previewCapacity(popup.node);
+      if (refreshed && refreshed.used >= refreshed.max) return skipFull(refreshed);
       const beforeDefense = new Set(sceneNodes(env));
       if (selected) emitButton(selected.node, event.handler, String(event.customEventData ?? ""));
       let panel, defense;
@@ -75533,8 +75551,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             const minimum = Math.ceil(Math.min(36e3, secondsLeft) * 100 / 36e3);
             if (dialog.free < minimum || secondsLeft <= 5) {
               message = "주둔 여유 " + dialog.free + "명 · 목표 최소 " + minimum + "명 · 시설 건너뜀";
-              if (managed) {
-                managed.report(managed.reason = message);
+              {
+                if (managed) managed.report(managed.reason = message);
+                if (!dialog.free) fullSkipped++;
                 const parent = dialog.root;
                 const closer = sceneNodes(env, parent).find((n) => n.getComponent?.(env.cc.Button)?.clickEvents?.some((e2) => /^(?:on)?(?:btn)?close(?:btn)?(?:click)?$/i.test(e2.handler)));
                 const e = closer?.getComponent(env.cc.Button).clickEvents.find((e2) => /close/i.test(e2.handler));
@@ -75737,6 +75756,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     const learnedTypes = /* @__PURE__ */ new Map();
     async function fillAvailable(free, offset, report, worldReady) {
+      fullSkipped = 0;
       const used = /* @__PURE__ */ new Set(), limit = free.max - free.used;
       const sent = () => results.length - offset;
       while (sent() < limit) {
@@ -75755,7 +75775,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
       }
       const estimated = results.slice(offset).filter((r) => r.collect == null).length;
-      return message = "오딘 " + sent() + "/" + limit + "대열 파견 확인" + (estimated ? " · 채집 시간 미표시 " + estimated + "건" : "") + (sent() < limit ? " · " + (managed?.reason || "추가 파견 가능 시설 미확인") : "");
+      return message = "오딘 " + sent() + "/" + limit + "대열 파견 확인" + (fullSkipped ? " · 만석 " + fullSkipped + "곳 제외" : "") + (estimated ? " · 채집 시간 미표시 " + estimated + "건" : "") + (sent() < limit ? " · " + (managed?.reason || "추가 파견 가능 시설 미확인") : "");
     }
     async function run() {
       safe();
@@ -75953,7 +75973,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.26", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.27", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {

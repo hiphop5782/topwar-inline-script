@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+  let skipped=0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -136,7 +137,7 @@ function fixture({ occupied=0,stopAfterFirst=false,multiple=false, storage=new M
         } else if (handler === 'onClick'&&!instant) panel.params = { armyListNew: [{ armyNum: 2 }] };
         else if (handler === 'StartFight'||(instant&&handler==='onClick')) {
           dispatched++;
-          ui.cells.push({ _marchId: (managed||multiple)?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: (managed||multiple)?103+dispatched:104, target_ty: 105 }) });
+          ui.cells.push({ _marchId: (managed||multiple)?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: (managed||multiple)?103+skipped+dispatched:104, target_ty: 105 }) });
           ui.myMarchLabel.string = (occupied+dispatched)+'/4'; remove(panel.node);
         } else throw Error('Unexpected action: ' + handler);
       } } } },
@@ -145,12 +146,12 @@ function fixture({ occupied=0,stopAfterFirst=false,multiple=false, storage=new M
       range: () => ({ k: 123 }),
       objects: () => { throw Error('CE must not scan MM resource candidates'); },
       moveMapToStableUnified: async (x, y) => {
-        if(!managed)assert.equal(jumped, true); assert.equal(x, 104+((managed||multiple)?dispatched:0)); assert.equal(y, 105);
+        if(!managed)assert.equal(jumped, true); assert.equal(x, 104+skipped+((managed||multiple)?dispatched:0)); assert.equal(y, 105);
         return { ok: true, source: 'network901' };
       },
       clickCanvasCenter() {
         const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:mode==='defense'?'10:00:30':'01:00:00'}, ownerDialogFrame: {},
-          _tileInfo: { type: 24, tileX: 104+((managed||multiple)?dispatched:0), tileY: 105, serverId: 123 } };
+          _tileInfo: { type: 24, tileX: 104+skipped+((managed||multiple)?dispatched:0), tileY: 105, serverId: 123 } };
         const btn=button('gather', 'onGather', mode==='late'?'채집하기':'채집');
         if(mode==='late'){
           btn.activeInHierarchy=false;
@@ -165,6 +166,13 @@ function fixture({ occupied=0,stopAfterFirst=false,multiple=false, storage=new M
           const station=button('station','onStationClick','주둔 채집');
           station._components[0].interactable=mode!=='disabled';
           popup.node.children.push(station);
+        }
+        if(preview){
+          const full=!skipped||preview==='all';
+          popup.node.children.push(label('남은 시간: 06:08:42'));
+          if(preview==='split')popup.node.children.push(label('부대 용량:'),label(full?'2,500/2,500':'2395/2500'));
+          else popup.node.children.push(label('부대 용량: '+(full?'2500/2500':'2395/2500')));
+          popup.close=()=>{actions.push('closeFull');skipped++;remove(popup.node);};
         }
         root.children.push(popup.node);
       }
@@ -346,4 +354,21 @@ test('stop between facilities prevents second dispatch',async()=>{
   const f=fixture({mode:'defense',multiple:true,stopAfterFirst:true});
   await f.api.start();assert.equal(f.dispatched(),1);assert.equal(f.actions.filter(a=>a==='onOpenChat').length,1);
   assert.match(f.api.state().message,/사용자 중지/);
+});
+
+for(const managed of [false,true])test('skip full preview before station click and deploy at next Odin, managed='+managed,async()=>{
+  const f=fixture({mode:'defense',managed,preview:managed?'split':'inline',multiple:true,occupied:2});
+  if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
+  assert.deepEqual(f.api.state().results.map(v=>v.x),[105,106]);
+  assert.equal(f.actions.filter(a=>a==='onStationClick').length,2);
+  assert.ok(f.actions.indexOf('closeFull')<f.actions.indexOf('onStationClick'));
+  assert.match(f.api.state().message,/만석 1곳/);
+});
+test('no station or defense click when all previews are full',async()=>{
+  const f=fixture({mode:'defense',multiple:true,preview:'all'});
+  await f.api.start();
+  assert.equal(f.dispatched(),0);
+  assert.equal(f.actions.filter(a=>a==='closeFull').length,4);
+  assert.ok(!f.actions.includes('onStationClick')&&!f.actions.includes('onDefend'));
+  assert.match(f.api.state().message,/만석 4곳/);
 });
