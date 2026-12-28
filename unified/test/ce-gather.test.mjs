@@ -308,7 +308,15 @@ test('learn six verified manual removals, reuse on next run without clicking rem
   assert.equal(f.dispatched(),0);
   for(let i=0;i<6;i++){f.tap(i);await Promise.resolve();}
   assert.match(f.api.state().message,/6\/9/);
+  assert.match(f.api.state().slotReport,/남은 병력 114명/);
   const next=fixture(options);await next.api.start();
   assert.equal(next.dispatched(),1,next.api.state().slotReport);
   assert.equal(next.api.state().results[0].troops,114);
+});
+
+test('no learning prompt when the smallest feasible formation exceeds capacity',async()=>{
+  const f=fixture({mode:'defense',model:'manual',free:105,sizes:Array(9).fill(38)});
+  await f.api.start();
+  assert.match(f.api.state().message,/시설 여유 105명 · 슬롯 단위 최소 114명/);
+  assert.equal(f.dispatched(),0);
 });

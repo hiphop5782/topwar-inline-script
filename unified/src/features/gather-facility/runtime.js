@@ -373,7 +373,7 @@ export function createGatherFacility(env = globalThis) {
   const slotCache=new Map();
   let stopLearning=()=>{};
   function geometry(){
-    const canvas=env.document?.querySelector?.('canvas');
+    const canvas=env.cc?.game?.canvas||env.document?.querySelector?.('#GameCanvas')||env.document?.querySelector?.('canvas');
     const rect=canvas?.getBoundingClientRect?.();
     if(!rect?.width||!rect.height)return null;
     const key='tw-odin-slots-v1-'+[rect.width,rect.height,canvas.width,canvas.height].join('-');
@@ -384,10 +384,17 @@ export function createGatherFacility(env = globalThis) {
     }
     return {canvas,rect,key,data:slotCache.get(key)};
   }
-  function learnSlots(panel){
+  function learnSlots(panel,goalCount){
     stopLearning();
+    const log=[];
+    const update=text=>{
+      message=text;
+      log.push(text);
+      slotReport='[슬롯 학습] '+log.slice(-8).join('\n')+'\n'+initialReport;
+    };
+    const initialReport=slotReport.slice(0,2800);
     const doc=env.document;
-    if(!doc?.addEventListener||!geometry())return;
+    if(!doc?.addEventListener||!geometry()){update('슬롯 위치 학습 불가 · 게임 캔버스 미확인');return;}
     const snapshot=()=>new Map((panel.getBattleParams?.()?.armyListNew||[]).filter(u=>+u.armyNum>0)
       .map(u=>[+u.pos,[+u.armyNum,String(u.armyId)].join(':')]));
     let active=true,serial=0,expiry;
@@ -398,20 +405,31 @@ export function createGatherFacility(env = globalThis) {
       const x=(e.clientX-geo.rect.left)/geo.rect.width,y=(e.clientY-geo.rect.top)/geo.rect.height;
       if(!(x>0&&x<1&&y>0&&y<1))return;
       const before=snapshot(),token=++serial;
-      env.setTimeout(()=>{
-        if(!active||running||token!==serial||read('BattleEmPanel')!==panel||geometry()?.key!==geo.key)return;
+      update('슬롯 위치 학습 · 클릭 감지 · 병력 변경 확인 중');
+      const verify=attempt=>{
+        if(!active||running||token!==serial||read('BattleEmPanel')!==panel)return;
+        if(geometry()?.key!==geo.key){update('화면 크기 변경 · 슬롯을 다시 눌러 주세요');return;}
         const after=snapshot(),missing=[...before.keys()].filter(pos=>!after.has(pos));
-        if(missing.length!==1||!positions.includes(missing[0])||[...after].some(([k,v])=>before.get(k)!==v))return;
+        if(missing.length!==1||!positions.includes(missing[0])||[...after].some(([k,v])=>before.get(k)!==v)){
+          if(attempt<8){env.setTimeout(()=>verify(attempt+1),150);return;}
+          update('슬롯 저장 보류 · '+before.size+'→'+after.size+'칸 · 한 칸 해제 미확인');
+          return;
+        }
         for(const [k,v] of Object.entries(geo.data))if(v&&Math.hypot(v.x-x,v.y-y)<0.015)delete geo.data[k];
         geo.data[missing[0]]={x,y};
-        try{env.localStorage?.setItem(geo.key,JSON.stringify(geo.data));}catch{}
-        message='병력 슬롯 '+missing[0]+' 확인 · '+Object.keys(geo.data).length+'/9칸 저장 · 남길 병력을 제외하고 한 칸씩 눌러 주세요';
-      },350);
+        let persistent=false;
+        try{env.localStorage?.setItem(geo.key,JSON.stringify(geo.data));persistent=!!env.localStorage?.getItem(geo.key);}catch{}
+        const soldiers=[...after.values()].reduce((sum,v)=>sum+Number(v.split(':')[0]),0);
+        const saved=Object.keys(geo.data).length;
+        update('병력 슬롯 '+missing[0]+' 확인 · '+saved+'/9칸 '+(persistent?'저장':'이번 접속만 저장')+' · 남은 병력 '+soldiers+'명 · '+(soldiers<=goalCount?'학습 중지 · 현재 편성은 직접 출정하세요':'다음 한 칸을 눌러 주세요'));
+        if(soldiers<=goalCount)stopLearning();
+      };
+      env.setTimeout(()=>verify(0),250);
     };
     doc.addEventListener('pointerdown',down,true);
     stopLearning=()=>{active=false;doc.removeEventListener('pointerdown',down,true);env.clearTimeout?.(expiry);};
-    expiry=env.setTimeout(stopLearning,180000);
-    message='슬롯 위치 학습 · 편성창에서 뺄 병력을 1초 간격으로 한 칸씩 눌러 주세요. 다음 실행부터 적용됩니다.';
+    expiry=env.setTimeout(()=>{if(active){stopLearning();update('슬롯 학습 시간 종료 · 확인된 위치만 저장');}},180000);
+    update('슬롯 위치 학습 · '+goalCount+'명이 남을 때까지 병력을 1초 간격으로 한 칸씩 눌러 주세요. 다음 실행부터 적용됩니다.');
   }
   let managed=null,slotReport='';
   const coordinate=t=>[t.serverId,t.x,t.y].join(':');
@@ -570,6 +588,14 @@ export function createGatherFacility(env = globalThis) {
         const params=panel.getBattleParams();
         const units=(params?.armyListNew||[]).map(u=>Number(u.armyNum)).filter(n=>n>0);
         const extra=Number(params?.extraArmy?.armyNum||0);
+        const possible=new Set([extra]);
+        for(const size of units.slice(0,9))for(const value of [...possible])possible.add(value+size);
+        const goalCount=[...possible].filter(n=>n>=minimum&&n<=cap)
+          .sort((a,b)=>Math.abs(a*collect/troops-goal)-Math.abs(b*collect/troops-goal))[0];
+        if(!goalCount){
+          const needed=Math.min(...[...possible].filter(n=>n>=minimum));
+          fail('시설 여유 '+free+'명 · 슬롯 단위 최소 '+needed+'명 · 정원과 목표 시간에 맞는 편성 없음');
+        }
         const inspected=[],seenSlots=[];
         for(const n of sceneNodes(env,panel.node)){
           const b=n.getComponent?.(env.cc.Button);
@@ -769,7 +795,7 @@ export function createGatherFacility(env = globalThis) {
           const info='병력 슬롯 '+slots.length+'/'+inspected.length+'칸 · '+total+'/'+troops+'명 · 편성 '+expected.join(',')+' · '+detail.slice(0,340);
           slotReport=[info,...layoutInfo,'패널 '+fields.join(','),...new Set(active),...extraRows.slice(0,24),...inspected.slice(0,3)].join('\n').slice(0,3600);
           env.TOPWAR_FACILITY_901?.note(info);
-          if(isFormation)learnSlots(panel);
+          if(isFormation)learnSlots(panel,goalCount);
           fail(message.startsWith('슬롯 위치 학습')?message:info);
         }
         // At most 512 combinations. Recompute from the actual timer after every removal.
@@ -783,7 +809,7 @@ export function createGatherFacility(env = globalThis) {
         }
         if(!best&&slots.some(v=>v.locked)){
           slotReport=layoutInfo.join('\n').slice(0,3600);
-          learnSlots(panel);fail('추가 병력 슬롯 위치 확인 필요');
+          learnSlots(panel,goalCount);fail('추가 병력 슬롯 위치 확인 필요');
         }
         if(!best)fail('슬롯 단위 편성 불가 · 목표 '+minimum+'~'+cap+'명 · '+slots.map(v=>v.size).join('/'));
         if(!best.mask){
@@ -815,7 +841,7 @@ export function createGatherFacility(env = globalThis) {
           delete remove.learned.data[remove.pos];
           try{env.localStorage?.setItem(remove.learned.key,JSON.stringify(remove.learned.data));}catch{}
         }
-        if(!updated&&isFormation)learnSlots(panel);
+        if(!updated&&isFormation)learnSlots(panel,goalCount);
         if(!updated)slotReport=layoutInfo.join('\n').slice(0,3600);
         if(!updated)fail('슬롯 해제 결과 미확인 · '+troops+'→'+count()+'명 · '+collect+'→'+timing().collect+'초');
       }
@@ -1256,7 +1282,7 @@ export function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ version:"0.3.24", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.25", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
