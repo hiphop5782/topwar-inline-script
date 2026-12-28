@@ -1,4 +1,4 @@
-import {checkTask,mothership,gathering,shop} from './checks.js';
+import {checkTask,gathering,shop} from './checks.js';
 import {createVeinTask,learnVeinIcon} from './vein.js';
 import { diagnosticText, marchSummaryParts } from './march-diagnostic.js';
 import { createMonitor } from './monitor.js';
@@ -17,7 +17,6 @@ export function servicePanel(rewardTask) {
     { name: '지도먹기', ...installTitanMapAutomation() },
     { name: '상자먹기', ...installGiftBoxAutomation(), timeout:150000 },
     vein,
-    checkTask('메카 모함',signal=>mothership(globalThis,signal)),
     checkTask('채집',signal=>gathering(globalThis,monitor,signal)),
     checkTask('상점 미수령',async (signal,report)=>{
       const result=await shop(globalThis,signal,report);

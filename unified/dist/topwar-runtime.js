@@ -75234,35 +75234,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     await env.TOPWAR_NAV.closeSalePanelByName(node.name, { timeout: 3e3 });
     if (live().includes(node)) throw Error(node.name + " 닫기 실패");
   }
-  async function mothership(env, signal, pause3 = sleep) {
-    await move(env, "BASE", signal);
-    const find2 = () => unique(sceneNodes(env).filter((n) => n.name === "MechaMainPanel"));
-    if (find2()) throw Error("기존 메카 창 열림");
-    const opened = await env.TOPWAR_NAV.inspectBuildingFeature("mecha");
-    signal.throwIfAborted();
-    const panel = find2();
-    if (!panel) return opened?.reason || "메카 모함 화면 미확인";
-    const main = panel.getComponent("MechaMainPanel"), initial = main?._curSelectMecha;
-    try {
-      if (initial == null || !main.cellSelectCall) return "메카 선택 상태 미확인";
-      main.cellSelectCall(1008);
-      await pause3(350);
-      signal.throwIfAborted();
-      const r = env.TOPWAR_HT_CHIP_COLLECTION.readMothership(main);
-      return r.ok ? "부품 " + r.currentParts + "/" + r.totalParts + " · 해제 " + r.unlockedStage + "/" + r.totalStages : r.reason;
-    } finally {
-      if (!signal.aborted && find2() === panel) {
-        try {
-          if (initial != null && main.cellSelectCall && main._curSelectMecha !== initial) {
-            main.cellSelectCall(initial);
-            await pause3(250);
-          }
-        } finally {
-          await close(env, panel, signal);
-        }
-      }
-    }
-  }
   async function shop(env, signal, report, pause3 = sleep) {
     await move(env, "BASE", signal);
     const cc2 = env.cc;
@@ -76963,7 +76934,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       { name: "지도먹기", ...installTitanMapAutomation() },
       { name: "상자먹기", ...installGiftBoxAutomation(), timeout: 15e4 },
       vein,
-      checkTask("메카 모함", (signal) => mothership(globalThis, signal)),
       checkTask("채집", (signal) => gathering(globalThis, monitor, signal)),
       checkTask("상점 미수령", async (signal, report) => {
         const result = await shop(globalThis, signal, report);
