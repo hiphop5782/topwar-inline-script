@@ -114,11 +114,12 @@ test('first dispatch reveals treasure status then remaining veins are processed'
   assert.equal(task.state().skipped,1);
 });
 import {veinPoints} from '../src/features/auto-service/vein.js';
-function frame(xs) {
+function frame(xs,badge=true) {
   const width=600,height=800,data=new Uint8ClampedArray(width*height*4);
   data.fill(205);
   for(const cx of xs){
     for(let y=-25;y<=25;y++)for(let x=-25;x<=25;x++){
+      if(badge&&Math.hypot(x-17,y+17)<6){data.set([236,66,18,255],((590+y)*width+cx+x)*4);continue;}
       if(Math.hypot(x,y)>25)continue;
       let rgb=[45,46,55];
       if(x>=-5&&x<=4&&y>=-20&&y<=-2)rgb=[254,206,36];
@@ -158,4 +159,39 @@ test('already open list, no march HUD at all, reaches Move and Mine, then reads 
   assert.deepEqual(log.slice(0,2),['first','dig']);
   assert.equal(task.state().count,2);
   assert.equal(task.state().used,2);
+});
+test('last available vein does not reopen list or click again',async()=>{
+  const {task,list,log}=fixture(1);
+  list.children.splice(3,2);
+  await task.on();
+  assert.deepEqual(log,['open','first','dig']);
+  assert.equal(task.state().idle,true);
+});
+test('empty list closes without guild navigation',async()=>{
+  const {task,list,log}=fixture(1);
+  list.children.splice(3);
+  await task.on();
+  assert.deepEqual(log,['open']);
+  assert.equal(list.activeInHierarchy,false);
+});
+test('guild control cannot be used as a mine entrance',async()=>{
+  const {task,icon,log}=fixture(0);
+  icon.name='GuildBtn';
+  await task.on();
+  assert.deepEqual(log,[]);
+});
+for(const badge of [false,true])test('no canvas clicks '+(badge?'over guild':'without red dot'),async()=>{
+  const {task,act,env,log}=fixture(0);
+  act._data.icon='unknown';
+  const canvas={width:600,height:800,getBoundingClientRect:()=>({left:0,top:0,width:600,height:800})};
+  env.document={querySelector:()=>canvas,createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>frame([300],badge)})})};
+  env.TOPWAR={clickCanvasRatio(){log.push('bad-click');return true}};
+  if(badge){
+    env.cc.view={getVisibleSize:()=>({width:600,height:800})};
+    const guild=button('길드',()=>log.push('guild'));guild.name='AllianceBtn';
+    guild.getBoundingBoxToWorld=()=>({x:270,y:180,width:60,height:60});
+    env.cc.director.getScene().children.push(guild);
+  }
+  await task.on();assert.deepEqual(log,[]);
+  assert.match(task.state().message,badge?/길드 버튼 제외/:/광맥 알림 없음/);
 });

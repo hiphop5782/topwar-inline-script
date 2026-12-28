@@ -7,17 +7,37 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const kind=(env,c)=>env.cc.js?.getClassName?.(c)||'';
 const iconKey=c=>c.key||[c._data?.showUIType,c._data?.icon,c.icon?.spriteFrame?.name].filter(Boolean).join('|');
 const mineIcon=/초능력광맥|(?:enigma|psionic|superpower|power|special|realm|domain|beast|energy|ability|crystal|psychic).{0,24}(?:mine|mining|vein|ore|treasure)|(?:mine|vein).{0,15}enigma|orevein|minevein/i;
+const guild=/guild|alliance|길드|연맹/i;
+function guildControl(env,n){
+  return !!ancestor(n,p=>{
+    const b=p.getComponent?.(env.cc.Button);
+    return guild.test(p.name)||text(p).some(t=>/^(길드|연맹)$/.test(t))||
+      b?.clickEvents?.some(e=>guild.test(e.handler)||guild.test(e.component));
+  },3);
+}
+function hitsGuild(env,x,y){
+  const size=env.cc.view?.getVisibleSize?.();
+  if(!size)return false;
+  const origin=env.cc.view.getVisibleOrigin?.()||{x:0,y:0};
+  const point={x:origin.x+size.width*x,y:origin.y+size.height*(1-y)};
+  return sceneNodes(env).some(n=>{
+    if(!n.getBoundingBoxToWorld || !(n.getComponent?.(env.cc.Button)||text(n).some(t=>/^(길드|연맹)$/.test(t))))return false;
+    if(!guildControl(env,n))return false;
+    const box=n.getBoundingBoxToWorld();
+    return point.x>=box.x-8&&point.x<=box.x+box.width+8&&point.y>=box.y-8&&point.y<=box.y+box.height+8;
+  });
+}
 const activity=c=>typeof c?.onBtnClick==='function' && (c._activityId || c._data?.showUIType || c._data?.icon);
 function candidate(env,n){
   const c=comps(n).find(c=>typeof c?.onBtnClick==='function'&&(kind(env,c)==='NWorldUIActBtn'||activity(c)));
-  if(c)return c;
+  if(c)return guild.test(iconKey(c))||guildControl(env,n)?null:c;
   const b=button(env,n);
   if(!b)return;
   const event=b.clickEvents[0];
   if(!/open|click|enter|show|jump/i.test(event.handler))return;
   const sprite=sceneNodes(env,n).flatMap(comps).map(x=>x.spriteFrame?.name||x.spriteFrame?._name).filter(Boolean).slice(0,3);
   const key=[event.component,event.handler,n.name,...sprite].join('|');
-  if(!sprite.length&&!mineIcon.test(key))return;
+  if(guild.test(key)||guildControl(env,n)||(!sprite.length&&!mineIcon.test(key)))return;
   return {node:n,key,onBtnClick:()=>press(env,n)};
 }
 const title='초능력광맥';
@@ -32,7 +52,7 @@ function button(env,n){
 }
 function press(env,node){
   const b=button(env,node);
-  if(!visible(node)||!b)throw Error('버튼 상태 변경');
+  if(!visible(node)||!b||guildControl(env,node))throw Error('버튼 상태 변경');
   env.cc.Component.EventHandler.emitEvents(b.clickEvents,{target:node,currentTarget:node});
 }
 export function observeVein(env){
@@ -153,6 +173,7 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
           if(candidates.length===1){
             state.message='광맥 아이콘 클릭 · 목록 확인 중';
             guard();
+            if(guild.test(iconKey(candidates[0]))||guildControl(env,candidates[0].node))return finish('길드 버튼 제외');
             try{ candidates[0].onBtnClick(); }catch{state.message='아이콘 호출 실패 · 화면 확인 중';}
             v=await until(x=>x.panel,18);
           }else v=null;
@@ -172,7 +193,7 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
         }
         await pause(350);guard();v=read();
         if(!v.panel)throw Error('광맥 목록 변경');
-        if(v.tab){
+        if(v.tab && !guildControl(env,v.tab)){
           const toggle=env.cc.Toggle && v.tab.getComponent?.(env.cc.Toggle);
           if(toggle && !toggle.isChecked && toggle.interactable!==false){
             if(typeof toggle.check==='function') toggle.check();else toggle.isChecked=true;
@@ -184,7 +205,8 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
           await close(list.panel);
           return finish('영역 보물찾기 6/6 · 빈 대열 대기');
         }
-        const row=list?.rows.find(r=>!skipped.has(r.key));
+        const available=list?.rows.filter(r=>!skipped.has(r.key))||[];
+        const row=available[0];
         if(!row){await close(v.panel);return finish('채굴 가능한 광맥 대기');}
         state.message='월드 광맥 이동 · '+row.seconds+'초 남음';
         guard();press(env,row.go);
@@ -205,6 +227,7 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
         if(result.popup)await close(result.popup);
         if(result.short && !await until(x=>!x.short,24))throw Error('시간 부족 안내 종료 미확인');
         if(result.full||result.used===6)return finish('영역 보물찾기 6/6 · 빈 대열 대기');
+        if(available.length===1)return finish('목록 처리 완료 · 다음 광맥 대기');
         await pause(450);
       }
       finish('다음 광맥 점검 대기');
@@ -267,7 +290,7 @@ export function veinPoints({width:w,height:h,data}){
     if(!hit(x,y,gold))continue;
     for(let r=Math.max(8,Math.floor(Math.min(w,h)*.017));r<=Math.min(w,h)*.105;r+=2){
       const cy=y+.53*r;
-      if(x<r||x+r>=w||cy+r>=h||cy>h*.9)continue;
+      if(x<r||x+r>=w||cy+r>=h||cy>h*.84)continue;
       const sample=(a,b,test)=>hit(x+a*r,cy+b*r,test);
       const patch=(a,b,test)=>{
         let n=0;
@@ -316,7 +339,17 @@ async function clickVisibleVein(env,guard){
   const points=veinPoints(image);
   if(points.length!==1)return '화면 후보 '+points.length+'개';
   if(env.TOPWAR_NAV?.detect?.()?.state!=='WORLD')return '월드 화면 변경';
-  const {x,y}=points[0];
+  const {x,y,r}=points[0];
+  // Require the red notification dot in the upper-right of the ore icon.
+  // Empty slots and the bottom toolbar must not receive a coordinate click.
+  let red=0;
+  for(let dy=-r;dy<-.36*r;dy++)for(let dx=.36*r;dx<1.1*r;dx++){
+    const i=4*(Math.round(y+dy)*image.width+Math.round(x+dx));
+    const d=image.data;
+    if(d[i]>165&&d[i+1]<105&&d[i+2]<90&&d[i]-d[i+1]>95)red++;
+  }
+  if(red<Math.max(4,r*r*.025))return '광맥 알림 없음';
+  if(hitsGuild(env,x/image.width,y/image.height))return '길드 버튼 제외';
   const rect=canvas.getBoundingClientRect();
   const top=env.document.elementFromPoint?.(rect.left+rect.width*x/image.width,rect.top+rect.height*y/image.height);
   if(top&&top!==canvas)return '광맥 아이콘이 다른 창에 가려짐';
