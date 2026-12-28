@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ mode="", managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ mode="", free=105, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -43,6 +43,23 @@ function fixture({ mode="", managed=false, empty=false, noEstimate=false, instan
       Component: { EventHandler: { emitEvents(events) {
         const handler = events[0].handler; actions.push(handler);
         if (handler === 'onOpenChat') openChat();
+        else if(handler==='onStationClick'&&mode==='defense'){
+          remove(root.children.find(n=>n.name==='tower'));
+          const r=node('DefensePanel',[],[label('3레벨 정제'),label('유닛 수량 '+(2500-free)+'/2500'),button('defend','onDefend','방어'),button('trash','kick','삭제')]);
+          r.children.forEach(n=>n.parent=r);root.children.push(r);
+        }
+        else if(handler==='onDefend'){
+          remove(root.children.find(n=>n.name==='DefensePanel'));
+          const tips={type:'MarchBattleTipsComponent',collectTimeLabel:{string:'12:00:00'},marchTimeLabel:{string:'00:00:30'}};
+          panel={type:'BattleEmPanel',fightNode:button('fight','StartFight'),getBattleParams:()=>panel.params,tips};
+          panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),button('armyMinus','onMinus','-'),panel.fightNode]);
+          root.children.push(panel.node);
+        }
+        else if(handler==='quickGather')panel.params={armyListNew:[{armyNum:120}]};
+        else if(handler==='onMinus'){
+          const n=--panel.params.armyListNew[0].armyNum;
+          panel.tips.collectTimeLabel.string=String(Math.floor(n/10)).padStart(2,'0')+':'+String(n%10*6).padStart(2,'0')+':00';
+        }
         else if (handler === 'onGather'||handler==='onStationClick') {
           const popup = root.children.find(n => n.name === 'tower'); remove(popup);
           const tips = { type: 'MarchBattleTipsComponent', collectTimeNode: { activeInHierarchy: false },
@@ -67,7 +84,7 @@ function fixture({ mode="", managed=false, empty=false, noEstimate=false, instan
         return { ok: true, source: 'network901' };
       },
       clickCanvasCenter() {
-        const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:'01:00:00'}, ownerDialogFrame: {},
+        const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:mode==='defense'?'10:00:30':'01:00:00'}, ownerDialogFrame: {},
           _tileInfo: { type: 24, tileX: 104+(managed?dispatched:0), tileY: 105, serverId: 123 } };
         const btn=button('gather', 'onGather', mode==='late'?'채집하기':'채집');
         if(mode==='late'){
@@ -79,7 +96,7 @@ function fixture({ mode="", managed=false, empty=false, noEstimate=false, instan
           btn._components[0].clickEvents=[{handler:'onAttackBtnClick',customEventData:'1'}];
         }
         popup.node=node('tower',[popup],mode==='duplicate'?[btn,button('other','onGather','채집')]:[btn]);
-        if(mode==='station'||mode==='disabled'){
+        if(mode==='station'||mode==='disabled'||mode==='defense'){
           const station=button('station','onStationClick','주둔 채집');
           station._components[0].interactable=mode!=='disabled';
           popup.node.children.push(station);
@@ -168,4 +185,25 @@ test('disabled stationing never redirects to ordinary gathering',async()=>{
   const f=fixture({mode:'disabled'});await f.api.start();
   assert.equal(f.dispatched(),0);
   assert.match(f.api.state().message,/주둔 채집 후보 0/);
+});
+
+for(const managed of [true,false])test('station defense with 2395/2500 places trims quick formation and never kicks a player '+managed,async()=>{
+  const f=fixture({managed,mode:'defense'});
+  if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
+  assert.equal(f.dispatched(),managed?4:1,f.api.state().message);
+  assert.ok(f.api.state().results.every(r=>r.troops>=100&&r.troops<=105));
+  assert.equal(f.actions.includes('kick'),false);
+  assert.equal(f.actions.filter(a=>a==='onDefend').length,f.dispatched());
+  assert.equal(f.actions.filter(a=>a==='quickGather').length,f.dispatched());
+});
+test('skip a 10 hour station with fewer than 100 slots',async()=>{
+  const f=fixture({mode:'defense',free:80});await f.api.start();
+  assert.equal(f.dispatched(),0);assert.ok(!f.actions.includes('onDefend'));
+  assert.match(f.api.state().message,/80명/);
+});
+
+test('reduce excessive duration even when the tower has ample space',async()=>{
+  const f=fixture({mode:'defense',free:500});await f.api.start();
+  assert.equal(f.dispatched(),1);assert.ok(f.actions.includes('onMinus'));
+  assert.ok(f.api.state().results[0].collect<=37800);
 });

@@ -441,6 +441,114 @@ export function createGatherFacility(env = globalThis) {
     await until(() => !read('TLChatMainPrefab'), '채팅 닫기 실패');
     return visitOdin(target);
   }
+  function stationCapacity(root){
+    const words=labels(root).map(w=>w.replace(/,/g,''));
+    if(!words.some(w=>w.includes('유닛수량')))return null;
+    const values=words.flatMap(w=>{
+      const m=w.match(/^(?:유닛수량[:：]?)?(\d+)\/(\d+)$/);
+      return m&&+m[2]>0&&+m[1]<=+m[2]?[+m[2]-Number(m[1])]:[];
+    });
+    return values.length===1?values[0]:null;
+  }
+  function stationDialog(previous,scope){
+    const scene=env.cc.director.getScene();
+    const matches=[];
+    for(const n of sceneNodes(env,scope)){
+      if(previous.has(n))continue;
+      const b=n.getComponent?.(env.cc.Button);
+      if(!b||!labels(n).includes('방어'))continue;
+      const events=(b.clickEvents||[]).filter(e=>e.handler&&!/sound/i.test(e.handler));
+      if(events.length!==1||/delete|remove|kick|recall|buy|attack/i.test(events[0].handler))continue;
+      for(let root=n.parent;root&&root!==scene;root=root.parent){
+        const free=stationCapacity(root);
+        if(free==null)continue;
+        matches.push({root,n,event:events[0],free});
+        break;
+      }
+    }
+    return matches.length===1?matches[0]:null;
+  }
+  async function dispatchStation(panel,target,deadline,free,before){
+    const report=text=>{message=text;managed?.report(text);};
+    const fail=text=>{throw Object.assign(Error(text),{facilityBlocked:true});};
+    const check=()=>{
+      safe();
+      if(read('BattleEmPanel')!==panel||isFacilityDeployment(env,panel)||facilityCostConfirmButtons(env).length||
+         Number(env.TOPWAR.range?.()?.k)!==target.serverId)fail('주둔 채집 편성 화면 변경');
+    };
+    const count=()=>{
+      const params=panel.getBattleParams?.();
+      return (params?.armyListNew||[]).reduce((sum,u)=>sum+Number(u.armyNum||0),Number(params?.extraArmy?.armyNum||0));
+    };
+    const timing=()=>{
+      const tips=sceneNodes(env,panel.node).flatMap(n=>n._components||[]).find(c=>env.cc.js.getClassName(c)==='MarchBattleTipsComponent');
+      const words=labels(panel.node);
+      const travel=timer([tips,panel],['marchTimeLabel','moveTimeLabel','marchTimeLab','labMarchTime','marchCostTimeLabel','marchTime','moveTime','labMoveTime','labMarchCostTime','marchTimeText','marchTimeTxt','marchTimeLb'])??labeledTime(words,/^(?:예상)?(?:행군|이동|도착)시간/);
+      const collect=timer([tips,panel],['collectTimeLabel','gatherTimeLabel','labCollectTime','collectTimeText'])??labeledTime(words,/^(?:예상)?채집시간/);
+      return {travel,collect};
+    };
+    const controls=()=>sceneNodes(env,panel.node).flatMap(n=>{
+      const b=n.getComponent?.(env.cc.Button);
+      const events=b?.clickEvents?.filter(e=>e.handler&&!/sound/i.test(e.handler));
+      return b&&b.enabled!==false&&b.interactable!==false&&events?.length===1?[{n,e:events[0]}]:[];
+    });
+    const press=({n,e})=>emitButton(n,e.handler,String(e.customEventData??''));
+    const left=()=>Math.floor((deadline-now())/1000);
+    check();
+    const buttons=controls();
+    const named=buttons.filter(({n,e})=>labels(n).some(w=>/^빠른채집(?:하기)?$/.test(w))&&!/buy|attack|delete|remove|startfight/i.test(e.handler));
+    const quick=named.length?named:buttons.filter(({n,e})=>n.name==='quickArmyNode'&&e.handler==='onClick');
+    if(quick.length!==1)fail('빠른 채집 버튼 '+quick.length+'개 · '+buttons.map(b=>b.n.name).join(', ').slice(0,160));
+    if(left()<=5||marches().used>=before.max)fail('시설 시간 또는 빈 대열 부족');
+    report('방어 · 여유 '+free+'명 · 빠른 채집 편성');
+    press(quick[0]);
+    await wait(1000);safe();
+    let fitted={};
+    if(read('BattleEmPanel')===panel&&!newMarch(before,target)){
+      check();
+      const cap=Math.min(150,free);
+      let steps=0;
+      for(;;){
+        check();
+        const troops=count(), {travel,collect}=timing();
+        if(!Number.isInteger(troops)||troops<=0)fail('빠른 채집 편성 병력 미확인');
+        if(travel==null||!collect)fail('주둔 채집 시간 미확인 · '+troops+'명 · '+labels(panel.node).join(' ').slice(0,180));
+        const goal=Math.min(36000,left()-travel);
+        if(goal<=5)fail('도착 전 시설 종료');
+        const minimum=Math.ceil(100*goal/36000);
+        if(troops<minimum)fail('편성 부족 · '+troops+'명 / 목표 최소 '+minimum+'명');
+        if(troops<=cap&&(collect<=goal+Math.max(300,goal*0.05)||troops===minimum)){
+          fitted={troops,travel,collect,left:left()};
+          break;
+        }
+        const minus=controls().filter(({n,e})=>
+          !/delete|remove|kick|recall|dismiss|buy|attack/i.test(n.name+' '+e.handler)&&
+          (/army|troop|soldier|unit/i.test(n.name+' '+e.handler)&&/minus|decrease|reduce|subtract|subBtn/i.test(n.name+' '+e.handler)||
+          labels(n).some(w=>/^[-−－]$/.test(w))&&/minus|decrease|reduce|subtract|sub/i.test(e.handler)));
+        if(!minus.length||++steps>250)fail('병력 감소 버튼 미확인 · '+troops+'명 · '+controls().map(b=>b.n.name+'/'+b.e.handler).join(', ').slice(0,220));
+        report('주둔 채집 '+troops+'명 · 예상 '+Math.round(collect/60)+'분 / 목표 '+Math.round(goal/60)+'분 · 조절 중');
+        press(minus[minus.length-1]);
+        await wait(220);check();
+        if(count()>=troops)fail('병력 감소 미확인 · '+troops+'명');
+      }
+      check();
+      const current=marches();
+      if(current.used>=current.max||newMarch(before,target)||count()!==fitted.troops||left()<=fitted.travel+5)fail('대열 또는 시설 상태 변경');
+      report('주둔 채집 '+fitted.troops+'명 출정 확인 중');
+      emitButton(panel.fightNode,'StartFight');
+    }
+    for(let i=0;i<80;i++){
+      safe();
+      const id=!read('BattleEmPanel')&&newMarch(before,target);
+      if(id){
+        results.push({name:'오딘',type:20,x:target.x,y:target.y,marchId:id,status:'DISPATCH_CONFIRMED',action:'GATHER',free,...fitted});
+        report('오딘 주둔 채집 '+(fitted.troops?fitted.troops+'명':'빠른 출정')+' 파견 확인');
+        return true;
+      }
+      await wait(180);
+    }
+    fail('주둔 채집 결과 미확인 · 중복 출정 중지');
+  }
   async function visitOdin(target){
     await move(target);
     safe(); env.TOPWAR.clickCanvasCenter();
@@ -465,9 +573,14 @@ export function createGatherFacility(env = globalThis) {
       }
       deadline=now()+left*1000;
     }
+    if(!managed){
+      const left=timer([popup],['timeLeftLabel','leftTimeLabel','remainTimeLabel','countDownLabel','labEndTime'])??labeledTime(labels(popup.node),/^(?:시설)?(?:남은시간|잔여시간|남은기간)/);
+      if(left!=null)deadline=now()+left*1000;
+    }
     // The title and the action row may be populated on different frames.
+    const existingDefense=stationDialog(new Set(),popup.node);
     let selected, diagnostic, previous, stationSeen=false;
-    for(let attempt=0;attempt<20;attempt++){
+    for(let attempt=0;!existingDefense&&attempt<20;attempt++){
       safe();
       if(!visible(popup.node))throw Error('오딘 시설 창이 닫혔습니다');
       const candidates=[],rows=[];
@@ -501,7 +614,7 @@ export function createGatherFacility(env = globalThis) {
       diagnostic=(stationSeen?'오딘 주둔 채집 후보 ':'오딘 채집 후보 ')+eligible.length+'개 · '+(rows.join(' | ')||'버튼 없음 · '+labels(popup.node).join(' ')).slice(0,440);
       await wait(150);
     }
-    if(!selected){
+    if(!selected&&!existingDefense){
       env.TOPWAR_FACILITY_901?.note(diagnostic);
       if(managed){managed.report(managed.reason=diagnostic);await dismiss(popup);return true;}
       throw Object.assign(Error(diagnostic),{facilityBlocked:true});
@@ -512,11 +625,48 @@ export function createGatherFacility(env = globalThis) {
     const before = marches();
     if(managed&&before.used>=before.max){await dismiss(popup);return false;}
     if (before.used >= before.max) throw Error('빈 대열 대기');
-    const event = selected.event;
-    message=selected.station?'오딘 주둔 채집 · 병력 설정 열기':'오딘 시설 선택 · 병력 설정 열기';
+    const event = selected?.event;
+    message=selected?.station?'오딘 주둔 채집 · 병력 설정 열기':'오딘 시설 선택 · 병력 설정 열기';
     managed?.report(message);
-    emitButton(selected.node, event.handler, String(event.customEventData ?? ''));
-    const panel = await until(() => read('BattleEmPanel'), '오딘 채집 병력 설정 화면 확인 실패');
+    const beforeDefense=new Set(sceneNodes(env));
+    if(selected)emitButton(selected.node, event.handler, String(event.customEventData ?? ''));
+    let panel,defense;
+    for(let i=0;i<65;i++){
+      safe();
+      panel=read('BattleEmPanel');
+      if(panel)break;
+      if(!defense){
+        const dialog=existingDefense?stationDialog(new Set(),popup.node):stationDialog(beforeDefense);
+        if(dialog){
+          const secondsLeft=deadline?Math.floor((deadline-now())/1000):36000;
+          const minimum=Math.ceil(Math.min(36000,secondsLeft)*100/36000);
+          if(dialog.free<minimum||secondsLeft<=5){
+            message='주둔 여유 '+dialog.free+'명 · 목표 최소 '+minimum+'명 · 시설 건너뜀';
+            if(managed){
+              managed.report(managed.reason=message);
+              const parent=dialog.root;
+              const closer=sceneNodes(env,parent).find(n=>n.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>/^(?:on)?(?:btn)?close(?:btn)?(?:click)?$/i.test(e.handler)));
+              const e=closer?.getComponent(env.cc.Button).clickEvents.find(e=>/close/i.test(e.handler));
+              if(e){emitButton(closer,e.handler,String(e.customEventData??''));await wait(400);if(!visible(parent))return true;}
+            }
+            throw Object.assign(Error(message),{facilityBlocked:true});
+          }
+          if(dialog.n.getComponent(env.cc.Button).interactable!==false){
+            defense=dialog;
+            message='주둔 여유 '+dialog.free+'명 · 방어 선택';
+            managed?.report(message);
+            emitButton(dialog.n,dialog.event.handler,String(dialog.event.customEventData??''));
+          }
+        }
+      }
+      await wait(150);
+    }
+    if(!panel)throw Object.assign(Error(defense?'방어 후 편성창 미확인':'방어 버튼 또는 유닛 수량 미확인'),{facilityBlocked:true});
+    if(defense){
+      await wait(450);safe();
+      try{return await dispatchStation(panel,target,deadline??now()+36000000,defense.free,before);}
+      catch(e){throw Object.assign(e,{facilityBlocked:true});}
+    }
     await until(() => {
       const tips = sceneNodes(env, panel.node).flatMap(n => n._components || []).find(c =>
         env.cc.js.getClassName(c) === 'MarchBattleTipsComponent');
