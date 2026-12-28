@@ -2,6 +2,9 @@ export function installUserInterruption(target, { active, stop }) {
   const interrupt = event => {
     // Game automation dispatches synthetic events; only real user input interrupts.
     if (!event.isTrusted || !active()) return;
+    if (event.target?.closest?.('[data-automation-progress]') &&
+        (event.type !== 'keydown' || ['Enter',' ','Tab','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(event.key) ||
+         ((event.ctrlKey || event.metaKey) && ['c','a'].includes(event.key?.toLowerCase())))) return;
     if (event.target?.closest?.('#tw-all-tabs') &&
         (event.type==='pointerdown' || (event.type==='keydown' && ['Enter',' ','Tab'].includes(event.key)))) return;
     if (event.type==='wheel' && event.target?.closest?.('.tw-all-page')) return;

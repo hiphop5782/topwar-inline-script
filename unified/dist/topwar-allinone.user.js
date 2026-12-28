@@ -76086,6 +76086,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function installUserInterruption(target, { active: active2, stop }) {
     const interrupt = (event) => {
       if (!event.isTrusted || !active2()) return;
+      if (event.target?.closest?.("[data-automation-progress]") && (event.type !== "keydown" || ["Enter", " ", "Tab", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key) || (event.ctrlKey || event.metaKey) && ["c", "a"].includes(event.key?.toLowerCase()))) return;
       if (event.target?.closest?.("#tw-all-tabs") && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
       if (event.type === "wheel" && event.target?.closest?.(".tw-all-page")) return;
       const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
@@ -76803,34 +76804,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     button2.type = "button";
     button2.dataset.serviceToggle = "";
     button2.style.cssText = "width:100%;padding:8px;border:0;border-radius:6px;font-weight:bold;cursor:pointer";
-    const hint = document.createElement("div");
-    hint.textContent = "ON → 월드 대열 → 이벤트·미수령 확인 → 프로필 → 선택 작업";
-    hint.style.cssText = "margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5";
-    root.append(button2, hint);
-    const all = document.createElement("input"), allLabel = document.createElement("label");
-    all.type = "checkbox";
-    allLabel.style.cssText = "display:block;margin:5px 0;color:#b9cadd";
-    allLabel.append(all, " 전체 선택 · 지도 → 상자 → 광맥 → 도시 보상");
-    const policy = document.createElement("small");
-    policy.textContent = "한 번에 한 작업만 실행 · 도시 보상은 채팅 공유 없이 수령";
-    policy.style.cssText = "display:block;color:#a8b4c6;line-height:1.5";
-    root.append(allLabel, policy);
-    const inputs = tasks.map((task) => {
-      const label = document.createElement("label"), input = document.createElement("input");
-      input.type = "checkbox";
-      input.value = task.name;
-      label.style.cssText = "display:inline-flex;align-items:center;margin:8px 10px 6px 0;gap:4px";
-      label.append(input, task.name);
-      root.append(label);
-      return input;
+    const progress = document.createElement("details"), heading = document.createElement("summary");
+    progress.dataset.automationProgress = "";
+    progress.style.cssText = "margin-top:7px;padding:0 10px;border:1px solid #38465b;border-radius:7px;background:#182331;color:#e2e8f0";
+    heading.textContent = "자동화 진행 상황";
+    heading.style.cssText = "cursor:pointer;padding:10px 0;font-weight:700;text-align:left";
+    root.append(button2, progress);
+    const steps = tasks.map((task, i) => {
+      const row = document.createElement("div");
+      row.style.cssText = "padding:7px 0;border-top:1px solid #38465b;font-size:12px;line-height:1.5;text-align:left;overflow-wrap:anywhere";
+      const name = document.createElement("strong"), info = document.createElement("div");
+      name.textContent = i + 1 + ". " + task.name;
+      info.style.color = "#b9cadd";
+      row.append(name, info);
+      return { row, name, info, task };
     });
-    all.onchange = () => {
-      for (const input of inputs) input.checked = all.checked;
-    };
-    for (const input of inputs) input.onchange = () => {
-      all.checked = inputs.every((i) => i.checked);
-      all.indeterminate = !all.checked && inputs.some((i) => i.checked);
-    };
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     status.style.cssText = "color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere";
@@ -76879,7 +76867,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     };
     details.append(summary, data);
-    root.append(status, title2, select, copy, note, fallback, details, list);
+    const character = document.createElement("details"), characterTitle = document.createElement("summary");
+    characterTitle.textContent = "캐릭터 상태 및 대열 진단";
+    characterTitle.style.cssText = "cursor:pointer;padding:10px 0;border-top:1px solid #38465b;color:#a5d9ff;text-align:left";
+    character.append(characterTitle, title2, list, select, copy, note, fallback, details);
+    progress.append(heading, status, ...steps.map((step) => step.row), character);
+    progress.ontoggle = () => {
+      if (progress.open) {
+        refresh();
+        if (character.open) updateMonitor();
+      }
+    };
+    character.ontoggle = () => {
+      if (character.open) updateMonitor();
+    };
     function showSnapshot() {
       const snapshot = monitor.marchSnapshot();
       if (stamp !== snapshot?.at || !snapshot) {
@@ -76899,7 +76900,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     let previous;
     function updateMonitor() {
       const { time, rows } = monitor.read();
-      if (root.hidden) return;
+      if (root.hidden || !progress.open || !character.open) return;
       showSnapshot();
       title2.textContent = "캐릭터 상태 · " + time;
       const key = JSON.stringify([...rows]);
@@ -76923,14 +76924,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       button2.setAttribute("aria-pressed", String(s.enabled));
       button2.style.background = s.enabled ? "#a53030" : "#285b49";
       button2.style.color = "white";
-      all.disabled = s.enabled;
-      inputs.forEach((i) => i.disabled = s.enabled);
+      if (!progress.open) return;
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
-      status.textContent = [message, ...Object.entries(s.results).map(([name, r]) => name + " 확인 " + r.confirmed + "건 / 미확인 " + r.unconfirmed + "건")].join(" · ");
+      if (status.textContent !== message) status.textContent = message;
+      for (const { task, name, info } of steps) {
+        const result = s.results[task.name], active2 = s.active === task.name && s.enabled;
+        const phase = active2 ? "진행 중" : result ? "최근 결과" : s.enabled ? "대기" : "미실행";
+        name.style.color = active2 ? "#72e8bc" : "#e2e8f0";
+        const line = result ? phase + " · " + result.status + " · 확인 " + result.confirmed + "건 · 미확인 " + result.unconfirmed + "건" : phase;
+        if (info.textContent !== line) info.textContent = line;
+      }
     }
     button2.onclick = () => {
       if (api.state().enabled) api.stop();
-      else api.start(inputs.filter((i) => i.checked).map((i) => i.value));
+      else api.start(tasks.map((task) => task.name));
       refresh();
     };
     const remove = installUserInterruption(document, {
@@ -76946,7 +76953,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const id = setInterval(() => {
       if (root.isConnected) {
         refresh();
-        if (!root.hidden && copy.disabled) showSnapshot();
+        if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot();
       } else {
         clearInterval(id);
         clearInterval(watch);
