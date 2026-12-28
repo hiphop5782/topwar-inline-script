@@ -74399,7 +74399,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     };
   }
   function seconds(value) {
-    const m = String(value ?? "").trim().match(/^(?:(\d+)\s*일\s*)?(\d+):([0-5]\d):([0-5]\d)$/);
+    const m = String(value ?? "").replace(/<[^>]*>/g, "").trim().match(/^(?:(\d+)\s*일\s*)?(\d+):([0-5]\d):([0-5]\d)$/);
     return m ? Number(m[1] || 0) * 86400 + Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4]) : null;
   }
   function timer(components4, fields) {
@@ -74453,12 +74453,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     }
     const left = () => Math.floor((deadline - now()) / 1e3);
-    const best = bestFit(options, left());
-    if (!best) throw Error("시설 잔여 시간 또는 출정 가능 편성·시간 미확인");
+    const best = bestFit(options, left()) ?? options.find((v) => v.collect == null && v.travel != null && v.travel + 5 < left());
+    if (!options.length) return null;
+    if (!best) {
+      if (options.every((v) => v.travel == null)) throw Error("행군 시간 미확인");
+      if (options.every((v) => !v.collect)) throw Error("예상 채집 시간 미확인");
+      throw Error("시설 잔여 시간 부족 또는 편성별 시간 미확인");
+    }
     if (best.button && !await select(best.button)) throw Error("선택한 부대 복원 실패");
     guard();
     const again = sample();
-    if (best.travel !== again.travel || best.collect !== again.collect || !bestFit([again], left()))
+    if (best.travel !== again.travel || best.collect !== again.collect || again.travel == null || again.travel + 5 >= left())
       throw Error("출정 직전 시간 변경");
     return { ...again, left: left() };
   }
@@ -74974,7 +74979,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const type = Number(popup._cfg?.produce_type ?? tile.extData?.produce_type);
         const left = timer([popup], ["timeLeftLabel", "leftTimeLabel", "remainTimeLabel", "countDownLabel", "labEndTime"]) ?? labeledTime(words, /^(?:시설)?(?:남은시간|잔여시간|남은기간)/);
         env.TOPWAR_FACILITY_901?.note("시설 " + coordinate(target) + " " + words.join(" "));
-        if ((type > 0 ? type !== 20 : !words.some((w) => /오딘.*시설|시설.*오딘/.test(w))) || !(left > 5)) {
+        const odin = type > 0 ? type === 20 : words.some((w) => /오딘.*시설|시설.*오딘/.test(w));
+        if (!odin || !(left > 5)) {
+          managed.report(managed.reason = !odin ? "오딘 시설 여부 미확인" : left == null ? "시설 잔여 시간 미확인" : "시설 잔여 시간 부족");
           await dismiss(popup);
           return true;
         }
@@ -74985,6 +74992,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         return b?.interactable !== false && b?.clickEvents?.length === 1 && labels4(n).some((t) => /^(채집|채집시작)$/.test(t)) && !b.clickEvents.some((e) => e.handler === "onAttackBtnClick" && String(e.customEventData) === "1");
       });
       if (managed && gather.length !== 1) {
+        managed.report(managed.reason = "채집 버튼 " + gather.length + "개 · 선택 보류");
         await dismiss(popup);
         return true;
       }
@@ -74996,6 +75004,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       if (before.used >= before.max) throw Error("빈 대열 대기");
       const event = gather[0].getComponent(env.cc.Button).clickEvents[0];
+      managed?.report("오딘 시설 선택 · 병력 설정 열기");
       emitButton(gather[0], event.handler, String(event.customEventData ?? ""));
       const panel = await until(() => read3("BattleEmPanel"), "오딘 채집 병력 설정 화면 확인 실패");
       await until(() => {
@@ -75010,32 +75019,84 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             throw Error("채집 화면 변경");
         };
         const sample = () => {
-          const tips = read3("MarchBattleTipsComponent");
+          const tips = sceneNodes(env, panel.node).flatMap((n) => n._components || []).find((c) => env.cc.js.getClassName(c) === "MarchBattleTipsComponent");
           const words = labels4(panel.node);
-          const collect = timer([tips, panel], ["collectTimeLabel", "gatherTimeLabel"]) ?? labeledTime(words, /^(?:예상)?채집시간/);
-          const travel = timer([tips, panel], ["marchTimeLabel", "moveTimeLabel", "marchTimeLab", "labMarchTime", "marchCostTimeLabel"]) ?? labeledTime(words, /^(?:예상)?(?:행군|이동|도착)시간/);
-          env.TOPWAR_FACILITY_901?.note("행군 " + travel + "초 · 채집 " + collect + "초 · " + labels4(panel.node).join(" "));
+          const collect = timer([tips, panel], ["collectTimeLabel", "gatherTimeLabel", "labCollectTime", "collectTimeText"]) ?? labeledTime(words, /^(?:예상)?채집시간/);
+          const travel = timer([tips, panel], ["marchTimeLabel", "moveTimeLabel", "marchTimeLab", "labMarchTime", "marchCostTimeLabel", "marchTime", "moveTime", "labMoveTime", "labMarchCostTime", "marchTimeText", "marchTimeTxt", "marchTimeLb"]) ?? labeledTime(words, /^(?:예상)?(?:행군|이동|도착)시간/);
+          const fields = [tips, panel].flatMap((c) => Object.keys(c || {}).filter((k) => /time|duration/i.test(k) && typeof c[k]?.string === "string").map((k) => k + "=" + c[k].string));
+          env.TOPWAR_FACILITY_901?.note("행군 " + (travel ?? "?") + "초 · 채집 " + (collect ?? "?") + "초 · " + fields.join(" ") + " · " + words.join(" "));
           return { travel, collect };
         };
+        managed.report("오딘 채집 · 저장 편성별 시간 확인");
         let fitted;
         try {
           fitted = await fitPreset(panel, deadline, { now, wait: wait2, guard, sample });
         } catch (e) {
           safe();
+          managed.report(managed.reason = e.message);
           await dismiss(panel);
-          managed.reason = e.message;
           return true;
         }
         guard();
         const latest = marches();
-        if (latest.used >= latest.max || !panel.getBattleParams?.()?.armyListNew?.some((u) => Number(u.armyNum) > 0)) {
+        if (latest.used >= latest.max) {
           await dismiss(panel);
           return false;
         }
-        emitButton(panel.fightNode, "StartFight");
-        const id = await until(() => !read3("BattleEmPanel") && newMarch(latest, target), "오딘 파견 미확인", 15e3);
+        const armed = () => panel.getBattleParams?.()?.armyListNew?.some((u) => Number(u.armyNum) > 0);
+        const remaining = () => Math.floor((deadline - now()) / 1e3);
+        let id = null;
+        if (!fitted) {
+          const quick = sceneNodes(env, panel.node).filter((n) => n.name === "quickArmyNode" && n.getComponent?.(env.cc.Button)?.clickEvents?.some((e) => e.handler === "onClick"));
+          const preview = sample();
+          if (quick.length !== 1 || remaining() <= (preview.travel ?? 0) + 5) {
+            managed.report(managed.reason = quick.length !== 1 ? "빈 편성 · 빠른 편성 버튼 미확인" : "행군 대비 잔여 시간 부족");
+            await dismiss(panel);
+            return true;
+          }
+          managed.report("빈 편성 · 오딘 채집 병력 자동 편성 중");
+          emitButton(quick[0], "onClick");
+          await wait2(1e3);
+          safe();
+          await until(
+            () => newMarch(latest, target) || read3("BattleEmPanel") !== panel || armed(),
+            "빠른 편성 후 병력 미확인",
+            5e3
+          );
+          id = newMarch(latest, target);
+          if (id || read3("BattleEmPanel") !== panel) {
+            id = await until(() => !read3("BattleEmPanel") && newMarch(latest, target), "빠른 출정 결과 미확인", 15e3);
+            fitted = { ...preview, left: remaining(), troopMode: "GAME_QUICK_DEPLOY" };
+          } else {
+            guard();
+            fitted = { ...sample(), left: remaining(), troopMode: "GAME_QUICK_FORMATION" };
+          }
+        }
+        if (!id) {
+          await until(
+            () => visible(panel.fightNode) && panel.fightNode.getComponent?.(env.cc.Button)?.interactable !== false,
+            "오딘 출정 버튼 준비 실패",
+            4e3
+          );
+          guard();
+          const current = marches();
+          if (current.used >= current.max || newMarch(latest, target) || !armed()) {
+            managed.report(managed.reason = "대열 또는 편성 변경 · 중복 출정 방지");
+            await dismiss(panel);
+            return false;
+          }
+          const timing = sample();
+          if (timing.travel == null || timing.travel + 5 >= remaining()) {
+            managed.report(managed.reason = timing.travel == null ? "행군 시간 미확인" : "행군 대비 잔여 시간 부족");
+            await dismiss(panel);
+            return true;
+          }
+          managed.report("오딘 출정 요청 · 새 대열 확인 중");
+          emitButton(panel.fightNode, "StartFight");
+          id = await until(() => !read3("BattleEmPanel") && newMarch(current, target), "오딘 파견 미확인", 15e3);
+        }
         results.push({ name: "오딘", type: 20, x: target.x, y: target.y, marchId: id, status: "DISPATCH_CONFIRMED", action: "GATHER", ...fitted });
-        managed.report("오딘 " + managed.sent() + "대열 파견 · 행군 " + fitted.travel + "초 · 채집 " + fitted.collect + "초 · 잔여 " + fitted.left + "초");
+        managed.report("오딘 " + managed.sent() + "대열 파견 · 행군 " + (fitted.travel ?? "?") + "초 · 채집 " + (fitted.collect ?? "?") + "초 · 잔여 " + fitted.left + "초");
         return true;
       }
       await quickDispatch(panel, before, target, RESOURCE_TYPES.find((r) => r.type === 20), "GATHER");
@@ -75273,7 +75334,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             report("오딘 시설 확인 · 빈 대열 " + (current.max - current.used));
             if (!await runCE()) break;
           }
-          return message = "오딘 " + managed.sent() + "/" + limit + "대열 파견 확인" + (managed.sent() < limit ? " · " + (managed.reason || "추가 파견 가능 시설 미확인") : "");
+          const estimated = results.slice(offset).filter((r) => r.collect == null).length;
+          return message = "오딘 " + managed.sent() + "/" + limit + "대열 파견 확인" + (estimated ? " · 채집 시간 미표시 " + estimated + "건" : "") + (managed.sent() < limit ? " · " + (managed.reason || "추가 파견 가능 시설 미확인") : "");
         } finally {
           running = false;
           managed = null;

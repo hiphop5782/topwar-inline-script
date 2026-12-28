@@ -24,7 +24,7 @@ export function facilityLog(clock=Date.now){
 }
 
 export function seconds(value){
-  const m=String(value??'').trim().match(/^(?:(\d+)\s*일\s*)?(\d+):([0-5]\d):([0-5]\d)$/);
+  const m=String(value??'').replace(/<[^>]*>/g,'').trim().match(/^(?:(\d+)\s*일\s*)?(\d+):([0-5]\d):([0-5]\d)$/);
   return m ? Number(m[1]||0)*86400+Number(m[2])*3600+Number(m[3])*60+Number(m[4]):null;
 }
 export function timer(components,fields){
@@ -80,12 +80,18 @@ export async function fitPreset(panel,deadline,{sample,wait,now,guard}){
     }
   }
   const left=()=>Math.floor((deadline-now())/1000);
-  const best=bestFit(options,left());
-  if(!best)throw Error('시설 잔여 시간 또는 출정 가능 편성·시간 미확인');
+  // When no gathering estimate is displayed, only use a formation that can arrive in time.
+  const best=bestFit(options,left())??options.find(v=>v.collect==null&&v.travel!=null&&v.travel+5<left());
+  if(!options.length)return null;
+  if(!best){
+    if(options.every(v=>v.travel==null))throw Error('행군 시간 미확인');
+    if(options.every(v=>!v.collect))throw Error('예상 채집 시간 미확인');
+    throw Error('시설 잔여 시간 부족 또는 편성별 시간 미확인');
+  }
   if(best.button&&!await select(best.button))throw Error('선택한 부대 복원 실패');
   guard();
   const again=sample();
-  if(best.travel!==again.travel||best.collect!==again.collect||!bestFit([again],left()))
+  if(best.travel!==again.travel||best.collect!==again.collect||again.travel==null||again.travel+5>=left())
     throw Error('출정 직전 시간 변경');
   return {...again,left:left()};
 }

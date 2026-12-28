@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ managed=false, ambiguous = false, full = false } = {}) {
+function fixture({ managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -46,13 +46,13 @@ function fixture({ managed=false, ambiguous = false, full = false } = {}) {
         else if (handler === 'onGather') {
           const popup = root.children.find(n => n.name === 'tower'); remove(popup);
           const tips = { type: 'MarchBattleTipsComponent', collectTimeNode: { activeInHierarchy: false },
-            collectTimeLabel: { string: managed?'00:50:00':'' },marchTimeLabel:{string:'00:01:00'} };
+            collectTimeLabel: { string: managed&&!noEstimate?'00:50:00':'' },marchTimeLabel:{string:'00:01:00'} };
           panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'),
-            params:managed?{armyListNew:[{armyNum:2}]}:null,getBattleParams: () => panel.params };
+            params:managed&&!empty?{armyListNew:[{armyNum:2}]}:null,getBattleParams: () => panel.params };
           panel.node = node('BattlePanel', [panel, tips], [button('quickArmyNode', 'onClick'), panel.fightNode]);
           root.children.push(panel.node);
-        } else if (handler === 'onClick') panel.params = { armyListNew: [{ armyNum: 2 }] };
-        else if (handler === 'StartFight') {
+        } else if (handler === 'onClick'&&!instant) panel.params = { armyListNew: [{ armyNum: 2 }] };
+        else if (handler === 'StartFight'||(instant&&handler==='onClick')) {
           dispatched++;
           ui.cells.push({ _marchId: managed?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: managed?103+dispatched:104, target_ty: 105 }) });
           ui.myMarchLabel.string = dispatched+'/4'; remove(panel.node);
@@ -111,4 +111,21 @@ test('integrated gathering fills all free slots with verified Odin marches only'
   assert.equal(f.dispatched(),4);
   assert.equal(f.actions.includes('onClick'),false);
   assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105,106,107]);
+});
+
+for(const instant of [false,true])test('empty Odin formation: quick button '+(instant?'dispatches immediately':'fills troops before StartFight'),async()=>{
+  const f=fixture({managed:true,empty:true,instant});
+  await f.api.fillOdin(new AbortController().signal,()=>{});
+  assert.equal(f.dispatched(),4);
+  assert.equal(f.actions.filter(a=>a==='onClick').length,4);
+  assert.equal(f.actions.filter(a=>a==='StartFight').length,instant?0:4);
+  assert.equal(f.api.state().results.length,4);
+});
+
+test('Odin can dispatch an existing formation with verified travel but no collection estimate',async()=>{
+  const f=fixture({managed:true,noEstimate:true});
+  const status=await f.api.fillOdin(new AbortController().signal,()=>{});
+  assert.match(status,/채집 시간 미표시 4건/);
+  assert.equal(f.dispatched(),4);
+  assert.ok(!f.actions.includes('onClick'));
 });
