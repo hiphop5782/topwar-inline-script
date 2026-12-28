@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ mode="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
   const actions = [];
@@ -61,11 +61,15 @@ function fixture({ mode="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,
               slot.parent=armyParent;slot.children.push(node('levelHero'));
               slot._components[0].clickEvents.push({handler:'onOtherEvent'});
             }
+            if(model){
+              slot.name='army'+i;slot._components.push({type:model,pos:i});
+              slot.parent=armyParent;
+            }
             return slot;
           });
           const hero=button('TroopsHeadItem','onItemClick');
-          hero.parent=node('heroParent');hero.parent.parent=common;
-          panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),...slots,hero,panel.fightNode]);
+          hero.parent=node(model?'myHeroNode':'heroParent');hero.parent.parent=common;
+          panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),...slots,hero,...(model?[hero,hero].map(v=>({...v})):[]),panel.fightNode]);
           root.children.push(panel.node);
         }
         else if(handler==='quickGather'){
@@ -246,4 +250,11 @@ test('342 troops in shared hero/army panel use only army item events',async()=>{
   assert.equal(f.actions.filter(a=>a==='onItemClick').length,6);
   assert.equal(f.api.state().results[0].troops,114);
   assert.ok(!f.actions.includes('onOtherEvent'));
+});
+
+for(const model of ['NBattleArmy','BattleArmyItem'])test('three hero buttons do not hide the nine '+model+' units',async()=>{
+  const f=fixture({mode:'defense',model,free:500,sizes:Array(9).fill(38)});
+  await f.api.start();
+  assert.equal(f.dispatched(),1,f.api.state().message);
+  assert.equal(f.api.state().results[0].troops,114);
 });

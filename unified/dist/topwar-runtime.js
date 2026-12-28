@@ -74887,7 +74887,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     function labels4(root) {
       return sceneNodes(env, root).flatMap((n) => (n._components || []).filter((c) => ["cc.Label", "cc.RichText"].includes(env.cc.js.getClassName(c))).map((c) => String(c.string || "").replace(/<[^>]*>/g, "").replace(/\s/g, "")));
     }
-    let managed = null;
+    let managed = null, slotReport = "";
     const coordinate = (t) => [t.serverId, t.x, t.y].join(":");
     async function runCE() {
       const world = await env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 });
@@ -74991,6 +74991,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       return matches.length === 1 ? matches[0] : null;
     }
     async function dispatchStation(panel, target, deadline, free, before) {
+      slotReport = "";
       const report = (text2) => {
         message = text2;
         managed?.report(text2);
@@ -75065,10 +75066,59 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             const size = Number(text2 ? text2.replace(/[^\d]/g, "") : data);
             const branch = path.find((name) => /^(?:army|troop|unit|hero)(?:Parent|Grid|Slots?|List|Layout)$/i.test(name));
             const army = /^(?:army|troop|unit)/i.test(branch || "") || nodes2.some((c) => c.name === "levelArmy");
-            const hero = /^hero/i.test(branch || "") || !army && nodes2.some((c) => c.name === "levelHero") && data == null;
+            const hero = path.some((v) => /^myHeroNode$/i.test(v)) || /^hero/i.test(branch || "") || !army && nodes2.some((c) => c.name === "levelHero") && data == null;
             const reason = hero ? "영웅" : click.length !== 1 ? "이벤트" + click.length : b.enabled === false || b.interactable === false || b.enabledInHierarchy === false ? "비활성" : path.some((name) => /^preset(?:Parent|List|Grid|Panel)$/i.test(name)) ? "저장편성" : "후보";
             inspected.push(reason + " " + path.slice(0, 3).join("/") + " " + (Number.isInteger(size) ? size : "?") + " " + nodes2.slice(1, 9).map((c) => c.name).join(","));
             if (reason === "후보" && size !== 0) seenSlots.push({ n, e: click[0], size, army });
+          }
+          const extraRows = [], groups = /* @__PURE__ */ new Map();
+          const kind2 = (c) => env.cc.js.getClassName(c) || "";
+          const addGroup = (key, row) => {
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(row);
+          };
+          const occupied = (params?.armyListNew || []).filter((u) => Number(u.armyNum) > 0);
+          const panelNodes = sceneNodes(env, panel.node);
+          for (const n of panelNodes) {
+            const comps2 = n._components || [];
+            const model = comps2.find((c) => /^(NBattleArmy|BattleArmyItem|BattleArmySlot|BattleEmArmyItem)$/.test(kind2(c)));
+            const id = model ? kind2(model) : n.name;
+            const path = [];
+            for (let up = n; up && up !== panel.node && path.length < 10; up = up.parent) path.push(up.name);
+            if (path.some((name) => /^(?:myHeroNode|heroParent|heroSlot|heroGrid|heroList|preset.*|armyBag|armyInventory)$/i.test(name))) continue;
+            const bound = n.getComponent?.(env.cc.Button);
+            const click = (bound?.clickEvents || []).filter((e) => /^(?:on)?(?:btn)?(?:item|army|slot|soldier|unit|troop|battleArmy|armyItem|armySlot)(?:btn)?(?:click|touchEnd)$/i.test(e.handler));
+            const listener = ["click", "touchend"].find((k) => n.hasEventListener?.(k));
+            const inArmy = path.some((name) => /army|soldier|troop|formation|grid|unit|slot/i.test(name));
+            if (!model && !inArmy) continue;
+            if (!model && !click.length && !listener && !/army|unit|soldier|slot/i.test(n.name)) continue;
+            const data = model?._data ?? model?.data ?? model;
+            const pos = data?.pos ?? model?._pos ?? model?.armyPos;
+            const record = pos == null ? null : occupied.find((u) => u.pos != null && Number(u.pos) === Number(pos));
+            const size = Number(data?.armyNum ?? model?._armyNum ?? record?.armyNum);
+            const methods = model ? [...Object.getOwnPropertyNames(Object.getPrototypeOf(model) || {}), ...Object.keys(model)].filter((k) => /click|touch|remove|pos|num/i.test(k)).slice(0, 9) : [];
+            const info = id + "@" + path.slice(0, 3).join("/") + " " + (pos ?? "?") + "=" + (size || "?") + " " + [listener, ...(bound?.clickEvents || []).map((e) => e.handler), ...methods].filter(Boolean).join(",");
+            if (model || listener || click.length) extraRows.unshift(info);
+            else extraRows.push(info);
+            if (bound && (bound.interactable === false || bound.enabled === false || bound.enabledInHierarchy === false)) continue;
+            if (!model && !/^(?:army|unit|soldier|troop|slot|grid|battleArmy)/i.test(n.name)) continue;
+            if (/hero|inventory|bag|preset|quick|list|scroll|shop|add|picker|template/i.test(n.name)) continue;
+            if (!model && !record && !path.some((v) => /^(?:myArmyNode|armyParent|armyGrid|armyLayout|armySlots|formationGrid)$/i.test(v))) continue;
+            const exact = click.length === 1 && click[0];
+            const dynamic = !bound?.clickEvents?.length && listener && typeof n.emit === "function" && (!bound || listener === "click");
+            if (!exact && !dynamic) continue;
+            if (Number.isInteger(size) && size <= 0) continue;
+            if (pos != null && occupied.every((u) => u.pos != null) && !record) continue;
+            addGroup(model ? kind2(model) : n.parent, { n, e: exact, listener: dynamic ? listener : null, size, pos, army: true });
+          }
+          const expectedCounts = units.slice().sort((a, b) => a - b).join();
+          for (const group of groups.values()) {
+            if (group.length !== units.length || group.length > 9) continue;
+            const uniformSize = new Set(units).size === 1;
+            const identified = group.map((slot) => ({ ...slot, size: Number.isInteger(slot.size) ? slot.size : uniformSize ? units[0] : NaN }));
+            if (identified.map((v) => v.size).sort((a, b) => a - b).join() !== expectedCounts) continue;
+            seenSlots.splice(0, seenSlots.length, ...identified);
+            break;
           }
           if (extra > 0 && seenSlots.length === units.length + 1) units.push(extra);
           const uniform = units.length === seenSlots.length && new Set(units).size === 1;
@@ -75077,8 +75127,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const counts = slots.map((v) => v.size).sort((a, b) => a - b);
           const expected = [...units].sort((a, b) => a - b);
           if (!slots.length || slots.length > 9 || counts.join() !== expected.join() || total !== troops && total !== troops - extra) {
-            const detail = [...new Set(inspected)].slice(0, 4).join(" | ") || controls().map((v) => v.n.name + "/" + v.e.handler).join(", ");
+            const summary = [...new Set(extraRows.map((v) => v.replace(/ [0-9?]+=[0-9?]+ /, " ")))];
+            const fields = Object.keys(panel).filter((k) => /army|slot|grid|troop|formation/i.test(k));
+            const active2 = panelNodes.flatMap((n) => {
+              const kinds = (n._components || []).map(kind2).filter((k) => /battle|army|unit|soldier|slot/i.test(k));
+              const events = ["click", "touchend", "touchstart"].filter((k) => n.hasEventListener?.(k));
+              if (!kinds.length && !events.length) return [];
+              return [n.name + "@" + n.parent?.name + " " + [...kinds, ...events].join(",")];
+            });
+            const detail = [...summary.slice(0, 6), fields.join(","), ...active2.slice(0, 5)].join(" | ");
             const info = "병력 슬롯 " + slots.length + "/" + inspected.length + "칸 · " + total + "/" + troops + "명 · 편성 " + expected.join(",") + " · " + detail.slice(0, 340);
+            slotReport = [info, "패널 " + fields.join(","), ...new Set(active2), ...extraRows.slice(0, 24), ...inspected.slice(0, 3)].join("\n").slice(0, 3600);
             env.TOPWAR_FACILITY_901?.note(info);
             fail(info);
           }
@@ -75097,7 +75156,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (++steps > 9) fail("병력 슬롯 재확인 필요");
           const remove = slots.find((v, i) => best.mask & 1 << i);
           report("주둔 채집 " + troops + "명 → " + best.remaining + "명 · " + remove.size + "명 슬롯 해제");
-          press2(remove);
+          if (remove.listener) {
+            const n = remove.n;
+            const event = { target: n, currentTarget: n, type: remove.listener, bubbles: false, stopPropagation() {
+            }, stopPropagationImmediate() {
+            } };
+            n.emit(remove.listener, remove.listener === "click" ? n.getComponent?.(env.cc.Button) || event : event);
+          } else press2(remove);
           let updated = false;
           for (let i = 0; i < 16; i++) {
             await wait2(150);
@@ -75630,7 +75695,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.21", running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.22", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -78063,6 +78128,23 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     <button type="button" data-run aria-pressed="false">자동채집 준비</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
     const button2 = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.hidden = true;
+    copy.textContent = "병력 슬롯 진단 복사";
+    copy.onclick = async () => {
+      const value = api.state().slotReport;
+      try {
+        await navigator.clipboard.writeText(value);
+        copy.textContent = "복사 완료";
+      } catch {
+        const field = document.createElement("textarea");
+        field.value = value;
+        root.append(field);
+        field.select();
+      }
+    };
+    root.append(copy);
     button2.addEventListener("click", () => {
       if (api.state().running) {
         api.stop();
@@ -78073,6 +78155,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     });
     function refresh() {
       const s = api.state();
+      copy.hidden = !s.slotReport;
       button2.textContent = (s.running ? "중지" : "자동채집 시작") + " (" + (s.version || "구버전 중복 실행") + ")";
       button2.setAttribute("aria-pressed", String(s.running));
       const names = { 5: "석유", 7: "식량", 20: "오딘" };

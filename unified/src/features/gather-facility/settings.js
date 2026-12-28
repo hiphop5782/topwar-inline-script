@@ -16,6 +16,14 @@ export function createGatherFacilitySettings() {
     <button type="button" data-run aria-pressed="false">자동채집 준비</button>
     <div data-status role="status" aria-live="polite" hidden></div>`;
   const button = root.querySelector('[data-run]'), status = root.querySelector('[data-status]');
+  const copy=document.createElement('button');
+  copy.type='button';copy.hidden=true;copy.textContent='병력 슬롯 진단 복사';
+  copy.onclick=async()=>{
+    const value=api.state().slotReport;
+    try{await navigator.clipboard.writeText(value);copy.textContent='복사 완료';}
+    catch{const field=document.createElement('textarea');field.value=value;root.append(field);field.select();}
+  };
+  root.append(copy);
   button.addEventListener('click', () => {
     if (api.state().running) { api.stop(); return; }
     void api.start();
@@ -23,6 +31,7 @@ export function createGatherFacilitySettings() {
   });
   function refresh() {
     const s = api.state();
+    copy.hidden=!s.slotReport;
     button.textContent = (s.running?'중지':'자동채집 시작')+' ('+(s.version||'구버전 중복 실행')+')';
     button.setAttribute('aria-pressed', String(s.running));
 
