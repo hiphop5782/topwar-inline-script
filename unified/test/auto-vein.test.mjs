@@ -55,7 +55,7 @@ test('six event slots occupied: no interaction',async()=>{
   const {task,log}=fixture(6);await task.on();assert.deepEqual(log,[]);
 });
 test('ambiguous event counter blocks dispatch',async()=>{
-  const {task,log,ratio}=fixture();ratio._components[0].string='5/5';await task.on();assert.deepEqual(log,[]);
+  const {task,log,ratio}=fixture();ratio._components[0].string='5/5';await task.on();assert.deepEqual(log,['open']);
 });
 test('no repeat when march was not confirmed',async()=>{
   const {task,log,popup}=fixture();popup.children[1].button.clickEvents[0].click=()=>log.push('dig');
@@ -88,7 +88,7 @@ test('never confuse a normal 6/6 count with a missing treasure counter',async()=
   scene.children[0]._components[0].string='행군 6/6';
   scene.children[1].activeInHierarchy=false;
   await task.on();
-  assert.deepEqual(log,[]);
+  assert.deepEqual(log,['open']);
   assert.match(task.state().message,/수량 미확인/);
 });
 test('hidden zero with a loaded march HUD tries only once when the event count stays hidden',async()=>{
@@ -112,4 +112,37 @@ test('first dispatch reveals treasure status then remaining veins are processed'
   assert.equal(task.state().count,2);
   assert.equal(task.state().used,2);
   assert.equal(task.state().skipped,1);
+});
+import {veinPoints} from '../src/features/auto-service/vein.js';
+function frame(xs) {
+  const width=600,height=800,data=new Uint8ClampedArray(width*height*4);
+  data.fill(205);
+  for(const cx of xs){
+    for(let y=-25;y<=25;y++)for(let x=-25;x<=25;x++){
+      if(Math.hypot(x,y)>25)continue;
+      let rgb=[45,46,55];
+      if(x>=-5&&x<=4&&y>=-20&&y<=-2)rgb=[254,206,36];
+      if(x>=-16&&x<=-5&&y>=-3&&y<12)rgb=[33,144,249];
+      if(x>=9&&x<=17&&y>=2&&y<9)rgb=[234,130,27];
+      data.set([...rgb,255],((590+y)*width+cx+x)*4);
+    }
+  }
+  return {width,height,data};
+}
+test('visual search distinguishes a single ore icon from missing and ambiguous matches',()=>{
+  assert.equal(veinPoints(frame([])).length,0);
+  assert.equal(veinPoints(frame([150,350])).length,2);
+  const p=veinPoints(frame([300]));
+  assert.equal(p.length,1);
+  assert.ok(Math.hypot(p[0].x-300,p[0].y-590)<10);
+});
+test('unknown component opens the list by canvas click; detects dedicated queue after dispatch',async()=>{
+  const {env,act,log,task}=fixture(5);
+  act._data.icon='notRecognised';
+  const canvas={width:600,height:800,getBoundingClientRect:()=>({left:0,top:0,width:600,height:800})};
+  env.document={querySelector:()=>canvas,createElement:()=>({getContext:()=>({drawImage(){},getImageData:()=>frame([300])})})};
+  env.TOPWAR={clickCanvasRatio(x,y){assert.ok(Math.abs(x-.5)<.02&&Math.abs(y-.7375)<.02);act.onBtnClick();return true;}};
+  await task.on();
+  assert.deepEqual(log,['open','first','dig']);
+  assert.equal(task.state().count,1);
 });

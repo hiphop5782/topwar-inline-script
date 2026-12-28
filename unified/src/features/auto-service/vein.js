@@ -153,22 +153,32 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
           }
         }
         if(v.used!=null)state.used=v.used;
-        if(v.used==null&&!first&&!v.panel){
-          state.used=null;
-          return finish(v.header?'영역 보물찾기 수량 미확인 · 표시 형식 확인 필요':'영역 보물찾기 수량 미확인 · 월드 행군 화면 대기');
-        }
-        if(first)state.used=null;
+        if(v.used==null)state.used=null;
         if(v.used===6||v.full)return finish('영역 보물찾기 6/6 · 빈 대열 대기');
         if(!v.panel){
           const matched=v.icons.filter(c=>learned && iconKey(c)===learned);
           const direct=v.icons.filter(c=>!c.key && mineIcon.test(iconKey(c)));
           const candidates=matched.length?matched:direct.length?direct:v.icons.filter(c=>mineIcon.test(iconKey(c)));
           state.info=v.icons.map(iconKey).filter(Boolean).slice(0,6).join('\n').slice(0,500);
-          if(candidates.length!==1)return finish(candidates.length?'광맥 아이콘 중복':'광맥 아이콘 확인 대기');
-          state.message='초능력 광맥 목록 열기';
-          candidates[0].onBtnClick();
-          v=await until(x=>x.panel);
-          if(!v)throw Error('초능력 광맥 목록 미확인');
+          if(candidates.length===1){
+            state.message='광맥 아이콘 클릭 · 목록 확인 중';
+            guard();
+            try{ candidates[0].onBtnClick(); }catch{state.message='아이콘 호출 실패 · 화면 확인 중';}
+            v=await until(x=>x.panel,18);
+          }else v=null;
+          if(!v){
+            guard();
+            v=read();
+            if(!v.panel){
+              state.message='광맥 아이콘 화면 검색 중';
+              const click=await clickVisibleVein(env,guard);
+              guard();
+              if(click!=='clicked')return finish('광맥 아이콘 확인 대기 · 내부 후보 '+candidates.length+'개 · '+click);
+              state.message='광맥 화면 클릭 · 목록 확인 중';
+              v=await until(x=>x.panel);
+              if(!v)throw Error('광맥 화면 클릭 후 목록 미확인');
+            }
+          }
         }
         await pause(350);guard();v=read();
         if(!v.panel)throw Error('광맥 목록 변경');
@@ -248,4 +258,74 @@ export function learnVeinIcon(env){
   };
   const timer=env.setInterval(scan,1500);
   return ()=>{env.clearInterval(timer);for(const [c,fn] of hooks)c.off?.('click',fn);};
+}
+// Lower world HUD only. A bright gold peak alone also matches buildings and reward icons.
+export function veinPoints({width:w,height:h,data}){
+  const points=[];
+  const gold=(r,g,b)=>r>172&&g>108&&r>b+83&&g>b+38&&r>=g-10;
+  const blue=(r,g,b)=>b>145&&g>83&&b>r+55&&b>g+12;
+  const ember=(r,g,b)=>r>165&&r>g+40&&g>b+28&&g>56;
+  const dark=(r,g,b)=>r<100&&g<105&&b<120;
+  const hit=(x,y,test)=>{
+    const i=4*(Math.round(y)*w+Math.round(x));
+    return data[i+3]>140&&test(data[i],data[i+1],data[i+2]);
+  };
+  for(let y=Math.floor(h*.50);y<h*.88;y+=2)for(let x=10;x<w-10;x+=2){
+    if(!hit(x,y,gold))continue;
+    for(let r=Math.max(8,Math.floor(Math.min(w,h)*.017));r<=Math.min(w,h)*.105;r+=2){
+      const cy=y+.53*r;
+      if(x<r||x+r>=w||cy+r>=h||cy>h*.9)continue;
+      const sample=(a,b,test)=>hit(x+a*r,cy+b*r,test);
+      const patch=(a,b,test)=>{
+        let n=0;
+        for(const dx of [-.12,0,.12])for(const dy of [-.13,0,.13])if(sample(a+dx,b+dy,test))n++;
+        return n;
+      };
+      const yellow=patch(0,-.5,gold);
+      if(yellow<5||patch(0,-.22,gold)<2)continue;
+      const cyan=patch(-.43,.08,blue)+patch(-.32,.32,blue);
+      if(cyan<5)continue;
+      const orange=patch(.46,.23,ember)+patch(.56,.07,ember);
+      if(orange<2)continue;
+      const shade=patch(.43,-.13,dark)+patch(0,.48,dark);
+      if(shade<4)continue;
+      const score=yellow+cyan+orange+shade;
+      const other=points.find(p=>Math.hypot(p.x-x,p.y-cy)<Math.max(p.r,r));
+      const match={x,y:cy,r,score};
+      if(!other)points.push(match);else if(score>other.score)Object.assign(other,match);
+    }
+  }
+  return points;
+}
+async function clickVisibleVein(env,guard){
+  const canvas=env.document?.querySelector?.('canvas');
+  const director=env.cc?.director, after=env.cc?.Director?.EVENT_AFTER_DRAW;
+  if(!canvas?.width||!canvas.height||!env.TOPWAR?.clickCanvasRatio)return '게임 화면 연결 미확인';
+  const image=await new Promise(resolve=>{
+    let ended=false;
+    const timer=setTimeout(()=>{ended=true;resolve(null);},1300);
+    const capture=()=>{
+      if(ended)return;
+      ended=true;clearTimeout(timer);
+      try{
+        const temp=env.document.createElement('canvas');
+        const scale=Math.min(1,1100/Math.max(canvas.width,canvas.height));
+        temp.width=Math.round(canvas.width*scale);temp.height=Math.round(canvas.height*scale);
+        const ctx=temp.getContext('2d');
+        ctx.drawImage(canvas,0,0,temp.width,temp.height);
+        resolve(ctx.getImageData(0,0,temp.width,temp.height));
+      }catch{resolve(null);}
+    };
+    if(after&&director?.once)director.once(after,capture);else capture();
+  });
+  guard();
+  if(!image)return '화면 읽기 실패';
+  const points=veinPoints(image);
+  if(points.length!==1)return '화면 후보 '+points.length+'개';
+  if(env.TOPWAR_NAV?.detect?.()?.state!=='WORLD')return '월드 화면 변경';
+  const {x,y}=points[0];
+  const rect=canvas.getBoundingClientRect();
+  const top=env.document.elementFromPoint?.(rect.left+rect.width*x/image.width,rect.top+rect.height*y/image.height);
+  if(top&&top!==canvas)return '광맥 아이콘이 다른 창에 가려짐';
+  return env.TOPWAR.clickCanvasRatio(x/image.width,y/image.height)?'clicked':'게임 클릭 실패';
 }
