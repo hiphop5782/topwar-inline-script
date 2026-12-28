@@ -91,3 +91,25 @@ test('never confuse a normal 6/6 count with a missing treasure counter',async()=
   assert.deepEqual(log,[]);
   assert.match(task.state().message,/수량 미확인/);
 });
+test('hidden zero with a loaded march HUD tries only once when the event count stays hidden',async()=>{
+  const {env,task,log}=fixture(0);
+  const scene=env.cc.director.getScene();
+  scene.children[0]._components.push({myMarchLabel:{string:'5/5'}});
+  scene.children[1].activeInHierarchy=false;
+  await task.on();await task.on();
+  assert.deepEqual(log,['open','first','dig']);
+  assert.equal(task.state().unconfirmed,1);
+  assert.equal(task.state().count,0);
+});
+test('first dispatch reveals treasure status then remaining veins are processed',async()=>{
+  const {env,task,log,popup}=fixture(0);
+  const scene=env.cc.director.getScene();
+  scene.children[0]._components.push({myMarchLabel:{string:'5/5'}});
+  scene.children[1].activeInHierarchy=false;
+  const event=popup.children[1].button.clickEvents[0], original=event.click;
+  event.click=()=>{original();scene.children[1].activeInHierarchy=true;};
+  await task.on();
+  assert.equal(task.state().count,2);
+  assert.equal(task.state().used,2);
+  assert.equal(task.state().skipped,1);
+});

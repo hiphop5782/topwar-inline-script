@@ -5,8 +5,21 @@ const comps=n=>n?._components||[];
 const text=n=>comps(n).flatMap(c=>typeof c?.string==='string'?[c.string.replace(/<[^>]+>|\s/g,'')]:[]).filter(Boolean);
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const kind=(env,c)=>env.cc.js?.getClassName?.(c)||'';
-const iconKey=c=>[c._data?.showUIType,c._data?.icon,c.icon?.spriteFrame?.name].filter(Boolean).join('|');
+const iconKey=c=>c.key||[c._data?.showUIType,c._data?.icon,c.icon?.spriteFrame?.name].filter(Boolean).join('|');
 const mineIcon=/초능력광맥|(?:enigma|psionic|superpower|power|special|realm|domain|beast|energy|ability|crystal|psychic).{0,24}(?:mine|mining|vein|ore|treasure)|(?:mine|vein).{0,15}enigma|orevein|minevein/i;
+const activity=c=>typeof c?.onBtnClick==='function' && (c._activityId || c._data?.showUIType || c._data?.icon);
+function candidate(env,n){
+  const c=comps(n).find(c=>typeof c?.onBtnClick==='function'&&(kind(env,c)==='NWorldUIActBtn'||activity(c)));
+  if(c)return c;
+  const b=button(env,n);
+  if(!b)return;
+  const event=b.clickEvents[0];
+  if(!/open|click|enter|show|jump/i.test(event.handler))return;
+  const sprite=sceneNodes(env,n).flatMap(comps).map(x=>x.spriteFrame?.name||x.spriteFrame?._name).filter(Boolean).slice(0,3);
+  const key=[event.component,event.handler,n.name,...sprite].join('|');
+  if(!sprite.length&&!mineIcon.test(key))return;
+  return {node:n,key,onBtnClick:()=>press(env,n)};
+}
 const title='초능력광맥';
 const countPattern=/^(?:영역보물찾기)?([0-6])\/6$/;
 function ancestor(n,fn,limit=7){
@@ -26,7 +39,8 @@ export function observeVein(env){
   const nodes=sceneNodes(env), entries=[],icons=[],cache=new Map();
   // Index visible text once; avoid combining labels from unrelated rows.
   for(const n of nodes){
-    for(const c of comps(n))if(kind(env,c)==='NWorldUIActBtn' && typeof c.onBtnClick==='function' && visible(c.icon?.node??n))icons.push(c);
+    const entry=candidate(env,n);
+    if(entry && (!entry.key || iconKey(entry)===learned || mineIcon.test(entry.key)))icons.push(entry);
     for(const word of text(n)){
       const e={n,word};entries.push(e);
       for(let p=n,i=0;p&&i<9;p=p.parent,i++){
@@ -40,13 +54,18 @@ export function observeVein(env){
   const label=w=>entries.find(e=>e.word===w)?.n;
   const panelFor=n=>ancestor(n,p=>comps(p).some(c=>c?.ownerDialogFrame&&typeof c.close==='function')||
     /(?:Panel|Popup|Pop|Dialog)(?:New)?$/i.test(p.name));
-  const panel=panelFor(label(title))||ancestor(label(title),p=>has(p,'월드광맥')&&has(p,'내광맥'));
+  const panel=panelFor(label(title))||ancestor(label(title),p=>has(p,'월드광맥')&&has(p,'내광맥'))||panelFor(label('월드광맥'));
   const header=entries.find(e=>e.word.includes('영역보물찾기'));
+  const normal=new Set();
+  for(const n of nodes)for(const c of comps(n))if(/\d+\s*\/\s*[1-9]/.test(c?.myMarchLabel?.string||''))normal.add(c.myMarchLabel);
+  const hud=normal.size>0;
+  const unknownRatio=entries.some(e=>!comps(e.n).some(c=>normal.has(c)) && /^\d+\/6$/.test(e.word) &&
+    !ancestor(e.n,p=>at(p).some(w=>w.word==='행군'),3));
   let used=null;
   if(header){
     for(let p=header.n,i=0;p&&i<4;i++,p=p.parent){
       const nearby=at(p);
-      if(nearby.some(e=>/^행군/.test(e.word)))break;
+      if(nearby.some(e=>/^행군/.test(e.word)) && !header.word.match(countPattern))break;
       const ratios=nearby.map(e=>e.word.match(countPattern)).filter(Boolean);
       if(!ratios.length && nearby.length<=5){
         const assembled=nearby.map(e=>e.word).reverse().join('').match(countPattern);
@@ -74,7 +93,7 @@ export function observeVein(env){
   const popup=mine.length===1 && ancestor(mine[0].n,p=>at(p).some(e=>/발견한광맥|초능력.*광맥|채굴종료후획득가능/.test(e.word)));
   const dig=popup && ancestor(mine[0].n,n=>button(env,n),4);
   const tab=ancestor(label('월드광맥'),p=>env.cc.Toggle&&p.getComponent?.(env.cc.Toggle)||button(env,p),5);
-  return {icons,used,header:!!header,panel,tab,rows:rows.sort((a,b)=>b.seconds-a.seconds),dig,
+  return {icons,used,hiddenEmpty:hud&&!header&&!unknownRatio,header:!!header,panel,tab,rows:rows.sort((a,b)=>b.seconds-a.seconds),dig,
     popup:popup && (panelFor(mine[0].n)||popup),short:entries.some(e=>/광맥잔여시간부족/.test(e.word)),
     full:entries.some(e=>/(영역보물찾기|이벤트대열).*(가득|한도|부족|최대)/.test(e.word))};
 }
@@ -123,16 +142,27 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
       for(let step=0;step<12;step++){
         guard();
         let v=read();
+        let first=false;
         if(v.used==null&&!v.panel){
+          const hidden=v.hiddenEmpty;
           const ready=await until(x=>x.used!=null,12);
-          if(!ready)return finish('영역 보물찾기 수량 미확인 · 파견 대기');
-          v=ready;
+          if(ready)v=ready;
+          else {
+            v=read();
+            first=hidden && v.hiddenEmpty && !v.full;
+          }
         }
-        state.used=v.used;
+        if(v.used!=null)state.used=v.used;
+        if(v.used==null&&!first&&!v.panel){
+          state.used=null;
+          return finish(v.header?'영역 보물찾기 수량 미확인 · 표시 형식 확인 필요':'영역 보물찾기 수량 미확인 · 월드 행군 화면 대기');
+        }
+        if(first)state.used=null;
         if(v.used===6||v.full)return finish('영역 보물찾기 6/6 · 빈 대열 대기');
         if(!v.panel){
           const matched=v.icons.filter(c=>learned && iconKey(c)===learned);
-          const candidates=matched.length?matched:v.icons.filter(c=>mineIcon.test(iconKey(c)));
+          const direct=v.icons.filter(c=>!c.key && mineIcon.test(iconKey(c)));
+          const candidates=matched.length?matched:direct.length?direct:v.icons.filter(c=>mineIcon.test(iconKey(c)));
           state.info=v.icons.map(iconKey).filter(Boolean).slice(0,6).join('\n').slice(0,500);
           if(candidates.length!==1)return finish(candidates.length?'광맥 아이콘 중복':'광맥 아이콘 확인 대기');
           state.message='초능력 광맥 목록 열기';
@@ -149,16 +179,19 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
           }else if(!toggle&&!v.rows.length)press(env,v.tab);
         }
         const list=await until(x=>x.panel&&x.rows.length,10);
+        if(list && v.used==null && list.used==null && !first && state.used==null){
+          return off('광맥 목록 확인 · 영역 보물찾기 수량 미확인 · 파견 보류');
+        }
         const row=list?.rows.find(r=>!skipped.has(r.key));
         if(!row){await close(v.panel);return finish('채굴 가능한 광맥 대기');}
         state.message='월드 광맥 이동 · '+row.seconds+'초 남음';
         guard();press(env,row.go);
         const target=await until(x=>x.dig&&!x.panel&&!x.short,55);
         if(!target)throw Error('광맥 채굴하기 버튼 미확인');
-        const before=target.used??state.used;
+        const before=target.used??list?.used??(first&&!target.header?0:state.used);
         if(before===6||target.full){await close(target.popup);return finish('영역 보물찾기 가득 참');}
-        if(before==null)throw Error('영역 보물찾기 수량 미확인 · 파견 보류');
-        guard();state.waiting=1;locked=true;state.message='채굴 파견 확인 중';
+        if(before==null || (target.header && target.used==null))throw Error('광맥 발견 · 영역 보물찾기 수량 미확인 · 파견 보류');
+        guard();state.waiting=1;locked=true;state.message=first?'첫 파견 · 1/6 확인 중':'채굴 파견 확인 중';
         press(env,target.dig);
         const result=await until(x=>x.short||x.full||x.used===before+1,50);
         if(!result)throw Error('영역 보물찾기 증가 미확인 · 재시도 차단');
@@ -193,15 +226,20 @@ export function learnVeinIcon(env){
     let opened=false;
     for(const n of sceneNodes(env)){
       if(pending && text(n).includes(title))opened=true;
-      for(const c of comps(n))if(kind(env,c)==='NWorldUIActBtn' && c.node?.on && iconKey(c)){
-        buttons.add(c);
-        if(hooks.has(c))continue;
-        const remember=()=>{pending={key:iconKey(c),at:Date.now()};};
-        c.node.on('click',remember);
-        hooks.set(c,remember);
+      if(!n.on)continue;
+      const c=candidate(env,n);
+      if(c && iconKey(c)){
+        buttons.add(n);
+        if(hooks.has(n))continue;
+        const remember=()=>{
+          const entry=candidate(env,n);
+          if(entry)pending={key:iconKey(entry),at:Date.now()};
+        };
+        n.on('click',remember);
+        hooks.set(n,remember);
       }
     }
-    for(const [c,fn] of hooks)if(!buttons.has(c)){c.node?.off?.('click',fn);hooks.delete(c);}
+    for(const [c,fn] of hooks)if(!buttons.has(c)){c.off?.('click',fn);hooks.delete(c);}
     if(pending && Date.now()-pending.at>4000)pending=null;
     if(pending && opened && observeVein(env).panel){
       learned=pending.key;pending=null;
@@ -209,5 +247,5 @@ export function learnVeinIcon(env){
     }
   };
   const timer=env.setInterval(scan,1500);
-  return ()=>{env.clearInterval(timer);for(const [c,fn] of hooks)c.node?.off?.('click',fn);};
+  return ()=>{env.clearInterval(timer);for(const [c,fn] of hooks)c.off?.('click',fn);};
 }
