@@ -59,7 +59,7 @@ export async function moveToReward(row, env = window) {
   return result;
 }
 
-export function createRewardsPage({ move = moveToReward } = {}) {
+export function createRewardsPage({ move = moveToReward, collect = collectAndShareReward } = {}) {
   const page = document.createElement("section");
   page.className = "tw-all-page";
   page.dataset.page = "rewards";
@@ -93,16 +93,17 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   try { channel.value = localStorage.getItem("TOPWAR_REWARD_SHARE_CHANNEL") || "길드"; } catch {}
   if (!["월드", "길드", "공유 안 함"].includes(channel.value)) channel.value = "길드";
   channel.addEventListener("change", () => { try { localStorage.setItem("TOPWAR_REWARD_SHARE_CHANNEL", channel.value); } catch {} });
+  let managed=false, finished=false, receivedCount=0, missed=0;
   let collecting = false, baseline = false, arming = false, generation = 0;
   const queue = [], observed = new Set();
   const stopCollect = () => {
-    collecting = false; arming = false; generation++; queue.length = 0;
+    managed=false; collecting = false; arming = false; generation++; queue.length = 0;
     collectButton.textContent = "자동수집 OFF"; collectButton.setAttribute("aria-pressed", "false");
     collectButton.style.background = ""; channel.disabled = false;
   };
   let interruptedCollectClick = false;
   const removeUserInterruption = installUserInterruption(window, {
-    active: () => collecting || arming,
+    active: () => !managed && (collecting || arming),
     stop: event => {
       interruptedCollectClick = event.type === "pointerdown" && event.composedPath().includes(collectButton);
       stopCollect();
@@ -120,22 +121,47 @@ export function createRewardsPage({ move = moveToReward } = {}) {
           localStorage.getItem(`TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(candidate)}`)) continue;
       row = candidate; break;
     }
-    if (!row) { status.textContent = "처리할 미수령 보상 없음 · 새 보상 대기 중"; return; }
+    if (!row) { if(managed)finished=true; status.textContent = "처리할 미수령 보상 없음 · 새 보상 대기 중"; return; }
     const run = generation;
     moving = true; render();
     try {
       const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
-      await collectAndShareReward(row, channel.value, { move, stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
-        onReceived: () => recordCityReward(rewardKey(row)),
+      await collect(row, managed ? "공유 안 함" : channel.value, { move, stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
+        onReceived: () => { recordCityReward(rewardKey(row)); if(managed && generation===run)receivedCount++; },
         beforeClaim: () => localStorage.setItem(id, String(row.end)),
         status: message => { status.textContent = message; } });
     } catch (error) {
       if (!collecting || generation !== run || lifetime.signal.aborted) return;
+      if(managed && !error.canContinue)missed++;
       if (error.canContinue) status.textContent = `${error.message} · 창 정리 완료, 다음 보상 진행`;
       else { stopCollect(); status.textContent = `${error.message} · 자동수집 중지`; }
     }
     finally { moving = false; render(); }
   }
+  // One city reward per pass, then give the higher priority tasks another turn.
+  page.rewardTask={
+    name:'도시 보상',
+    async on(){
+      if(collecting||moving||loading||lifetime.signal.aborted)return;
+      managed=true;finished=false;collecting=true;arming=true;baseline=false;
+      const run=++generation;
+      queue.length=0;observed.clear();channel.disabled=true;
+      try{
+        await reload();
+        if(generation!==run)return;
+        arming=false;
+        if(!baseline){status.textContent='보상 목록 조회 실패 · 다음 회차 재시도';finished=true;return;}
+        await processQueue();
+        if(generation===run)finished=true;
+      }catch(error){
+        if(generation===run){status.textContent=error.message;stopCollect();}
+      }
+    },
+    off(){if(managed)stopCollect();},
+    state:()=>({enabled:collecting||moving, loading, idle:managed&&finished&&!moving,
+      waiting:Number(moving||arming||loading), count:receivedCount, unconfirmed:missed,
+      message:status.textContent})
+  };
   const hiddenKey = "TOPWAR_HIDDEN_REWARDS_V1";
   let hidden = {};
   try { const saved = JSON.parse(localStorage.getItem(hiddenKey) || "{}"); if (saved && typeof saved === "object" && !Array.isArray(saved)) hidden = saved; } catch {}
@@ -197,7 +223,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
     }
   }
   async function reload() {
-    if (loading || lifetime.signal.aborted) return;
+    if (loading || lifetime.signal.aborted || (managed&&!arming)) return;
     loading = true; refresh.disabled = true; status.textContent = "보상 목록 불러오는 중…";
     try {
       const result = await loadRewards(fetch, lifetime.signal);
@@ -260,7 +286,7 @@ export function createRewardsPage({ move = moveToReward } = {}) {
   }, 10000);
   const collectTimer = setInterval(() => {
     if (!page.isConnected) { stopCollect(); removeUserInterruption(); clearInterval(collectTimer); return; }
-    if (!collecting || arming || moving) return;
+    if (managed || !collecting || arming || moving) return;
     if (queue.length) void processQueue();
     else void reload();
   }, 10000);

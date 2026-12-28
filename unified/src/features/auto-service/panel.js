@@ -7,17 +7,17 @@ import { installTitanMapAutomation } from '../titan-map/runtime.js';
 import { rewardAutomationBusy } from '../rewards/collect.js';
 import { installUserInterruption } from '../rewards/user-interruption.js';
 
-export function servicePanel() {
+export function servicePanel(rewardTask) {
   const busy=()=>rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
   const vein=globalThis.TOPWAR_VEIN_AUTO ??= createVeinTask(globalThis,()=>busy()||
     globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled);
   const unlearn=learnVeinIcon(globalThis);
   const tasks = [
-    vein,
-    { name: '상자먹기', ...installGiftBoxAutomation() },
-    { name: '지도먹기', ...installTitanMapAutomation() }
+    { name: '지도먹기', ...installTitanMapAutomation() },
+    { name: '상자먹기', ...installGiftBoxAutomation(), timeout:150000 },
+    vein, rewardTask
   ];
-  const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(1));
+  const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(0,2));
   monitor.register('초능력 광맥',()=>{
     const v=vein.state();
     return [v.message,'영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed,
@@ -41,6 +41,14 @@ export function servicePanel() {
   hint.textContent = 'ON → 월드 대열 → 이벤트·미수령 확인 → 프로필 → 선택 작업';
   hint.style.cssText = 'margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5';
   root.append(button, hint);
+  const all=document.createElement('input'), allLabel=document.createElement('label');
+  all.type='checkbox';
+  allLabel.style.cssText='display:block;margin:5px 0;color:#b9cadd';
+  allLabel.append(all,' 전체 선택 · 지도 → 상자 → 광맥 → 도시 보상');
+  const policy=document.createElement('small');
+  policy.textContent='한 번에 한 작업만 실행 · 도시 보상은 채팅 공유 없이 수령';
+  policy.style.cssText='display:block;color:#a8b4c6;line-height:1.5';
+  root.append(allLabel,policy);
   const inputs = tasks.map(task => {
     const label = document.createElement('label'), input = document.createElement('input');
     input.type = 'checkbox';
@@ -50,6 +58,11 @@ export function servicePanel() {
     root.append(label);
     return input;
   });
+  all.onchange=()=>{for(const input of inputs)input.checked=all.checked;};
+  for(const input of inputs)input.onchange=()=>{
+    all.checked=inputs.every(i=>i.checked);
+    all.indeterminate=!all.checked&&inputs.some(i=>i.checked);
+  };
   const status = document.createElement('div');
   status.setAttribute('role','status');
   status.style.cssText = 'color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere';
@@ -139,7 +152,7 @@ export function servicePanel() {
     button.setAttribute('aria-pressed', String(s.enabled));
     button.style.background = s.enabled ? '#a53030' : '#285b49';
     button.style.color = 'white';
-    inputs.forEach(i => i.disabled = s.enabled);
+    all.disabled=s.enabled; inputs.forEach(i => i.disabled = s.enabled);
     const message = s.message.includes('AuthorBtn') && monitor.marchSnapshot()
       ? '대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지' : s.message;
     status.textContent = [message, ...Object.entries(s.results).map(([name,r]) =>

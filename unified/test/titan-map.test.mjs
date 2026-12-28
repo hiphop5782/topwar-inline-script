@@ -181,3 +181,18 @@ test('installed automation stops on trusted input, ignores synthetic input and p
     assert.equal(api.state().enabled, false, 'game input must still stop collection');
   }
 });
+test('sequential mode closes exhausted map before handing over',()=>{
+  const f=setup();f.panel._activityCfg.extra.left=0;f.showPanel();
+  f.api.on({sequential:true});
+  assert.equal(f.claims(),0);
+  assert.equal(f.scene.components.length,0);
+  assert.equal(f.api.state().idle,false);
+  f.api.tick();assert.ok(f.api.state().idle);
+});
+test('sequential mode waits for the map receipt and a closed panel',()=>{
+  const f=setup();f.showPanel();f.api.on({sequential:true});
+  assert.equal(f.claims(),1);assert.equal(f.api.state().waiting,1);
+  f.panel._activityCfg.extra.rec_other_record.a=true;
+  f.api.tick();assert.equal(f.api.state().idle,false);f.api.tick();
+  assert.equal(f.api.state().count,1);assert.ok(f.api.state().idle);
+});

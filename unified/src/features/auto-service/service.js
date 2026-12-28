@@ -39,10 +39,11 @@ export function createService(tasks, busy, clock = globalThis, survey) {
       if (!selected.length) return;
       if (!current) {
         if (now < due) { message = '다음 점검 대기'; return; }
+        if(selected[index].state().loading){message='보상 목록 조회 종료 대기';return;}
         current = selected[index];
         baseline = current.state();
         started = now;
-        current.on();
+        current.on({sequential:selected.length>1});
       }
       const s = current.state();
       message = current.name + ' · ' + s.message;
@@ -51,9 +52,9 @@ export function createService(tasks, busy, clock = globalThis, survey) {
         status: s.message
       };
       if (!s.enabled || result.unconfirmed) return stop(message);
-      if (now - started >= 120000) return stop(message + ' · 시간 초과');
+      if (now - started >= (current.timeout ?? 120000)) return stop(message + ' · 시간 초과');
       if (!s.idle || s.waiting) return;
-      result.status = current.name==='초능력 광맥' ? s.message : '점검 완료';
+      result.status = s.message || '점검 완료';
       current.off(result.status);
       current = null;
       index = (index + 1) % selected.length;

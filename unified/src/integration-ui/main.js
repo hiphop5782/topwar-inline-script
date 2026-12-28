@@ -336,7 +336,8 @@ function integrate(panel) {
   const map = document.createElement("section");
   map.className = "tw-all-page";
   map.dataset.page = "map";
-  const automation = servicePanel();
+  const rewards = createRewardsPage();
+  const automation = servicePanel(rewards.rewardTask);
   map.append(createTitanMapSettings());
   map.append(createGiftBoxSettings());
   map.append(veinMapPanel());
@@ -372,7 +373,7 @@ function integrate(panel) {
     advanced.open = false;
     settings.append(advanced);
   }
-  body.replaceChildren(tabs, survey, automation, createRewardsPage(), map, tools, settings);
+  body.replaceChildren(tabs, survey, automation, rewards, map, tools, settings);
   setTab(localStorage.getItem(TAB_KEY) || "survey");
   console.info("[TopWar All-in-One] existing components connected to unified UI");
   return true;

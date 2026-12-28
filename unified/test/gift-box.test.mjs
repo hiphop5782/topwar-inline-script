@@ -119,3 +119,8 @@ test('OFF after a bad selection cancels recovery movement', async () => {
   f.advance(16000); f.api.tick(); f.api.tick(); f.api.off(); await flush();
   assert.equal(f.moves(), 1); assert.equal(f.clicks(), 0);
 });
+test('sequential mode yields after exhausted gift window closes',()=>{
+  const f=setup();f.api.on({sequential:true});f.limit.lastCount=0;f.scene.panels=[f.panel];
+  f.api.tick();assert.equal(f.scene.panels.length,0);assert.equal(f.claims(),0);
+  f.api.tick();assert.ok(f.api.state().idle);
+});

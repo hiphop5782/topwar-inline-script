@@ -76007,10 +76007,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             message = "다음 점검 대기";
             return;
           }
+          if (selected[index].state().loading) {
+            message = "보상 목록 조회 종료 대기";
+            return;
+          }
           current = selected[index];
           baseline = current.state();
           started = now;
-          current.on();
+          current.on({ sequential: selected.length > 1 });
         }
         const s = current.state();
         message = current.name + " · " + s.message;
@@ -76020,9 +76024,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           status: s.message
         };
         if (!s.enabled || result.unconfirmed) return stop(message);
-        if (now - started >= 12e4) return stop(message + " · 시간 초과");
+        if (now - started >= (current.timeout ?? 12e4)) return stop(message + " · 시간 초과");
         if (!s.idle || s.waiting) return;
-        result.status = current.name === "초능력 광맥" ? s.message : "점검 완료";
+        result.status = s.message || "점검 완료";
         current.off(result.status);
         current = null;
         index = (index + 1) % selected.length;
@@ -76177,7 +76181,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       task = job;
     }
     const expired = (c) => /^0+(:0+)*$/.test(String(c.timeLab?.string || "").trim());
-    let idle = false;
+    let idle = false, sequential = false, yielding = false, closing = false;
     function tick() {
       idle = false;
       if (!enabled) return;
@@ -76240,12 +76244,26 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             end: Number(tile.extData.endSecsTime)
           });
         }
+        if (yielding && !panel) {
+          idle = !receipts.size;
+          return;
+        }
         if (panel) {
           if (!isRobotGift(panel)) return off("다른 종류의 상자 창 · 중지");
           const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
           if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off("상자 수령 정보 확인 실패");
           if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
             return off("이동한 상자와 수령창이 달라 중지");
+          if (sequential && Number(limit.lastCount) <= 0) {
+            if (!closing) {
+              closing = true;
+              yielding = true;
+              pending = null;
+              message = "일일 상자 횟수 소진";
+              panel.close();
+            }
+            return;
+          }
           if (Number(limit.lastCount) <= 0) return off("일일 수령 가능 횟수 소진");
           if (typeof panel.close !== "function") return off("상자 창 닫기 기능 확인 실패");
           if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
@@ -76272,6 +76290,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           retries.delete(key);
           cooldowns.delete(key);
           pending = null;
+          if (sequential) yielding = true;
           receipts.set(key, { deadline: now() + 12e4 });
           message = "상자 수령 요청 · 부대 도착 후 획득 확인";
           panel.onClickGetReward();
@@ -76315,8 +76334,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     }
     return {
-      on() {
+      on(options = {}) {
         if (enabled) return;
+        sequential = !!options.sequential;
+        yielding = false;
+        closing = false;
+        idle = false;
         env.TOPWAR_TITAN_MAP_AUTO?.off?.("상자먹기 시작으로 OFF");
         enabled = true;
         generation++;
@@ -76390,7 +76413,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       visited.add(key);
       if (visited.size > 1e3) visited.delete(visited.values().next().value);
     }
-    let idle = false;
+    let idle = false, sequential = false, yielding = false, closing = false;
     function tick() {
       idle = false;
       if (!enabled) return;
@@ -76451,6 +76474,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           navigation = job;
           return;
         }
+        if (yielding && !panel && !popups.length) {
+          idle = !receipts.size;
+          return;
+        }
         if (panel) {
           if (popups.length > 1) {
             message = "다른 창을 닫으면 계속합니다";
@@ -76465,6 +76492,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           const uuid = String(ext.uuid);
           const inFlight = receipts.get(uuid);
           if (inFlight && now() < inFlight.closeAfter) return;
+          if (sequential && (extra.rec_other_record?.[uuid] || visible5(panel.btnRewarded) || visible5(panel.selfTip) || visited.has(uuid) || Number(extra.left) === 0 || Number(ext.receive_max) <= Number(ext.receive_cnt) || /^0+(:0+)*$/.test(String(panel.labEndTime?.string || "").trim()))) {
+            if (!closing) {
+              closing = true;
+              yielding = true;
+              pending = null;
+              message = "지도 처리 종료 · 창 닫기 확인";
+              panel.close();
+            }
+            return;
+          }
           if (extra.rec_other_record?.[uuid] || visible5(panel.btnRewarded) || visible5(panel.selfTip) || visited.has(uuid)) {
             message = "이미 처리했거나 내 지도 · 새 지도 대기";
             panel.close();
@@ -76486,6 +76523,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (!visible5(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
             return off("수령 버튼을 확인하지 못했습니다");
           remember(uuid);
+          if (sequential) yielding = true;
           receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
           pending = null;
           nextSearchAt = now();
@@ -76560,8 +76598,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     }
     return {
-      on() {
+      on(options = {}) {
         if (enabled) return;
+        sequential = !!options.sequential;
+        yielding = false;
+        closing = false;
+        idle = false;
         env.TOPWAR_GIFT_BOX_AUTO?.off?.("지도먹기 시작으로 OFF");
         enabled = true;
         generation++;
@@ -76707,16 +76749,17 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
 
   // src/features/auto-service/panel.js
-  function servicePanel() {
+  function servicePanel(rewardTask) {
     const busy = () => rewardAutomationBusy() || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
     const vein = globalThis.TOPWAR_VEIN_AUTO ??= createVeinTask(globalThis, () => busy() || globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled);
     const unlearn = learnVeinIcon(globalThis);
     const tasks = [
+      { name: "지도먹기", ...installTitanMapAutomation() },
+      { name: "상자먹기", ...installGiftBoxAutomation(), timeout: 15e4 },
       vein,
-      { name: "상자먹기", ...installGiftBoxAutomation() },
-      { name: "지도먹기", ...installTitanMapAutomation() }
+      rewardTask
     ];
-    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(1));
+    const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(0, 2));
     monitor.register("초능력 광맥", () => {
       const v = vein.state();
       return [
@@ -76750,6 +76793,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     hint.textContent = "ON → 월드 대열 → 이벤트·미수령 확인 → 프로필 → 선택 작업";
     hint.style.cssText = "margin:6px 0;color:#b9cadd;font-size:11px;line-height:1.5";
     root.append(button2, hint);
+    const all = document.createElement("input"), allLabel = document.createElement("label");
+    all.type = "checkbox";
+    allLabel.style.cssText = "display:block;margin:5px 0;color:#b9cadd";
+    allLabel.append(all, " 전체 선택 · 지도 → 상자 → 광맥 → 도시 보상");
+    const policy = document.createElement("small");
+    policy.textContent = "한 번에 한 작업만 실행 · 도시 보상은 채팅 공유 없이 수령";
+    policy.style.cssText = "display:block;color:#a8b4c6;line-height:1.5";
+    root.append(allLabel, policy);
     const inputs = tasks.map((task) => {
       const label = document.createElement("label"), input = document.createElement("input");
       input.type = "checkbox";
@@ -76759,6 +76810,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       root.append(label);
       return input;
     });
+    all.onchange = () => {
+      for (const input of inputs) input.checked = all.checked;
+    };
+    for (const input of inputs) input.onchange = () => {
+      all.checked = inputs.every((i) => i.checked);
+      all.indeterminate = !all.checked && inputs.some((i) => i.checked);
+    };
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     status.style.cssText = "color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere";
@@ -76851,6 +76909,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       button2.setAttribute("aria-pressed", String(s.enabled));
       button2.style.background = s.enabled ? "#a53030" : "#285b49";
       button2.style.color = "white";
+      all.disabled = s.enabled;
       inputs.forEach((i) => i.disabled = s.enabled);
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
       status.textContent = [message, ...Object.entries(s.results).map(([name, r]) => name + " 확인 " + r.confirmed + "건 / 미확인 " + r.unconfirmed + "건")].join(" · ");
@@ -79935,7 +79994,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     if (!result?.ok) throw new Error("해당 서버·좌표 이동을 확인하지 못했습니다. 다시 시도하세요.");
     return result;
   }
-  function createRewardsPage({ move = moveToReward } = {}) {
+  function createRewardsPage({ move = moveToReward, collect = collectAndShareReward } = {}) {
     const page = document.createElement("section");
     page.className = "tw-all-page";
     page.dataset.page = "rewards";
@@ -79977,9 +80036,11 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       } catch {
       }
     });
+    let managed = false, finished = false, receivedCount = 0, missed = 0;
     let collecting = false, baseline = false, arming = false, generation = 0;
     const queue = [], observed = /* @__PURE__ */ new Set();
     const stopCollect = () => {
+      managed = false;
       collecting = false;
       arming = false;
       generation++;
@@ -79991,7 +80052,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
     let interruptedCollectClick = false;
     const removeUserInterruption = installUserInterruption(window, {
-      active: () => collecting || arming,
+      active: () => !managed && (collecting || arming),
       stop: (event) => {
         interruptedCollectClick = event.type === "pointerdown" && event.composedPath().includes(collectButton);
         stopCollect();
@@ -80012,6 +80073,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         break;
       }
       if (!row) {
+        if (managed) finished = true;
         status.textContent = "처리할 미수령 보상 없음 · 새 보상 대기 중";
         return;
       }
@@ -80020,10 +80082,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       render();
       try {
         const id = `TOPWAR_REWARD_COLLECT_ATTEMPT_V1:${rewardKey(row)}`;
-        await collectAndShareReward(row, channel.value, {
+        await collect(row, managed ? "공유 안 함" : channel.value, {
           move,
           stopped: () => !collecting || generation !== run || lifetime.signal.aborted,
-          onReceived: () => recordCityReward(rewardKey(row)),
+          onReceived: () => {
+            recordCityReward(rewardKey(row));
+            if (managed && generation === run) receivedCount++;
+          },
           beforeClaim: () => localStorage.setItem(id, String(row.end)),
           status: (message) => {
             status.textContent = message;
@@ -80031,6 +80096,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         });
       } catch (error) {
         if (!collecting || generation !== run || lifetime.signal.aborted) return;
+        if (managed && !error.canContinue) missed++;
         if (error.canContinue) status.textContent = `${error.message} · 창 정리 완료, 다음 보상 진행`;
         else {
           stopCollect();
@@ -80041,6 +80107,50 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         render();
       }
     }
+    page.rewardTask = {
+      name: "도시 보상",
+      async on() {
+        if (collecting || moving || loading || lifetime.signal.aborted) return;
+        managed = true;
+        finished = false;
+        collecting = true;
+        arming = true;
+        baseline = false;
+        const run = ++generation;
+        queue.length = 0;
+        observed.clear();
+        channel.disabled = true;
+        try {
+          await reload();
+          if (generation !== run) return;
+          arming = false;
+          if (!baseline) {
+            status.textContent = "보상 목록 조회 실패 · 다음 회차 재시도";
+            finished = true;
+            return;
+          }
+          await processQueue();
+          if (generation === run) finished = true;
+        } catch (error) {
+          if (generation === run) {
+            status.textContent = error.message;
+            stopCollect();
+          }
+        }
+      },
+      off() {
+        if (managed) stopCollect();
+      },
+      state: () => ({
+        enabled: collecting || moving,
+        loading,
+        idle: managed && finished && !moving,
+        waiting: Number(moving || arming || loading),
+        count: receivedCount,
+        unconfirmed: missed,
+        message: status.textContent
+      })
+    };
     const hiddenKey = "TOPWAR_HIDDEN_REWARDS_V1";
     let hidden = {};
     try {
@@ -80128,7 +80238,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       }
     }
     async function reload() {
-      if (loading || lifetime.signal.aborted) return;
+      if (loading || lifetime.signal.aborted || managed && !arming) return;
       loading = true;
       refresh.disabled = true;
       status.textContent = "보상 목록 불러오는 중…";
@@ -80241,7 +80351,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         clearInterval(collectTimer);
         return;
       }
-      if (!collecting || arming || moving) return;
+      if (managed || !collecting || arming || moving) return;
       if (queue.length) void processQueue();
       else void reload();
     }, 1e4);
@@ -82111,7 +82221,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const map = document.createElement("section");
     map.className = "tw-all-page";
     map.dataset.page = "map";
-    const automation = servicePanel();
+    const rewards = createRewardsPage();
+    const automation = servicePanel(rewards.rewardTask);
     map.append(createTitanMapSettings());
     map.append(createGiftBoxSettings());
     map.append(veinMapPanel());
@@ -82145,7 +82256,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       advanced.open = false;
       settings.append(advanced);
     }
-    body.replaceChildren(tabs, survey, automation, createRewardsPage(), map, tools, settings);
+    body.replaceChildren(tabs, survey, automation, rewards, map, tools, settings);
     setTab(localStorage.getItem(TAB_KEY) || "survey");
     console.info("[TopWar All-in-One] existing components connected to unified UI");
     return true;

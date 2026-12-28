@@ -74,7 +74,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
     task = job;
   }
   const expired = c => /^0+(:0+)*$/.test(String(c.timeLab?.string || '').trim());
-  let idle = false;
+  let idle = false, sequential = false, yielding = false, closing = false;
   function tick() {
     idle = false;
     if (!enabled) return;
@@ -126,12 +126,20 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
         if (queue.size < 200) queue.set(key, { key, x: Number(tile.tileX), y: Number(tile.tileY),
           serverId: Number(tile.serverId), subMap: Number(tile.subMap ?? 0), end: Number(tile.extData.endSecsTime) });
       }
+      if (yielding && !panel) {
+        idle=!receipts.size;
+        return;
+      }
       if (panel) {
         if (!isRobotGift(panel)) return off('다른 종류의 상자 창 · 중지');
         const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
         if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off('상자 수령 정보 확인 실패');
         if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
           return off('이동한 상자와 수령창이 달라 중지');
+        if(sequential && Number(limit.lastCount)<=0){
+          if(!closing){closing=true;yielding=true;pending=null;message='일일 상자 횟수 소진';panel.close();}
+          return;
+        }
         if (Number(limit.lastCount) <= 0) return off('일일 수령 가능 횟수 소진');
         if (typeof panel.close !== 'function') return off('상자 창 닫기 기능 확인 실패');
         if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
@@ -143,6 +151,7 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
         if (!visible(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== 'function')
           return off('상자 수령 버튼 확인 실패');
         remember(key); retries.delete(key); cooldowns.delete(key); pending = null;
+        if(sequential)yielding=true;
         receipts.set(key, { deadline: now() + 120000 });
         message = '상자 수령 요청 · 부대 도착 후 획득 확인'; panel.onClickGetReward(); return;
       }
@@ -165,8 +174,8 @@ export function createGiftBoxAutomation(env = globalThis, inspect = () => inspec
     } catch (error) { off(`오류로 중지: ${error.message}`); }
   }
   return {
-    on() {
-      if (enabled) return;
+    on(options = {}) { if (enabled) return;
+      sequential=!!options.sequential; yielding=false; closing=false; idle=false;
       env.TOPWAR_TITAN_MAP_AUTO?.off?.('상자먹기 시작으로 OFF');
       enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·상자 확인 중';
       timer = env.setInterval(tick, 200); tick();

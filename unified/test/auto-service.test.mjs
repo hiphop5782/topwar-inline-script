@@ -83,3 +83,18 @@ test('requires completed inspection before selected action',async()=>{
   step(1000);
   assert.equal(tasks[0].s.enabled,true);
 });
+test('priority follows configured order, never overlaps, repeats after 30 seconds',()=>{
+  const order=['지도먹기','상자먹기','초능력 광맥','도시 보상'];
+  let time=0, tick, active=null;
+  const calls=[];
+  const tasks=order.map(name=>({name,
+    on(options){assert.equal(active,null);assert.ok(options.sequential);active=name;calls.push(name);},
+    off(){assert.equal(active,name);active=null;},
+    state:()=>({enabled:active===name,count:0,unconfirmed:0,waiting:0,idle:true})
+  }));
+  const service=createService(tasks,()=>false,{Date:{now:()=>time},setInterval(fn){tick=fn;return 1},clearInterval(){}});
+  service.start([...order].reverse());
+  for(let i=0;i<3;i++){time+=500;tick();}
+  assert.deepEqual(calls,order);
+  time+=30000;tick();assert.equal(calls[4],order[0]);service.stop();
+});

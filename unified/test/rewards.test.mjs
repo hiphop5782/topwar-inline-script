@@ -53,3 +53,30 @@ test("지도 진입 실패는 좌표 이동을 실행하지 않는다", async ()
     TOPWAR: { moveMapToStableUnified: () => assert.fail("unexpected move") }
   }), /실제 지도/);
 });
+import { createRewardsPage } from '../src/features/rewards/index.js';
+test('integrated city task respects filters, skips duplicates and never shares chat',async t=>{
+  const keys=new Map(), nodes=new Map(), calls=[];
+  const element=()=>({dataset:{},style:{},value:'',append(){},setAttribute(){},replaceChildren(){},addEventListener(){},
+    querySelector(key){if(!nodes.has(key))nodes.set(key,element());return nodes.get(key);}});
+  const locations=[123,456,456].map((serverId,i)=>({...row(),serverId,x:i,cityReward:{...row().cityReward,instanceId:i+1}}));
+  for(const [key,value] of Object.entries({
+    window:new EventTarget(),document:{createElement:element},
+    localStorage:{getItem:k=>keys.get(k),setItem:(k,v)=>keys.set(k,v)},
+    fetch:async()=>({ok:true,json:async()=>({locations})})
+  })){
+    const before=globalThis[key];globalThis[key]=value;t.after(()=>{globalThis[key]=before;});
+  }
+  const page=createRewardsPage({collect:async(r,channel,opt)=>{
+    calls.push([r.serverId,r.x,channel]);opt.beforeClaim();opt.onReceived();
+  }});
+  try{
+    nodes.get('input').value='456';
+    const task=page.rewardTask;
+    for(let i=0;i<3;i++){
+      await task.on();assert.ok(task.state().idle,task.state().message);task.off();
+      assert.equal(calls.length,Math.min(i+1,2));
+    }
+    assert.deepEqual(calls,[[456,1,'공유 안 함'],[456,2,'공유 안 함']]);
+    assert.equal(task.state().count,2);
+  }finally{page.destroy();}
+});
