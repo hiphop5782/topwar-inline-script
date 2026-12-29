@@ -76160,7 +76160,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.45", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.46", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -76376,8 +76376,16 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   const findDeployment=()=>unique(nodes().flatMap(parts).filter(c=>c?.node &&
     (env.cc.js?.getClassName?.(c)==='BattleEmPanel'||c.node.name==='BattleEmPanel') &&
     typeof c.getBattleParams==='function'));
-  const check=()=>{
-    if(nodes().some(n=>/^(BuyEnergyPanel|ConfirmPanel|BattlePanel|TLChatMainPrefab)$/.test(n.name) ||
+  let expectedPanel=null;
+  const check=(opening=false)=>{
+    const all=nodes();
+    const battles=all.filter(n=>n.name==='BattlePanel');
+    // BattlePanel is also the container for the normal BattleEmPanel formation.
+    // While it loads, only observe it. Bind all later actions to that exact component.
+    if(battles.length>1 || (battles.length===1&&!opening&&
+       (expectedPanel?.node!==battles[0]||findDeployment()!==expectedPanel)))
+      throw Error(title+' · 다른 전투 창 감지');
+    if(all.some(n=>/^(BuyEnergyPanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name) ||
        n.getComponent?.('BuyEnergyPanel')?.ItemList))throw Error(title+' · 추가 확인 창 감지');
   };
   async function paid(button,valid=()=>true){
@@ -76404,7 +76412,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   async function poll(read,n,ms,reason){
     for(let i=0;i<n;i++){
       await wait(ms);
-      check();
+      check(read===findDeployment);
       const v=read();
       if(v)return v;
     }
@@ -76508,9 +76516,12 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   }
   state.message=title+' · 일반 공격';
   await paid(command);
+  state.message=title+' · 출전 편성창 확인 중';
   const panel=await poll(findDeployment,40,250,'출전 편성창 미확인');
+  expectedPanel=panel;
   await wait(550);
   check();
+  if(findDeployment()!==panel)throw Error('출전 편성창 변경');
   snapshot(panel.node);
   const slotHints=panel.presetMarchBtnList?.find(n=>Number(n.name)===6);
   if(slotHints)state.diagnostic=('7번 · '+sceneNodes(env,slotHints).map(n=>n.name+' '+words(n).join(' ')).join(' / ').slice(0,350)+'\n'+state.diagnostic).slice(0,1750);

@@ -267,8 +267,9 @@ function storyCase(title,mode='preset',f=fixture(),afterClaim=()=>{}){
   const quick=button('quickArmyNode','onClick','빠른 출전',()=>{if(mode==='direct')launch();});
   const preset=node('6',mode==='preset'?[]:[node('inUse')]);
   preset.getChildByName=()=>node('normal');
-  const battle=node('BattleEmPanel',[preset,quick,fight]);
-  const comp={node:battle,presetMarchBtnList:[preset],_PresetMarchNum:0,
+  const battle=node(title==='암흑군단보루'?'BattlePanel':'BattleEmPanel',[preset,quick,fight]);
+  env.cc.js={getClassName:c=>c.type};
+  const comp={type:'BattleEmPanel',node:battle,presetMarchBtnList:[preset],_PresetMarchNum:0,
     onPresetMarchBtnClick(){clicks.push('preset7');this._PresetMarchNum=6;},
     fightNode:fight,getBattleParams:()=>({armyListNew:[{armyNum:100}]})};
   battle._components=[comp];
@@ -299,7 +300,7 @@ function storyCase(title,mode='preset',f=fixture(),afterClaim=()=>{}){
       queue.cells=[];queue.myMarchLabel.string='0/5';
     }
   });
-  return {...f,task,queue,enemy,done:()=>done,away:()=>away};
+  return {...f,task,queue,enemy,battle,done:()=>done,away:()=>away};
 }
 for(const [title,mode] of [['암흑군단잔재','preset'],['암흑군단보루','quick'],['암흑군단보루','direct']]){
   test('radar '+title+' '+mode+' waits for return and reopens radar',async()=>{
@@ -596,4 +597,29 @@ test('yellow 3147 state=1 with Move is a spawned fortress, not proof of dispatch
   assert.equal(f.done(),true,f.task.state().message);
   assert.equal(f.clicks.filter(x=>x==='onAttackNormalMonster').length,1);
   assert.equal(f.clicks.includes('onBtnClickAtack'),false);
+});
+
+test('fortress waits for BattleEmPanel on BattlePanel and selects preset 7',async()=>{
+  const f=storyCase('암흑군단보루','preset');
+  const components=f.battle._components;
+  f.battle._components=[];
+  let polls=0;
+  const task=createRadarTask(f.env,()=>false,async ms=>{
+    if(ms===250&&f.root.children.includes(f.battle)&&++polls===3)f.battle._components=components;
+    if(ms===1000){f.queue.cells=[];f.queue.myMarchLabel.string='0/5';}
+  });
+  await task.on();
+  assert.equal(f.done(),true,task.state().message);
+  assert.equal(f.clicks.filter(x=>x==='preset7').length,1);
+  assert.equal(f.clicks.filter(x=>x==='StartFight').length,1);
+});
+test('unrecognized battle container, extra battle or confirmation prevents launch',async()=>{
+  for(const name of ['unknown','BattlePanel','ConfirmPanel']){
+    const f=storyCase('암흑군단보루','quick');
+    if(name==='unknown')f.battle._components=[];
+    else f.battle.children.push({name,children:[],activeInHierarchy:true});
+    await f.task.on();
+    assert.deepEqual(f.clicks,['itemClick','taskClick','onAttackNormalMonster']);
+    assert.equal(f.done(),false);
+  }
 });
