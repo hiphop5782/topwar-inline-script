@@ -39,6 +39,6 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   for(const fn of listeners)fn({type:'pointerdown',isTrusted:true,target:{closest:s=>s==='[data-automation-progress]'}});
   details.open=true;details.ontoggle();
   assert.equal(enabled,true);
-  assert.equal(details.children[2].children[1].textContent,'진행 중');
+  assert.equal(details.children[3].children[1].textContent,'진행 중');
   toggle.onclick();assert.equal(enabled,false);
 });

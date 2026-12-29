@@ -1,3 +1,4 @@
+import {createGuildHelp} from './guild-help.js';
 import {facilityLog} from '../gather-facility/odin.js';
 import {installGatherFacility} from '../gather-facility/runtime.js';
 import {checkTask,gathering,shop} from './checks.js';
@@ -168,7 +169,10 @@ export function servicePanel(rewardTask) {
     catch{fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();}
   };
   character.append(characterTitle,facilityCopy,slotCopy,title,list,select,copy,note,fallback,details);
-  progress.append(heading,status,...steps.map(step=>step.row),character);
+  const guildHelp=createGuildHelp(globalThis);
+  const helpStatus=document.createElement('div');
+  helpStatus.style.cssText='padding:7px 0;font-size:12px;overflow-wrap:anywhere';
+  progress.append(heading,status,helpStatus,...steps.map(step=>step.row),character);
   progress.ontoggle=()=>{if(progress.open){refresh();if(character.open)updateMonitor();}};
   character.ontoggle=()=>{if(character.open)updateMonitor();};
   function showSnapshot(){
@@ -227,6 +231,7 @@ export function servicePanel(rewardTask) {
     });
     slotCopy.hidden=!facilities.state().slotReport;
     if (!progress.open) return;
+    helpStatus.textContent=guildHelp.status();
     const message = s.message.includes('AuthorBtn') && monitor.marchSnapshot()
       ? '대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지' : s.message;
     if(status.textContent!==message)status.textContent=message;
@@ -249,7 +254,7 @@ export function servicePanel(rewardTask) {
   });
   refresh();
   const id = setInterval(() => {
-    if (root.isConnected) { refresh(); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
+    if (root.isConnected) { guildHelp.scan(api.state().enabled); refresh(); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
     else { clearInterval(id); clearInterval(watch); unlearn(); remove(); runner.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
   return root;

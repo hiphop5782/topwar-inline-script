@@ -76095,13 +76095,82 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.32", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.33", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
     if (env.TOPWAR_GATHER_FACILITY) return env.TOPWAR_GATHER_FACILITY;
     const api = createGatherFacility(env);
     return env.TOPWAR_GATHER_FACILITY = api;
+  }
+
+  // src/features/auto-service/guild-help.js
+  var help = /(?:alliance|guild|union|legion|league|lianmeng)(?:quick|onekey|all|mutual|btn)?(?:help|assist|aid|support|bangzhu|huzhu)|(?:help|assist|aid|support)(?:alliance|guild|union|legion|league)|(?:길드|연맹)(?:지원|도움)|联盟帮助|联盟互助/i;
+  var other = /mail|gift|reward|shop|purchase|buy|gem|donate|march|reinforce|attack|speedup|request|askfor|tutorial|guide|open|show|enter|jump|detail|list|panel|window|popup|dialog|tips/i;
+  var clean = (s) => String(s || "").replace(/[^a-zA-Z0-9가-힣一-龥]/g, "");
+  function hud(node) {
+    for (let n = node; n; n = n.parent) {
+      if (n.activeInHierarchy === false || n.opacity === 0 || n.isValid === false) return false;
+      if (/dialog|popup|tips|^(?!.*(?:MainUI|WorldUI|BaseUI|CityUI)).*panel/i.test(n.name)) return false;
+      if (/MainUI|WorldUI|BaseUI|CityUI|MainView|MainHud/i.test(n.name)) return true;
+    }
+    return false;
+  }
+  function createGuildHelp(env) {
+    let pressed = false, count = 0, next = 0, message = "대기";
+    function scan(enabled, now = Date.now()) {
+      if (!enabled) {
+        next = 0;
+        return;
+      }
+      if (now < next) return;
+      next = now + 1500;
+      try {
+        if (!env.cc?.Button || !["WORLD", "BASE"].includes(env.TOPWAR_NAV?.detect?.()?.state)) return;
+        const nodes2 = sceneNodes(env);
+        const matches = [], hints = [];
+        for (const node2 of nodes2) {
+          if (node2._components?.some((c) => c?.ownerDialogFrame && c.enabledInHierarchy !== false) || /^(BattlePanel|ConfirmPanel|NWorldResourcePopup|TLChatMainPrefab)$/i.test(node2.name)) return;
+          const b2 = node2.getComponent?.(env.cc.Button);
+          if (!b2?.clickEvents?.length || !hud(node2)) continue;
+          const events = b2.clickEvents.filter((e) => !/^playSound$/i.test(e.handler));
+          const id = [node2.name, ...events.map((e) => e.handler), node2, ...(node2.children || []).filter((c) => c.activeInHierarchy)].flatMap((x) => typeof x === "string" ? [x] : (x?._components || []).flatMap((c) => [c.spriteFrame?.name, c.string])).filter(Boolean).map(clean).join(" ");
+          if (!/help|assist|support|aid|huzhu|bangzhu|지원|도움|帮助|互助/i.test(id)) continue;
+          if (other.test(id) || /(?:help|assist|aid|support)(?:me|request|info|rule|center)/i.test(id)) continue;
+          const quick = /^(?:on)?(?:click)?(?:helpall|assistall|onekeyhelp|quickhelp|allhelp)(?:btn)?(?:click)?$/i.test(clean(events[0]?.handler));
+          if (!help.test(id) && !quick || events.length !== 1 || !events[0].handler || /^(?:on)?(?:click)?(?:guild|alliance)(?:btn)?(?:click)?$/i.test(clean(events[0].handler))) {
+            hints.push(id.slice(0, 85));
+            continue;
+          }
+          matches.push({ node: node2, b: b2 });
+        }
+        if (!matches.length) {
+          pressed = false;
+          message = hints.length ? "버튼 미확인 · " + hints.slice(0, 2).join(" / ") : "표시 대기";
+          return;
+        }
+        if (matches.length !== 1) {
+          message = "후보 여러 개 · 보류";
+          return;
+        }
+        const { node, b } = matches[0];
+        if (pressed) {
+          message = "버튼 사라짐 대기";
+          return;
+        }
+        if (b.enabled === false || b.enabledInHierarchy === false || b.interactable === false) {
+          message = "비활성";
+          return;
+        }
+        pressed = true;
+        env.cc.Component.EventHandler.emitEvents(b.clickEvents, { target: node, currentTarget: node });
+        count++;
+        message = "클릭 전송";
+      } catch {
+        message = "버튼 확인 실패";
+      }
+    }
+    return { scan, status: () => "길드 지원 · 클릭 " + count + "회 · " + message };
   }
 
   // src/features/auto-service/events.js
@@ -76701,10 +76770,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const shade = patch(0.43, -0.13, dark) + patch(0, 0.48, dark);
         if (shade < 4) continue;
         const score = yellow + cyan + orange + shade;
-        const other = points.find((p) => Math.hypot(p.x - x, p.y - cy) < Math.max(p.r, r));
+        const other2 = points.find((p) => Math.hypot(p.x - x, p.y - cy) < Math.max(p.r, r));
         const match = { x, y: cy, r, score };
-        if (!other) points.push(match);
-        else if (score > other.score) Object.assign(other, match);
+        if (!other2) points.push(match);
+        else if (score > other2.score) Object.assign(other2, match);
       }
     }
     return points;
@@ -76862,16 +76931,16 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const header = "대열 진단 " + snapshot.at + " · 출정 " + snapshot.used + "/" + snapshot.capacity + " · 내부 정보 미확인 " + snapshot.missing;
     const parts = [];
     let page = "";
-    const clean = (value) => String(value).replace(/(?:uid|pid|닉네임|계정|서버)\s*[:=]?\s*\S+|\d{15,}/gi, "[숨김]").slice(0, 80);
+    const clean2 = (value) => String(value).replace(/(?:uid|pid|닉네임|계정|서버)\s*[:=]?\s*\S+|\d{15,}/gi, "[숨김]").slice(0, 80);
     for (const [i, row] of snapshot.rows.entries()) {
       const title2 = "대열 " + (i + 1);
-      const lines2 = [title2 + " · " + row.labels.map(clean).join(" / "), "아이콘 " + row.icons.map(clean).join(", ")];
+      const lines2 = [title2 + " · " + row.labels.map(clean2).join(" / "), "아이콘 " + row.icons.map(clean2).join(", ")];
       const seen = /* @__PURE__ */ new Map();
       for (const [source, fields] of Object.entries(row.sources)) {
         for (const [key, value] of Object.entries(fields)) {
           if (/uid|pid|user|player|owner|guild|account|name|token|password|secret|march_?id|^id$/i.test(key) || seen.get(key) === value) continue;
           seen.set(key, value);
-          lines2.push(source + "." + key + " = " + clean(value));
+          lines2.push(source + "." + key + " = " + clean2(value));
         }
       }
       if (!seen.size) lines2.push("내부 필드 미확인");
@@ -78148,7 +78217,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     };
     character.append(characterTitle, facilityCopy, slotCopy, title2, list, select, copy, note, fallback, details);
-    progress.append(heading, status, ...steps.map((step) => step.row), character);
+    const guildHelp = createGuildHelp(globalThis);
+    const helpStatus = document.createElement("div");
+    helpStatus.style.cssText = "padding:7px 0;font-size:12px;overflow-wrap:anywhere";
+    progress.append(heading, status, helpStatus, ...steps.map((step) => step.row), character);
     progress.ontoggle = () => {
       if (progress.open) {
         refresh();
@@ -78213,6 +78285,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       });
       slotCopy.hidden = !facilities.state().slotReport;
       if (!progress.open) return;
+      helpStatus.textContent = guildHelp.status();
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
       if (status.textContent !== message) status.textContent = message;
       for (const { task, name, info } of steps) {
@@ -78241,6 +78314,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     refresh();
     const id = setInterval(() => {
       if (root.isConnected) {
+        guildHelp.scan(api.state().enabled);
         refresh();
         if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot();
       } else {
@@ -78412,8 +78486,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (card) return host.replaceChildren(card);
     card = document.createElement("section");
     card.className = "tw-all-embedded-tool";
-    const help = document.createElement("p");
-    help.textContent = "기지 또는 월드에서 시작하세요. 기지 외관, 대열 외관, 기지 효과, 이동 효과, 행군 참여, 수호 효과, 기지 오라의 PNG와 JSON을 ZIP으로 저장하고 변경분만 자동 업로드합니다.";
+    const help2 = document.createElement("p");
+    help2.textContent = "기지 또는 월드에서 시작하세요. 기지 외관, 대열 외관, 기지 효과, 이동 효과, 행군 참여, 수호 효과, 기지 오라의 PNG와 JSON을 ZIP으로 저장하고 변경분만 자동 업로드합니다.";
     const label = document.createElement("label");
     const auto = document.createElement("input");
     auto.type = "checkbox";
@@ -78481,7 +78555,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         action.style.background = "";
       }
     };
-    card.append(help, label, action, output);
+    card.append(help2, label, action, output);
     host.replaceChildren(card);
   }
 
@@ -80180,8 +80254,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     card2.className = "tw-all-embedded-tool";
     const title2 = document.createElement("strong");
     title2.textContent = "서버전 개인랭킹";
-    const help = document.createElement("p");
-    help.textContent = "활동창과 개인랭킹을 자동으로 열어 전체 인원을 읽습니다. 완료 후 원래 화면으로 돌아옵니다.";
+    const help2 = document.createElement("p");
+    help2.textContent = "활동창과 개인랭킹을 자동으로 열어 전체 인원을 읽습니다. 완료 후 원래 화면으로 돌아옵니다.";
     const action = document.createElement("button");
     action.textContent = "전체 랭킹 수집·CSV 다운로드";
     const again = document.createElement("button");
@@ -80249,7 +80323,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         window.__TOPWAR_SERVER_WAR_BUSY__ = false;
       }
     });
-    card2.append(title2, help, action, copyButton, again, message);
+    card2.append(title2, help2, action, copyButton, again, message);
     host.replaceChildren(card2);
     status.textContent = "서버전 개인랭킹 도구 연결 완료";
   }
@@ -80665,9 +80739,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     count.value = String(read().batchSize);
     count.style.cssText = "width:65px;background:#292929;color:#eee;border:1px solid #555;border-radius:4px;padding:4px";
     countLabel.append(document.createTextNode("한 번에 배정받을 서버 수"), count);
-    const help = document.createElement("p");
-    help.style.cssText = "font-size:10px;color:#999;line-height:1.5;margin:6px 0 0";
-    help.textContent = "저장 후 조사 탭의 빠른보상을 누르세요. 공동 조사에서는 BE 전체 대상 목록을 사용하며, 전체 완료 후 다음 회차를 시작합니다. 개수는 BE 허용 범위 안에서 지정하세요.";
+    const help2 = document.createElement("p");
+    help2.style.cssText = "font-size:10px;color:#999;line-height:1.5;margin:6px 0 0";
+    help2.textContent = "저장 후 조사 탭의 빠른보상을 누르세요. 공동 조사에서는 BE 전체 대상 목록을 사용하며, 전체 완료 후 다음 회차를 시작합니다. 개수는 BE 허용 범위 안에서 지정하세요.";
     const message = document.createElement("div");
     message.className = "tw-all-embedded-result";
     const save = () => {
@@ -80694,7 +80768,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     };
     window.addEventListener("topwar:quick-reward-dispatch", update);
     enabled.disabled = count.disabled = window.TOPWAR_QUICK_REWARD_DISPATCH.busy();
-    group.append(title2, label, countLabel, help, message);
+    group.append(title2, label, countLabel, help2, message);
     return group;
   }
 
@@ -80934,9 +81008,9 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     count.value = String(read2().batchSize);
     count.style.cssText = "width:65px;background:#292929;color:#eee;border:1px solid #555;border-radius:4px;padding:4px";
     countLabel.append(document.createTextNode("한 번에 배정받을 서버 수"), count);
-    const help = document.createElement("p");
-    help.style.cssText = "font-size:10px;color:#999;line-height:1.5;margin:6px 0 0";
-    help.textContent = "풀스캔은 BE의 전체 서버 목록을 나눠 조사합니다. 서버 입력·시즌·역할 필터는 적용하지 않습니다. 전체 완료 후 다음 회차를 시작합니다. BE 풀스캔 분배 API를 먼저 적용하세요.";
+    const help2 = document.createElement("p");
+    help2.style.cssText = "font-size:10px;color:#999;line-height:1.5;margin:6px 0 0";
+    help2.textContent = "풀스캔은 BE의 전체 서버 목록을 나눠 조사합니다. 서버 입력·시즌·역할 필터는 적용하지 않습니다. 전체 완료 후 다음 회차를 시작합니다. BE 풀스캔 분배 API를 먼저 적용하세요.";
     const message = document.createElement("div");
     message.className = "tw-all-embedded-result";
     const save = () => {
@@ -80959,7 +81033,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       count.disabled = !!event.detail.running;
       message.textContent = event.detail.message || "";
     });
-    group.append(title2, countLabel, help, message);
+    group.append(title2, countLabel, help2, message);
     return group;
   }
   var createFullScanServerList = () => createQuickRewardServerList({
@@ -83222,8 +83296,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       card2.className = "tw-all-embedded-tool";
       const title2 = document.createElement("strong");
       title2.textContent = module.label;
-      const help = document.createElement("p");
-      help.textContent = module.help || "게임에서 설원 열차 부대 정보 창을 연 뒤 조사하세요.";
+      const help2 = document.createElement("p");
+      help2.textContent = module.help || "게임에서 설원 열차 부대 정보 창을 연 뒤 조사하세요.";
       const action = document.createElement("button");
       action.type = "button";
       action.textContent = module.actionLabel || "멤버 조사";
@@ -83244,7 +83318,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
           action.textContent = module.retryLabel || "다시 실행";
         }
       });
-      card2.append(title2, help, action, result);
+      card2.append(title2, help2, action, result);
       host.replaceChildren(card2);
       status.textContent = "기존 창에 열차 멤버 도구 연결 완료";
       return;
