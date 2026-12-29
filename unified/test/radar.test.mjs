@@ -201,3 +201,26 @@ test('live detail diagnostic and no purchase on ambiguous yellow item',async()=>
   root.children[1].children=[button('go','onDispatch','출정')];
   assert.match(task.diagnostic(),/onDispatch/);
 });
+
+test('5-star clock keeps radar enabled without paid scan',async()=>{
+ const {env,root,panel,button,clicks}=fixture();root.children=[panel];
+ panel.children=[button('timer','noop','5성임무시작까지:00:47:05'),button('scanBtn','scanClick','10 신호증강')];
+ const task=createRadarTask(env,()=>false,async ms=>{
+   if(ms===5000){assert.match(task.state().message,/5성 임무 시작 대기 00:47:05/);task.off('timer');}
+ });
+ await task.on();assert.equal(task.state().message,'timer');assert.deepEqual(clicks,[]);
+});
+test('verified remnant task moves once without attacking or claiming a reward preview',async()=>{
+ const {root,button,panel,clicks,task}=fixture();
+ const detail={name:'RadarTaskPrefab',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],
+   children:[button('title','noop','암흑군단잔재'),button('state','noop','시작하지않음'),
+     button('rewardNode','onClickRadarStoryGatherRewardNode',''),
+     button('BtnBuild','taskClick','이동',()=>root.children=[button('attack','attackClick','공격')])]};
+ const item=button('1099008','itemClick','',()=>root.children.push(detail));
+ item._components.push({_data:{state:0},spriteFrame:{name:'radarevent_monster_old'}});
+ root.children=[panel];panel.children=[item];await task.on();
+ assert.deepEqual(clicks,['itemClick','taskClick']);assert.equal(task.state().count,0);
+ assert.match(task.state().diagnostic,/attackClick/);
+ root.children=[panel,detail];await task.on();
+ assert.deepEqual(clicks,['itemClick','taskClick','taskClick']);
+});

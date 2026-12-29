@@ -76331,7 +76331,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (!env.TOPWAR.clickCanvasRatio(x, y)) throw Error("레이더 아이콘 클릭 미확인");
   }
   function radarMissionInfo(env,root,buttons,labels) {
-  const clock=labels.join('').match(/신규임무[:：]?(\d{1,3}):([0-5]\d):([0-5]\d)/);
+  const clock=labels.join('').match(/(?:신규임무|5성임무시작까지)[:：]?(\d{1,3}):([0-5]\d):([0-5]\d)/);
   const seconds=clock ? +clock[1]*3600 + +clock[2]*60 + +clock[3] : null;
   const items=[];
   if(root) for(const x of buttons){
@@ -76354,9 +76354,43 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const evidence=[...hints].join(' ');
     const yellow=/yellow|노란|노랑|黄色|黃色|(?:color|quality|rarity)=#?ff(?:d700|ff00)\b/i.test(evidence)
       && !/purple|blue|green|red[_-]?dot|회색|보라/i.test(evidence);
-    items.push({...x,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
+    const candidate=hints.has('state=0') && (hints.has('radarevent_monster_old')||hints.has('radar_ring_task_1_old'));
+    items.push({...x,candidate,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
   }
-  return {seconds,items};
+  return {seconds,items,clockName:clock?.[0].startsWith('5성')?'5성 임무 시작':'신규 임무'};
+}
+
+function radarRemnantMove(env,dialog){
+  if(!dialog || !/^RadarTaskPrefab(?:New)?\d*$/.test(dialog.name))return null;
+  const list=sceneNodes(env,dialog), labels=list.flatMap(words);
+  if(!labels.includes('암흑군단잔재')||!labels.includes('시작하지않음'))return null;
+  return unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='BtnBuild' &&
+    x.handler==='taskClick' && x.labels.join('')==='이동'));
+}
+
+async function moveRadarRemnant(env,dialog,action,wait,press,state){
+  state.message='암흑군단 잔재 · 이동 중';
+  const before=new Set(sceneNodes(env));
+  press(action);
+  let changed=false;
+  for(let i=0;i<20;i++){
+    await wait(250);
+    const nodes=sceneNodes(env);
+    if(nodes.includes(dialog))continue;
+    changed=true;
+    const added=nodes.filter(n=>!before.has(n));
+    const buttons=added.map(n=>visibleButton(env,n)?.info).filter(Boolean);
+    const lines=[...added.filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/panel|prefab|popup/i.test(n.name))
+      .map(n=>identity(env,n)),...buttons,...added.flatMap(words).slice(0,24)];
+    state.diagnostic=['암흑군단잔재 · 이동 후',...lines].join('\n').slice(0,1750);
+    if(i>=7&&buttons.some(t=>/공격|출정|전투|도전|진행|attack|battle|march/i.test(t)))break;
+  }
+  if(!changed){
+    state.unconfirmed++;
+    state.diagnostic=radarLiveDiagnostic(env,state.diagnostic);
+    throw Error('암흑군단 잔재 · 이동 미확인 · 재클릭 중지');
+  }
+  throw Error('암흑군단 잔재 · 이동 창 닫힘 · 다음 단계 진단 복사');
 }
 
 function radarLiveDiagnostic(env,previous){
@@ -76370,6 +76404,7 @@ function radarLiveDiagnostic(env,previous){
         ...list.flatMap(words).slice(0,24)].filter(Boolean).join('\n');
     });
     if(!view.root&&!lines.length)return previous;
+    if(previous?.startsWith('암흑군단잔재 · 이동 후'))lines.unshift(previous);
     return [...lines,...view.items.map(x=>x.summary),view.diagnostic,previous!==view.diagnostic?previous:''].filter(Boolean).join('\n').slice(0,1850);
   }catch{return previous;}
 }
@@ -76396,6 +76431,22 @@ async function runYellowRadar(env,item,wait,press,dismiss,state,main){
     if(clicked||dialogs.length!==1)continue;
     const dialog=dialogs[0], list=sceneNodes(env,dialog);
     if(!/radar|레이더/i.test(identity(env,dialog)+' '+list.flatMap(words).join(' ')))continue;
+    const move=radarRemnantMove(env,dialog);
+    if(move)return moveRadarRemnant(env,dialog,move,wait,press,state);
+    if(!item.yellow){
+      if(i>=5 && /^RadarTaskPrefab/.test(dialog.name)){
+        const close=unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
+        if(close){
+          press(close);
+          for(let j=0;j<10;j++){
+            await wait(200);
+            if(!sceneNodes(env).includes(dialog)&&inspectRadar(env).root===main)return;
+          }
+          throw Error('개별 임무 창 닫힘 미확인');
+        }
+      }
+      continue;
+    }
     const action=unique(list.map(n=>visibleButton(env,n)).filter(x=>x &&
       /^(지원|임무지원|수령|보상수령|완료|임무완료)$/.test(x.labels.join('')) &&
       /help|support|claim|reward|complete|finish/i.test(x.handler) &&
@@ -76549,7 +76600,13 @@ function inspectRadar(env) {
         throw Error("보상 창 종료 미확인");
       }
       try {
-        let view = read3(), boosted = false;
+        guard();
+      const opened=sceneNodes(env).filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/^RadarTaskPrefab/.test(n.name)||/^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name))
+        .filter(n=>!/^RadarMainPrefab/.test(n.name));
+      const detail=unique(opened);
+      const go=radarRemnantMove(env,detail);
+      if(go)await moveRadarRemnant(env,detail,go,wait2,press2,state);
+      let view = read3(), boosted = false;
         if (view.reward && !view.root) throw Error("기존 보상 창 확인 필요");
         if (!view.root && !view.actions.length && !view.energy && !view.energyPrompt && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
           state.message = "월드 이동 중";
@@ -76589,7 +76646,7 @@ function inspectRadar(env) {
           const kinds = ["일괄 수령", ...!view.empty ? ["일괄 지원"] : [], ...!boosted ? ["무료 신호 증강"] : []];
           const kind2 = kinds.find((k) => view.actions.some((x) => x.kind === k));
           if(!kind2){
-          const yellow=view.items.find(x=>x.yellow&&!attempted.has(x.id));
+          const yellow=view.items.find(x=>x.yellow&&!attempted.has(x.id)) || view.items.find(x=>x.candidate&&!attempted.has(x.id));
           if(yellow){
             attempted.add(yellow.id);
             await runYellowRadar(env,yellow,wait2,press2,dismiss,state,view.root);
@@ -76599,7 +76656,7 @@ function inspectRadar(env) {
             if(lastSeconds!==null && view.seconds>lastSeconds+2)attempted.clear();
             lastSeconds=view.seconds;
             const hms=[Math.floor(view.seconds/3600),Math.floor(view.seconds/60)%60,view.seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
-            state.message='신규 임무 대기 '+hms+(view.items.length?' · 아이콘 '+view.items.length+'개':'');
+            state.message=view.clockName+' 대기 '+hms+(view.items.length?' · 아이콘 '+view.items.length+'개':'');
             await wait2(Math.min(5000,Math.max(500,view.seconds*1000)));
             step--;
             continue;
@@ -78690,6 +78747,76 @@ function inspectRadar(env) {
     state:() => ({running:!!run, total, sent, returned, message:message +
       (total ? ' · 요청 ' + sent + ' · 귀환 ' + returned + '/' + total + ' · 미확인 ' + (total-returned) : '')}) };
 }
+function createWorldQueue(tasks, blocked, now = Date.now) {
+  const slots=tasks.map(()=>({on:false,due:0,message:''}));
+  let active=-1, cursor=0, started=0;
+  function release(reason,delay=0){
+    if(active<0)return;
+    const i=active;
+    active=-1;
+    slots[i].message=reason;
+    slots[i].due=now()+delay;
+    if(tasks[i].state().enabled)tasks[i].off(reason);
+    cursor=(i+1)%tasks.length;
+  }
+  function tick(){
+    if(active>=0){
+      const s=tasks[active].state();
+      const multi=slots.filter(x=>x.on).length>1;
+      if(!s.enabled)release(s.message||'재확인 대기',10000);
+      else if(s.idle&&!s.waiting&&(multi||active===2))release(s.message||'점검 완료',active===2?60000:5000);
+      else if((multi||active===2)&&now()-started>=120000&&(!s.waiting||active===2))release('점검 시간 초과',15000);
+      else return;
+    }
+    if(!slots.some(x=>x.on)||blocked())return;
+    for(let n=0;n<slots.length;n++){
+      const i=(cursor+n)%slots.length;
+      if(!slots[i].on||slots[i].due>now())continue;
+      active=i;
+      started=now();
+      try{tasks[i].on({sequential:slots.filter(x=>x.on).length>1});}
+      catch(e){release('시작 실패 · '+e.message,10000);}
+      return;
+    }
+  }
+  function stop(reason){
+    slots.forEach(x=>{if(x.on)x.message=reason;x.on=false;});
+    release(reason);
+    cursor=0;
+  }
+  const controls=slots.map((slot,i)=>({
+    on(){
+      if(slot.on)return;
+      slot.on=true;slot.due=0;slot.message='화면 대기';
+      tick();
+    },
+    off(reason='직접 중지'){
+      slot.on=false;slot.message=reason;
+      if(active===i)release(reason);
+      tick();
+    },
+    state(){
+      const s=tasks[i].state();
+      return {...s,enabled:slot.on,idle:active!==i||s.idle,
+        message:active===i?s.message:slot.on?'대기 · '+slot.message:slot.message||'꺼짐'};
+    }
+  }));
+  return {controls,tick,stop,enabled:()=>slots.some(x=>x.on)};
+}
+
+function createAutomationLog(){
+  const lines=[],last=new Map();
+  return {
+    add(name,value){
+      if(!value||last.get(name)===value)return;
+      if(!last.has(name)&&/^OFF(?: · (?:대기|꺼짐|중지))?$/.test(value)){last.set(name,value);return;}
+      last.set(name,value);
+      lines.push(new Date().toTimeString().slice(0,8)+'  '+name+' · '+value);
+      if(lines.length>150)lines.shift();
+    },
+    text:()=>lines.join('\n')
+  };
+}
 function servicePanel(rewardTask) {
     const log = globalThis.TOPWAR_FACILITY_901 ??= facilityLog();
     const facilities = installGatherFacility();
@@ -78769,8 +78896,9 @@ function servicePanel(rewardTask) {
     mapStatus.style.cssText='font-size:12px;color:#cbd5e1;padding-bottom:8px;overflow-wrap:anywhere';
     individual.append(label, grid, mapStatus);
     root.append(button2, individual, progress);
-    const runner = createService([vein], () => busy() || api.state().enabled || tasks[0].state().enabled || tasks[1].state().enabled);
-    function paint(el, name, on) {
+    const world = createWorldQueue(tasks.slice(0,3),()=>busy() || api.state().enabled || !!rewardTask?.state?.().enabled);
+  const historyLog = createAutomationLog();
+  function paint(el, name, on) {
       el.textContent = name;
       el.title = el === button2 ? name : name + " " + (on ? "ON" : "OFF");
       el.setAttribute("aria-label", name);
@@ -78786,20 +78914,22 @@ function servicePanel(rewardTask) {
       grid.append(el);
       return el;
     }
-    const radarTask = createRadarTask(globalThis, () => busy() || api.state().enabled || runner.state().enabled || tasks.slice(0, 3).some((t) => t.state().enabled) || rewardTask?.state?.().enabled);
+    const radarTask = createRadarTask(globalThis, () => busy() || api.state().enabled || world.enabled() || tasks.slice(0, 3).some((t) => t.state().enabled) || rewardTask?.state?.().enabled);
     const masterLabel = "올인원 자동화 (" + facilities.state().version + ")";
     const controls = [
-      ["지도", tasks[0].name, tasks[0], "titanMapToggle"],
-      ["상자", tasks[1].name, tasks[1], "giftBoxToggle"],
-      ["광맥", vein.name, { state: runner.state, on: () => runner.start([vein.name], { runOnce: true }), off: () => runner.stop() }, "veinToggle"],
+      ["지도", tasks[0].name, world.controls[0], "titanMapToggle"],
+      ["상자", tasks[1].name, world.controls[1], "giftBoxToggle"],
+      ["광맥", vein.name,world.controls[2],'veinToggle'],
       ["채집", "채집", { state: () => ({ enabled: facilities.state().running }), on: () => facilities.start(), off: () => facilities.stop() }, "run"],
       ["레이더", radarTask.name, radarTask, "radarToggle"]
     ].map(([name, serviceName, task, key]) => {
       const toggle = smallButton(key);
       toggle.onclick = () => {
         if (api.state().enabled) return;
-        if (task.state().enabled) task.off(task === tasks[0] ? '지도 버튼으로 중지' : undefined);
-        else if (!controls.some((c) => c.task.state().enabled)) task.on();
+        const shared=world.controls.includes(task);
+      if(recall.state().running)return;
+      if(task.state().enabled)task.off();
+      else if(!controls.some(c=>c.task.state().enabled && (!shared||!world.controls.includes(c.task))))task.on();
         refresh();
       };
       return { name, serviceName, task, toggle };
@@ -78828,19 +78958,10 @@ function servicePanel(rewardTask) {
       refresh();
     };
     individual.ontoggle = refresh;
-    const steps = tasks.map((task, i) => {
-      const row = document.createElement("div");
-      row.style.cssText = "padding:7px 0;border-top:1px solid #38465b;font-size:12px;line-height:1.5;text-align:left;overflow-wrap:anywhere";
-      const name = document.createElement("strong"), info = document.createElement("div");
-      name.textContent = i + 1 + ". " + task.name;
-      info.style.color = "#b9cadd";
-      row.append(name, info);
-      return { row, name, info, task };
-    });
-    const status = document.createElement("div");
-    status.setAttribute("role", "status");
-    status.style.cssText = "color:#a5d9ff;line-height:1.6;overflow-wrap:anywhere";
-    const title2 = document.createElement("h4"), list = document.createElement("div");
+    const status=document.createElement('div');
+  status.setAttribute('role','log');
+  status.style.cssText='max-height:250px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;color:#dbeafe;font-size:12px;line-height:1.65;user-select:text';
+  const title2 = document.createElement("h4"), list = document.createElement("div");
     title2.style.cssText = "margin:12px 0 5px;color:#eee;font-size:12px";
     const details = document.createElement("details"), summary = document.createElement("summary");
     const data = document.createElement("pre");
@@ -78923,10 +79044,9 @@ function servicePanel(rewardTask) {
     };
     character.append(characterTitle, facilityCopy, slotCopy, title2, list, select, copy, note, fallback, details);
     const guildHelp = createGuildHelp(globalThis);
-    const helpStatus = document.createElement("div");
-    helpStatus.style.cssText = "padding:7px 0;font-size:12px;overflow-wrap:anywhere";
-    const radarStatus = document.createElement("div"), radarCopy = document.createElement("button");
-    radarStatus.style.cssText = helpStatus.style.cssText;
+    
+    const radarCopy=document.createElement('button');
+    
     radarCopy.type = "button";
     radarCopy.style.cssText = copy.style.cssText;
     radarCopy.textContent = "레이더 진단 복사";
@@ -78943,7 +79063,7 @@ function servicePanel(rewardTask) {
         fallback.select();
       }
     };
-    progress.append(heading, status, helpStatus, ...steps.map((step) => step.row), radarStatus, radarCopy, character);
+    progress.append(heading,status,radarCopy,character);
     progress.ontoggle = () => {
       if (progress.open) {
         refresh();
@@ -78991,6 +79111,7 @@ function servicePanel(rewardTask) {
     root.onTabShow = updateMonitor;
     const watch = setInterval(updateMonitor, 3e3);
     function refresh(helpClicked = false) {
+    world.tick();
       const s = api.state();
       paint(button2, masterLabel, s.enabled);
       const states = controls.map((c) => c.task.state());
@@ -79002,15 +79123,15 @@ function servicePanel(rewardTask) {
       recallStatus.hidden = !recallState.message;
       if (recallStatus.textContent !== recallState.message) recallStatus.textContent = recallState.message;
       const watching = helpEnabled();
-      const helping = watching && (s.enabled ? !s.active && helpClicked === true : current < 0);
+      const helping=watching && (!s.enabled || (!s.active && helpClicked===true));
       paint(helpToggle, "길드지원", helping);
       helpToggle.setAttribute("aria-pressed", String(watching));
       if (watching && !helping) helpToggle.title = "길드지원 감시 중 · 클릭하여 중지";
       button2.disabled = recallState.running || !s.enabled && selected >= 0;
       controls.forEach(({ name, toggle }, i) => {
-        toggle.disabled = recallState.running || s.enabled || selected >= 0 && selected !== i;
-        paint(toggle, name, s.enabled ? current === i : selected === i);
-        if (!s.enabled && selected === i && current !== i) toggle.title = name + " 대기 중 · 클릭하여 중지";
+        toggle.disabled=recallState.running || s.enabled || (selected>=0 && selected!==i && (i>=3 || selected>=3));
+        paint(toggle,name,s.enabled ? current===i : states[i].enabled);
+        if(!s.enabled && states[i].enabled && states[i].idle) toggle.title = name + " 대기 중 · 클릭하여 중지";
         toggle.style.opacity = "1";
       });
       const mapState = states[0];
@@ -79018,21 +79139,29 @@ function servicePanel(rewardTask) {
       const mapText = '지도 ' + (mapState.enabled ? 'ON' : 'OFF') + ' · ' + (mapState.message || '대기');
       if (mapStatus.textContent !== mapText) mapStatus.textContent = mapText;
       slotCopy.hidden = !facilities.state().slotReport;
-      if (!progress.open) return;
-      const radar2 = radarTask.state();
-      radarStatus.textContent = "레이더 · 버튼 처리 " + radar2.count + "건 · 소형 포션 " + radar2.potions + "개 · " + radar2.message;
-      radarCopy.hidden=false;
-      if (radar2.enabled) radarCopy.textContent = "레이더 진단 복사";
-      helpStatus.textContent = watching ? guildHelp.status() : "길드 지원 · OFF";
-      const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
-      if (status.textContent !== message) status.textContent = message;
-      for (const { task, name, info } of steps) {
-        const result = s.results[task.name], active2 = s.active === task.name && s.enabled;
-        const phase = active2 ? "진행 중" : result ? "최근 결과" : s.enabled ? "대기" : "미실행";
-        name.style.color = active2 ? "#72e8bc" : "#e2e8f0";
-        const line = result ? phase + " · " + result.status + (task.inspection ? "" : " · 확인 " + result.confirmed + "건 · 미확인 " + result.unconfirmed + "건") : phase;
-        if (info.textContent !== line) info.textContent = line;
+      const radarState=radarTask.state();
+    radarCopy.hidden=false;
+    if(radarState.enabled)radarCopy.textContent='레이더 진단 복사';
+    historyLog.add('올인원', (s.enabled?'ON':'OFF')+' · '+s.message);
+    if(s.enabled&&s.active)historyLog.add('실행',s.active);
+    for(const [name,result] of Object.entries(s.results||{})){
+      historyLog.add(name,result.status+' · 확인 '+result.confirmed+'건 · 미확인 '+result.unconfirmed+'건');
+    }
+    controls.forEach(({name},i)=>{
+      const v=states[i];
+      if(!s.enabled)historyLog.add(name,(v.enabled?'ON':'OFF')+(v.message?' · '+v.message:'')+
+        (v.count?' · 처리 '+v.count+'건':'')+(v.potions?' · 포션 '+v.potions+'개':''));
+    });
+    historyLog.add('길드지원',watching?guildHelp.status():'OFF');
+    historyLog.add('대열 복귀',recallState.message);
+    if(progress.open){
+      const logText=historyLog.text();
+      if(status.textContent!==logText){
+        const follow=!status.textContent||status.scrollHeight-status.scrollTop-status.clientHeight<24;
+        status.textContent=logText;
+        if(follow)status.scrollTop=status.scrollHeight;
       }
+    }
     }
     button2.onclick = () => {
       if (api.state().enabled) api.stop();
@@ -79044,10 +79173,10 @@ function servicePanel(rewardTask) {
       refresh();
     };
     const remove = installUserInterruption(document.defaultView || document, {
-      active: () => recall.state().running || standaloneHelp || api.state().enabled || runner.state().enabled || controls.some((c) => c.task.state().enabled) || vein.state().enabled,
+      active: () => recall.state().running || standaloneHelp || api.state().enabled || world.enabled() || controls.some((c) => c.task.state().enabled) || vein.state().enabled,
       stop: (event) => {
         if (button2.contains(event.target) || event.target?.closest?.("#topwar-unified-control-panel-v26")) return;
-        const standaloneMap = !api.state().enabled && tasks[0].state().enabled;
+        const standaloneMap = !api.state().enabled && world.enabled();
         if (standaloneMap || recall.state().running) {
           const canvas = globalThis.cc?.game?.canvas || document.querySelector?.('#GameCanvas');
           const hit = canvas ? event.target === canvas || event.composedPath?.().includes(canvas)
@@ -79062,7 +79191,7 @@ function servicePanel(rewardTask) {
         if (radarTask.state().enabled) radarTask.off(reason);
         if (facilities.state().running) facilities.stop(reason);
         if (api.state().enabled) api.stop(reason);
-        if (runner.state().enabled) runner.stop(reason);
+        world.stop(reason);
         for (const task of tasks.slice(0, 3)) {
           if (task.state().enabled) task.off(reason);
         }
@@ -79080,7 +79209,7 @@ function servicePanel(rewardTask) {
         unlearn();
         remove();
         radarTask.off("패널 종료");
-        runner.stop("패널 종료");
+        world.stop("패널 종료");
         api.stop("패널 종료");
       }
     }, 500);

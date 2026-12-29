@@ -76,7 +76,7 @@ function tapRadar(env,n){
   if(!env.TOPWAR.clickCanvasRatio(x,y))throw Error('레이더 아이콘 클릭 미확인');
 }
 function radarMissionInfo(env,root,buttons,labels) {
-  const clock=labels.join('').match(/신규임무[:：]?(\d{1,3}):([0-5]\d):([0-5]\d)/);
+  const clock=labels.join('').match(/(?:신규임무|5성임무시작까지)[:：]?(\d{1,3}):([0-5]\d):([0-5]\d)/);
   const seconds=clock ? +clock[1]*3600 + +clock[2]*60 + +clock[3] : null;
   const items=[];
   if(root) for(const x of buttons){
@@ -99,9 +99,43 @@ function radarMissionInfo(env,root,buttons,labels) {
     const evidence=[...hints].join(' ');
     const yellow=/yellow|노란|노랑|黄色|黃色|(?:color|quality|rarity)=#?ff(?:d700|ff00)\b/i.test(evidence)
       && !/purple|blue|green|red[_-]?dot|회색|보라/i.test(evidence);
-    items.push({...x,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
+    const candidate=hints.has('state=0') && (hints.has('radarevent_monster_old')||hints.has('radar_ring_task_1_old'));
+    items.push({...x,candidate,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
   }
-  return {seconds,items};
+  return {seconds,items,clockName:clock?.[0].startsWith('5성')?'5성 임무 시작':'신규 임무'};
+}
+
+function radarRemnantMove(env,dialog){
+  if(!dialog || !/^RadarTaskPrefab(?:New)?\d*$/.test(dialog.name))return null;
+  const list=sceneNodes(env,dialog), labels=list.flatMap(words);
+  if(!labels.includes('암흑군단잔재')||!labels.includes('시작하지않음'))return null;
+  return unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='BtnBuild' &&
+    x.handler==='taskClick' && x.labels.join('')==='이동'));
+}
+
+async function moveRadarRemnant(env,dialog,action,wait,press,state){
+  state.message='암흑군단 잔재 · 이동 중';
+  const before=new Set(sceneNodes(env));
+  press(action);
+  let changed=false;
+  for(let i=0;i<20;i++){
+    await wait(250);
+    const nodes=sceneNodes(env);
+    if(nodes.includes(dialog))continue;
+    changed=true;
+    const added=nodes.filter(n=>!before.has(n));
+    const buttons=added.map(n=>visibleButton(env,n)?.info).filter(Boolean);
+    const lines=[...added.filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/panel|prefab|popup/i.test(n.name))
+      .map(n=>identity(env,n)),...buttons,...added.flatMap(words).slice(0,24)];
+    state.diagnostic=['암흑군단잔재 · 이동 후',...lines].join('\n').slice(0,1750);
+    if(i>=7&&buttons.some(t=>/공격|출정|전투|도전|진행|attack|battle|march/i.test(t)))break;
+  }
+  if(!changed){
+    state.unconfirmed++;
+    state.diagnostic=radarLiveDiagnostic(env,state.diagnostic);
+    throw Error('암흑군단 잔재 · 이동 미확인 · 재클릭 중지');
+  }
+  throw Error('암흑군단 잔재 · 이동 창 닫힘 · 다음 단계 진단 복사');
 }
 
 function radarLiveDiagnostic(env,previous){
@@ -115,6 +149,7 @@ function radarLiveDiagnostic(env,previous){
         ...list.flatMap(words).slice(0,24)].filter(Boolean).join('\n');
     });
     if(!view.root&&!lines.length)return previous;
+    if(previous?.startsWith('암흑군단잔재 · 이동 후'))lines.unshift(previous);
     return [...lines,...view.items.map(x=>x.summary),view.diagnostic,previous!==view.diagnostic?previous:''].filter(Boolean).join('\n').slice(0,1850);
   }catch{return previous;}
 }
@@ -141,6 +176,22 @@ async function runYellowRadar(env,item,wait,press,dismiss,state,main){
     if(clicked||dialogs.length!==1)continue;
     const dialog=dialogs[0], list=sceneNodes(env,dialog);
     if(!/radar|레이더/i.test(identity(env,dialog)+' '+list.flatMap(words).join(' ')))continue;
+    const move=radarRemnantMove(env,dialog);
+    if(move)return moveRadarRemnant(env,dialog,move,wait,press,state);
+    if(!item.yellow){
+      if(i>=5 && /^RadarTaskPrefab/.test(dialog.name)){
+        const close=unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
+        if(close){
+          press(close);
+          for(let j=0;j<10;j++){
+            await wait(200);
+            if(!sceneNodes(env).includes(dialog)&&inspectRadar(env).root===main)return;
+          }
+          throw Error('개별 임무 창 닫힘 미확인');
+        }
+      }
+      continue;
+    }
     const action=unique(list.map(n=>visibleButton(env,n)).filter(x=>x &&
       /^(지원|임무지원|수령|보상수령|완료|임무완료)$/.test(x.labels.join('')) &&
       /help|support|claim|reward|complete|finish/i.test(x.handler) &&
@@ -298,6 +349,12 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
       throw Error('보상 창 종료 미확인');
     }
     try{
+      guard();
+      const opened=sceneNodes(env).filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/^RadarTaskPrefab/.test(n.name)||/^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name))
+        .filter(n=>!/^RadarMainPrefab/.test(n.name));
+      const detail=unique(opened);
+      const go=radarRemnantMove(env,detail);
+      if(go)await moveRadarRemnant(env,detail,go,wait,press,state);
       let view=read(),boosted=false;
       if(view.reward&&!view.root)throw Error('기존 보상 창 확인 필요');
       if(!view.root&&!view.actions.length&&!view.energy&&!view.energyPrompt&&env.TOPWAR_NAV?.detect?.()?.state!=='WORLD'){
@@ -332,7 +389,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
         const kinds=['일괄 수령',...(!view.empty?['일괄 지원']:[]),...(!boosted?['무료 신호 증강']:[])];
         const kind=kinds.find(k=>view.actions.some(x=>x.kind===k));
         if(!kind){
-          const yellow=view.items.find(x=>x.yellow&&!attempted.has(x.id));
+          const yellow=view.items.find(x=>x.yellow&&!attempted.has(x.id)) || view.items.find(x=>x.candidate&&!attempted.has(x.id));
           if(yellow){
             attempted.add(yellow.id);
             await runYellowRadar(env,yellow,wait,press,dismiss,state,view.root);
@@ -342,7 +399,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
             if(lastSeconds!==null && view.seconds>lastSeconds+2)attempted.clear();
             lastSeconds=view.seconds;
             const hms=[Math.floor(view.seconds/3600),Math.floor(view.seconds/60)%60,view.seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
-            state.message='신규 임무 대기 '+hms+(view.items.length?' · 아이콘 '+view.items.length+'개':'');
+            state.message=view.clockName+' 대기 '+hms+(view.items.length?' · 아이콘 '+view.items.length+'개':'');
             await wait(Math.min(5000,Math.max(500,view.seconds*1000)));
             step--;
             continue;

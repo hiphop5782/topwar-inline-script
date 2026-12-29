@@ -61,13 +61,17 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   buttons[0].onclick();
   assert.equal(buttons[0].style.background,'#167344');
   assert.equal(help.disabled,undefined);
-  assert.equal(help.style.background,'#60646b');
+  assert.equal(help.style.background,'#167344');
   buttons[0].onclick();
   assert.equal(help.style.background,'#167344');
   buttons[0].onclick();
   help.onclick();
   assert.equal(help.style.background,'#60646b');
-  assert.equal(buttons[1].disabled,true);
+  assert.equal(buttons[1].disabled,false);
+  buttons[1].onclick();buttons[2].onclick();
+  assert.ok(buttons.slice(0,3).every(b=>b.style.background==='#167344'));
+  assert.equal(buttons[3].disabled,true);
+  buttons[1].onclick();buttons[2].onclick();
   assert.equal(toggle.disabled,true);
   buttons[0].onclick();
   assert.equal(toggle.disabled,false);
@@ -96,7 +100,7 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   for(const fn of listeners)fn({type:'pointerdown',isTrusted:true,target:{closest:s=>s==='[data-automation-progress]'}});
   details.open=true;details.ontoggle();
   assert.equal(enabled,true);
-  assert.equal(details.children[3].children[1].textContent,'진행 중');
+  assert.match(details.children[1].textContent,/실행 · 지도먹기/);
   toggle.onclick();assert.equal(enabled,false);
   assert.equal(toggle.style.background,'#60646b');
   assert.equal(help.title,'길드지원 OFF');
