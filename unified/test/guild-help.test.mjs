@@ -41,3 +41,15 @@ test('reject ambiguous, hidden, disabled, request and navigation buttons',()=>{
   env.TOPWAR_NAV.detect=()=>({state:'BASE'});task.scan(true,8000);
   assert.deepEqual(clicks,['btn']);
 });
+
+test('persistent help target repeats with cooldown, respects disable and reactivation',()=>{
+  const {add,task,clicks}=setup();
+  const n=add('btn_alliance_help','onAllianceHelpClick');
+  for(const t of [0,1500,3000,4500,6000])task.scan(true,t);
+  assert.equal(clicks.length,2);
+  n.button.interactable=false;task.scan(true,7500);
+  n.button.interactable=true;task.scan(true,9000);
+  assert.equal(clicks.length,3);
+  task.scan(false,10000);task.scan(false,18000);assert.equal(clicks.length,3);
+  task.scan(true,18001);assert.equal(clicks.length,4);
+});

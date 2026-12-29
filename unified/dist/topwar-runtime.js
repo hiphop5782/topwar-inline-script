@@ -76160,7 +76160,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.48", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.49", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -77100,75 +77100,73 @@ function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),aut
 return createRadarTask;
 })();
   // src/features/auto-service/guild-help.js
-  var help = /(?:alliance|guild|union|legion|league|lianmeng)(?:quick|onekey|all|mutual|btn)?(?:help|assist|aid|support|bangzhu|huzhu)|(?:help|assist|aid|support)(?:alliance|guild|union|legion|league)|(?:길드|연맹)(?:지원|도움)|联盟帮助|联盟互助/i;
-  var other = /mail|gift|reward|shop|purchase|buy|gem|donate|march|reinforce|attack|speedup|request|askfor|tutorial|guide|open|show|enter|jump|detail|list|panel|window|popup|dialog|tips/i;
-  var clean = (s) => String(s || "").replace(/[^a-zA-Z0-9가-힣一-龥]/g, "");
-  function hud(node) {
-    for (let n = node; n; n = n.parent) {
-      if (n.activeInHierarchy === false || n.opacity === 0 || n.isValid === false) return false;
-      if (/dialog|popup|tips|^(?!.*(?:MainUI|WorldUI|BaseUI|CityUI)).*panel/i.test(n.name)) return false;
-      if (/MainUI|WorldUI|BaseUI|CityUI|MainView|MainHud/i.test(n.name)) return true;
-    }
-    return false;
+  const createGuildHelp=(()=>{
+
+const help=/(?:alliance|guild|union|legion|league|lianmeng)(?:quick|onekey|all|mutual|btn)?(?:help|assist|aid|support|bangzhu|huzhu)|(?:help|assist|aid|support)(?:alliance|guild|union|legion|league)|(?:길드|연맹)(?:지원|도움)|联盟帮助|联盟互助/i;
+const other=/mail|gift|reward|shop|purchase|buy|gem|donate|march|reinforce|attack|speedup|request|askfor|tutorial|guide|open|show|enter|jump|detail|list|panel|window|popup|dialog|tips/i;
+const clean=s=>String(s||'').replace(/[^a-zA-Z0-9가-힣一-龥]/g,'');
+
+function hud(node){
+  for(let n=node;n;n=n.parent){
+    if(n.activeInHierarchy===false || n.opacity===0 || n.isValid===false)return false;
+    if(/dialog|popup|tips|^(?!.*(?:MainUI|WorldUI|BaseUI|CityUI)).*panel/i.test(n.name))return false;
+    if(/MainUI|WorldUI|BaseUI|CityUI|MainView|MainHud/i.test(n.name))return true;
   }
-  function createGuildHelp(env) {
-    let pressed = false, count = 0, next = 0, message = "대기";
-    function scan(enabled, now = Date.now()) {
-      if (!enabled) {
-        next = 0;
+  return false;
+}
+
+function createGuildHelp(env){
+  let pressed=null, retryAt=0, count=0, next=0, message='대기';
+  function scan(enabled,now=Date.now()){
+    if(!enabled){next=0;pressed=null;retryAt=0;return;}
+    if(now<next)return;
+    next=now+1500;
+    try{
+      if(!env.cc?.Button || !['WORLD','BASE'].includes(env.TOPWAR_NAV?.detect?.()?.state))return;
+      const nodes=sceneNodes(env);
+      const matches=[], hints=[];
+      for(const node of nodes){
+        if(node._components?.some(c=>c?.ownerDialogFrame && c.enabledInHierarchy!==false) ||
+           /^(BattlePanel|ConfirmPanel|NWorldResourcePopup|TLChatMainPrefab)$/i.test(node.name))return;
+        const b=node.getComponent?.(env.cc.Button);
+        if(!b?.clickEvents?.length || !hud(node))continue;
+        const events=b.clickEvents.filter(e=>!/^playSound$/i.test(e.handler));
+        const id=[node.name,...events.map(e=>e.handler),node,...(node.children||[]).filter(c=>c.activeInHierarchy)]
+          .flatMap(x=>typeof x==='string'?[x]:(x?._components||[]).flatMap(c=>[c.spriteFrame?.name,c.string]))
+          .filter(Boolean).map(clean).join(' ');
+        if(!/help|assist|support|aid|huzhu|bangzhu|지원|도움|帮助|互助/i.test(id))continue;
+        if(other.test(id) || /(?:help|assist|aid|support)(?:me|request|info|rule|center)/i.test(id))continue;
+        const quick=/^(?:on)?(?:click)?(?:helpall|assistall|onekeyhelp|quickhelp|allhelp)(?:btn)?(?:click)?$/i.test(clean(events[0]?.handler));
+        if((!help.test(id) && !quick) || events.length!==1 || !events[0].handler ||
+           /^(?:on)?(?:click)?(?:guild|alliance)(?:btn)?(?:click)?$/i.test(clean(events[0].handler))){
+          hints.push(id.slice(0,85));continue;
+        }
+        matches.push({node,b});
+      }
+      if(!matches.length){
+        pressed=null;
+        message=hints.length?'버튼 미확인 · '+hints.slice(0,2).join(' / '):'표시 대기';
         return;
       }
-      if (now < next) return;
-      next = now + 1500;
-      try {
-        if (!env.cc?.Button || !["WORLD", "BASE"].includes(env.TOPWAR_NAV?.detect?.()?.state)) return;
-        const nodes2 = sceneNodes(env);
-        const matches = [], hints = [];
-        for (const node2 of nodes2) {
-          if (node2._components?.some((c) => c?.ownerDialogFrame && c.enabledInHierarchy !== false) || /^(BattlePanel|ConfirmPanel|NWorldResourcePopup|TLChatMainPrefab)$/i.test(node2.name)) return;
-          const b2 = node2.getComponent?.(env.cc.Button);
-          if (!b2?.clickEvents?.length || !hud(node2)) continue;
-          const events = b2.clickEvents.filter((e) => !/^playSound$/i.test(e.handler));
-          const id = [node2.name, ...events.map((e) => e.handler), node2, ...(node2.children || []).filter((c) => c.activeInHierarchy)].flatMap((x) => typeof x === "string" ? [x] : (x?._components || []).flatMap((c) => [c.spriteFrame?.name, c.string])).filter(Boolean).map(clean).join(" ");
-          if (!/help|assist|support|aid|huzhu|bangzhu|지원|도움|帮助|互助/i.test(id)) continue;
-          if (other.test(id) || /(?:help|assist|aid|support)(?:me|request|info|rule|center)/i.test(id)) continue;
-          const quick = /^(?:on)?(?:click)?(?:helpall|assistall|onekeyhelp|quickhelp|allhelp)(?:btn)?(?:click)?$/i.test(clean(events[0]?.handler));
-          if (!help.test(id) && !quick || events.length !== 1 || !events[0].handler || /^(?:on)?(?:click)?(?:guild|alliance)(?:btn)?(?:click)?$/i.test(clean(events[0].handler))) {
-            hints.push(id.slice(0, 85));
-            continue;
-          }
-          matches.push({ node: node2, b: b2 });
-        }
-        if (!matches.length) {
-          pressed = false;
-          message = hints.length ? "버튼 미확인 · " + hints.slice(0, 2).join(" / ") : "표시 대기";
-          return;
-        }
-        if (matches.length !== 1) {
-          message = "후보 여러 개 · 보류";
-          return;
-        }
-        const { node, b } = matches[0];
-        if (pressed) {
-          message = "버튼 사라짐 대기";
-          return;
-        }
-        if (b.enabled === false || b.enabledInHierarchy === false || b.interactable === false) {
-          message = "비활성";
-          return;
-        }
-        pressed = true;
-        env.cc.Component.EventHandler.emitEvents(b.clickEvents, { target: node, currentTarget: node });
-        count++;
-        message = "클릭 전송";
-        return true;
-      } catch {
-        message = "버튼 확인 실패";
+      if(matches.length!==1){message='후보 여러 개 · 보류';return;}
+      const {node,b}=matches[0];
+      if(b.enabled===false || b.enabledInHierarchy===false || b.interactable===false){
+        pressed=null;message='비활성';return;
       }
-    }
-    return { scan, status: () => "길드 지원 · 클릭 " + count + "회 · " + message };
+      if(pressed===node&&now<retryAt){message='다음 지원 대기';return;}
+      pressed=node;
+      retryAt=now+5000;
+      env.cc.Component.EventHandler.emitEvents(b.clickEvents,{target:node,currentTarget:node});
+      count++;
+      message='클릭 전송';
+      return true;
+    }catch{message='버튼 확인 실패';}
   }
+  return {scan,status:()=> '길드 지원 · 클릭 '+count+'회 · '+message};
+}
 
+return createGuildHelp;
+})();
   // src/features/auto-service/events.js
   var visible2 = (n) => n?.activeInHierarchy && n.isValid !== false;
   var components = (n) => n?._components || [];
@@ -79041,45 +79039,62 @@ return createRadarTask;
     run = null;
     message = reason;
   }
+  const isEvent = x => x?.isEventMarch===true || x?.isActivityMarch===true ||
+    /(?:event|activity|special)march|march(?:event|activity)/i.test([x?.node?.name,env.cc?.js?.getClassName?.(x)].join(' '));
+  let detail='';
   function read() {
-    const ui = nodes(env).flatMap(n => n._components || [])
-      .find(c => c?.myMarchLabel && Array.isArray(c.cells));
-    const ratio = String(ui?.myMarchLabel?.string || '').match(/(\d+)\s*\/\s*(\d+)/);
-    if (!ratio || !+ratio[2]) return null;
-    const rows = new Map();
-    for (const c of ui.cells) {
-      if (!c?.node?.activeInHierarchy || !c._marchId) continue;
-      rows.set(String(c._marchId), c);
+    const panels=nodes(env).flatMap(n=>n._components||[]).filter(c=>
+      c?.myMarchLabel && Array.isArray(c.cells) &&
+      env.cc?.js?.getClassName?.(c)==='NWorldMapUIMyMarchComponent');
+    detail='일반 행군 목록 '+panels.length+'개';
+    if(panels.length!==1)return null;
+    const ui=panels[0];
+    const ratio=String(ui.myMarchLabel.string||'').replace(/<[^>]*>/g,'').match(/(\d+)\s*\/\s*(\d+)/);
+    if(!ratio||!+ratio[2]||+ratio[1]>+ratio[2])return null;
+    const used=+ratio[1],rows=new Map();
+    if(!used)return rows;
+    for(const cell of ui.cells){
+      if(!cell?.node||cell.node.active===false||!cell._marchId||String(cell._marchId)==='0'||isEvent(cell))continue;
+      let info;
+      try{info=cell.getMarchInfo?.(cell._marchId);}catch{}
+      if(info&&(info.isEventMarch===true||info.isActivityMarch===true))continue;
+      rows.set(String(cell._marchId),cell);
     }
-    return rows.size === +ratio[1] ? rows : null;
+    detail='일반 행군 '+rows.size+'/'+used+'개 확인';
+    if(rows.size!==used){
+      const visible=new Map([...rows].filter(([,c])=>c.node.activeInHierarchy===true));
+      if(visible.size===used && rows.size>used && [...rows.values()].some(c=>c.node.activeInHierarchy===false))return visible;
+      return null;
+    }
+    return rows;
   }
   function tick(r) {
     if (r !== run) return;
     try {
       if (blocked()) return finish('다른 작업 감지 · 복귀 중지');
-      if (now() >= r.end) return finish(r.ids ? '귀환 확인 시간 초과' : '월드 대열 확인 실패');
+      if (now() >= r.end) return finish(r.ids ? '귀환 확인 시간 초과' : '일반 행군 확인 실패 · '+detail);
       if (r.moving) return;
       const scene = env.TOPWAR_NAV?.detect?.()?.state;
       if (scene && scene !== 'WORLD') { message = '월드 화면 대기'; return; }
       const rows = read();
-      if (!rows) { message = '대열 목록 갱신 대기'; return; }
+      if (!rows) { message = detail+' · 갱신 대기'; return; }
       const key = JSON.stringify([...rows.keys()].sort());
       if (key !== r.key) { r.key = key; return; }
       if (!r.ids) {
         r.ids = [...rows.keys()];
         total = rows.size;
-        if (!total) return finish('출정 중인 대열 없음');
+        if (!total) return finish('복귀할 일반 행군 없음');
         r.end = now() + 300000;
       }
       returned = r.ids.filter(id => !rows.has(id)).length;
-      if (returned === total) return finish('대상 대열 귀환 완료');
+      if (returned === total) return finish('일반 행군 귀환 완료');
       message = '귀환 확인 중';
       for (const id of r.ids) {
         const cell = rows.get(id);
         if (!cell || r.handled.has(id)) continue;
         let info;
         try { info = cell.getMarchInfo?.(cell._marchId); } catch { continue; }
-        if (!info || String(cell._marchId) !== id) continue;
+        if (!info || info.isEventMarch===true || info.isActivityMarch===true || isEvent(cell) || String(cell._marchId) !== id) continue;
         const sec = now() / 1000;
         if ((info.returnStartTime > 0 && info.returnStartTime <= sec && info.returnArriveTime > sec)
             || /귀환|복귀|return/i.test(String(info.status || info.state || ''))) {
@@ -79105,7 +79120,7 @@ return createRadarTask;
     total = returned = sent = 0;
     if (blocked()) { message = '다른 자동화를 먼저 중지하세요'; return; }
     const r = run = { handled:new Set(), failed:0, end:now()+20000, moving:true };
-    message = '월드 대열 확인 중';
+    message = '일반 행군 확인 중';
     r.timer = env.setInterval(() => tick(r), 600);
     try {
       const nav = env.TOPWAR_NAV;
@@ -79176,7 +79191,7 @@ function createWorldQueue(tasks, blocked, now = Date.now) {
         message:active===i?s.message:slot.on?'대기 · '+slot.message:slot.message||'꺼짐'};
     }
   }));
-  return {controls,tick,stop,enabled:()=>slots.some(x=>x.on)};
+  return {controls,tick,stop,pauseIdle(){if(active>=0&&tasks[active].state().idle&&!tasks[active].state().waiting)release('행군 복귀 중');},enabled:()=>slots.some(x=>x.on)};
 }
 
 function createAutomationLog(){
@@ -79324,7 +79339,7 @@ function servicePanel(rewardTask) {
       return { name, serviceName, task, toggle };
     });
     const recall = createRecallAll(globalThis, sceneNodes, () => busy() || api.state().enabled ||
-      controls.some(c => c.task.state().enabled) || !!rewardTask?.state?.().enabled);
+      controls.some(c => {const v=c.task.state();return v.enabled&&(!world.controls.includes(c.task)||!v.idle||v.waiting);}) || !!rewardTask?.state?.().enabled);
     const recallButton = document.createElement('button');
     recallButton.type = 'button';
     recallButton.dataset.recallAll = '';
@@ -79363,7 +79378,7 @@ function servicePanel(rewardTask) {
   individual.append(recallButton, recallStatus, refillLabel, troopMenu);
     recallButton.onclick = () => {
       if (recall.state().running) recall.stop();
-      else recall.start();
+      else {world.pauseIdle();recall.start();}
       refresh();
     };
     const helpToggle = smallButton("guildHelpToggle");
@@ -79371,7 +79386,8 @@ function servicePanel(rewardTask) {
     const helpEnabled = () => api.state().enabled ? managedHelp : standaloneHelp;
     helpToggle.onclick = () => {
       if (api.state().enabled) managedHelp = !managedHelp;
-      else standaloneHelp = !standaloneHelp;
+      else standaloneHelp=!standaloneHelp;
+    if(!helpEnabled())guildHelp.scan(false);
       refresh();
     };
     individual.ontoggle = refresh;
@@ -79528,15 +79544,15 @@ function servicePanel(rewardTask) {
     root.onTabShow = updateMonitor;
     const watch = setInterval(updateMonitor, 3e3);
     function refresh(helpClicked = false) {
-    world.tick();
+    if(!recall.state().running)world.tick();
       const s = api.state();
       paint(button2, masterLabel, s.enabled);
       const states = controls.map((c) => c.task.state());
       const selected = states.findIndex((state) => state.enabled);
       const current = s.enabled ? controls.findIndex((c) => c.serviceName === s.active) : selected >= 0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
       const recallState = recall.state();
-      paint(recallButton, recallState.running ? '복귀 중지' : '모든 대열 복귀', recallState.running);
-      recallButton.disabled = !recallState.running && (s.enabled || selected >= 0);
+      paint(recallButton, recallState.running ? '복귀 중지' : '일반 행군 전체 복귀', recallState.running);
+      recallButton.disabled = !recallState.running && (s.enabled || states.some((v,i)=>v.enabled&&(i>=3||!v.idle||v.waiting)));
       recallStatus.hidden = !recallState.message;
       if (recallStatus.textContent !== recallState.message) recallStatus.textContent = recallState.message;
       const watching = helpEnabled();

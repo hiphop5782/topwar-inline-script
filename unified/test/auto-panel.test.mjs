@@ -38,7 +38,7 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   row.children[8].onclick();assert.match(caption.textContent,/빠른 출전$/);
   assert.equal(row.children.filter(b=>b.style.background==='#167344').length,1);
   const recall=individual.children[3];
-  assert.equal(recall.textContent,'모든 대열 복귀');
+  assert.equal(recall.textContent,'일반 행군 전체 복귀');
   recall.onclick();
   assert.equal(recall.textContent,'복귀 중지');
   assert.equal(toggle.disabled,true);
@@ -52,6 +52,9 @@ test('one switch starts ordered checks before city rewards; expanding status lea
     individual.ontoggle();
     assert.equal(btn.style.background,'#167344');
     assert.match(btn.title,/대기 중/);
+    assert.equal(recall.disabled,false);
+    recall.onclick();assert.equal(recall.textContent,'복귀 중지');
+    recall.onclick();assert.equal(btn.style.background,'#167344');
     btn.onclick();
     assert.equal(btn.style.background,'#60646b');
   }

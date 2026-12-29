@@ -138,7 +138,7 @@ export function servicePanel(rewardTask) {
     return {name,serviceName,task,toggle};
   });
   const recall = createRecallAll(globalThis, sceneNodes, () => busy() || api.state().enabled ||
-      controls.some(c => c.task.state().enabled) || !!rewardTask?.state?.().enabled);
+      controls.some(c => {const v=c.task.state();return v.enabled&&(!world.controls.includes(c.task)||!v.idle||v.waiting);}) || !!rewardTask?.state?.().enabled);
     const recallButton = document.createElement('button');
     recallButton.type = 'button';
     recallButton.dataset.recallAll = '';
@@ -177,7 +177,7 @@ export function servicePanel(rewardTask) {
   individual.append(recallButton, recallStatus, refillLabel, troopMenu);
     recallButton.onclick = () => {
       if (recall.state().running) recall.stop();
-      else recall.start();
+      else {world.pauseIdle();recall.start();}
       refresh();
     };
     const helpToggle =smallButton('guildHelpToggle');
@@ -186,6 +186,7 @@ export function servicePanel(rewardTask) {
   helpToggle.onclick=()=>{
     if(api.state().enabled)managedHelp=!managedHelp;
     else standaloneHelp=!standaloneHelp;
+    if(!helpEnabled())guildHelp.scan(false);
     refresh();
   };
   individual.ontoggle=refresh;
@@ -310,7 +311,7 @@ export function servicePanel(rewardTask) {
   root.onTabShow = updateMonitor;
   const watch = setInterval(updateMonitor, 3000);
   function refresh(helpClicked=false) {
-    world.tick();
+    if(!recall.state().running)world.tick();
     const s = api.state();
     paint(button,masterLabel,s.enabled);
     const states=controls.map(c=>c.task.state());
@@ -318,8 +319,8 @@ export function servicePanel(rewardTask) {
     const current=s.enabled ? controls.findIndex(c=>c.serviceName===s.active)
       : selected>=0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
     const recallState = recall.state();
-      paint(recallButton, recallState.running ? '복귀 중지' : '모든 대열 복귀', recallState.running);
-      recallButton.disabled = !recallState.running && (s.enabled || selected >= 0);
+      paint(recallButton, recallState.running ? '복귀 중지' : '일반 행군 전체 복귀', recallState.running);
+      recallButton.disabled = !recallState.running && (s.enabled || states.some((v,i)=>v.enabled&&(i>=3||!v.idle||v.waiting)));
       recallStatus.hidden = !recallState.message;
       if (recallStatus.textContent !== recallState.message) recallStatus.textContent = recallState.message;
       const watching = helpEnabled();

@@ -14,9 +14,9 @@ function hud(node){
 }
 
 export function createGuildHelp(env){
-  let pressed=false, count=0, next=0, message='대기';
+  let pressed=null, retryAt=0, count=0, next=0, message='대기';
   function scan(enabled,now=Date.now()){
-    if(!enabled){next=0;return;}
+    if(!enabled){next=0;pressed=null;retryAt=0;return;}
     if(now<next)return;
     next=now+1500;
     try{
@@ -42,17 +42,18 @@ export function createGuildHelp(env){
         matches.push({node,b});
       }
       if(!matches.length){
-        pressed=false;
+        pressed=null;
         message=hints.length?'버튼 미확인 · '+hints.slice(0,2).join(' / '):'표시 대기';
         return;
       }
       if(matches.length!==1){message='후보 여러 개 · 보류';return;}
       const {node,b}=matches[0];
-      if(pressed){message='버튼 사라짐 대기';return;}
       if(b.enabled===false || b.enabledInHierarchy===false || b.interactable===false){
-        message='비활성';return;
+        pressed=null;message='비활성';return;
       }
-      pressed=true;
+      if(pressed===node&&now<retryAt){message='다음 지원 대기';return;}
+      pressed=node;
+      retryAt=now+5000;
       env.cc.Component.EventHandler.emitEvents(b.clickEvents,{target:node,currentTarget:node});
       count++;
       message='클릭 전송';

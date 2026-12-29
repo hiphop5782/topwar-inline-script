@@ -52,7 +52,7 @@ export function createWorldQueue(tasks, blocked, now = Date.now) {
         message:active===i?s.message:slot.on?'대기 · '+slot.message:slot.message||'꺼짐'};
     }
   }));
-  return {controls,tick,stop,enabled:()=>slots.some(x=>x.on)};
+  return {controls,tick,stop,pauseIdle(){if(active>=0&&tasks[active].state().idle&&!tasks[active].state().waiting)release('행군 복귀 중');},enabled:()=>slots.some(x=>x.on)};
 }
 
 export function createAutomationLog(){
