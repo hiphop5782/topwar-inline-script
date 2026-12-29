@@ -272,11 +272,21 @@ function storyCase(title,mode='preset',f=fixture(),afterClaim=()=>{}){
     onPresetMarchBtnClick(){clicks.push('preset7');this._PresetMarchNum=6;},
     fightNode:fight,getBattleParams:()=>({armyListNew:[{armyNum:100}]})};
   battle._components=[comp];
-  const attack=button('btnAttack','onBtnClickAtack','공격',()=>root.children=[battle,hud]);
+  const fort=title==='암흑군단보루';
+  const attack=button(fort?'attackBtn':'btnAttack',fort?'onAttackNormalMonster':'onBtnClickAtack','공격',()=>root.children=[battle,hud]);
   const event=attack.getComponent().clickEvents[0];
   event.customEventData='0';attack.getComponent=()=>({clickEvents:[event]});
   const rally=button('btnRally','onBtnClickAtack','집결',()=>{throw Error('rally');});
-  const enemy=node('NWorldMapEnemy',[rally,attack], [{ownerDialogFrame:{}}]);
+  const enemy=node(fort?'NWorldMapAssemblyEnemyComponent':'NWorldMapEnemy',[rally,attack], [{ownerDialogFrame:{},string:title}]);
+  if(fort){
+    for(const btn of [rally,attack]){
+      btn._components.unshift({string:'-10'});
+      const e=btn.getComponent().clickEvents[0];
+      e.customEventData='0';
+      btn.getComponent=()=>({clickEvents:[e]});
+    }
+    rally.name='Btn';
+  }
   const detail=node('RadarTaskPrefab',[node('title',[],[{string:title}]),
     button('BtnBuild','taskClick',title==='구조임무'?'구조':'이동',()=>{
       root.children=title==='구조임무'?[reopen]:[enemy,hud];
@@ -294,7 +304,7 @@ function storyCase(title,mode='preset',f=fixture(),afterClaim=()=>{}){
 for(const [title,mode] of [['암흑군단잔재','preset'],['암흑군단보루','quick'],['암흑군단보루','direct']]){
   test('radar '+title+' '+mode+' waits for return and reopens radar',async()=>{
     const f=storyCase(title,mode);await f.task.on();
-    assert.deepEqual(f.clicks,['itemClick','taskClick','onBtnClickAtack',mode==='preset'?'preset7':'onClick',
+    assert.deepEqual(f.clicks,['itemClick','taskClick',title==='암흑군단보루'?'onAttackNormalMonster':'onBtnClickAtack',mode==='preset'?'preset7':'onClick',
       ...(mode==='direct'?[]:['StartFight']),'onRadarClick','onClickGetAllReward'],f.task.state().message);
     assert.equal(f.away(),3);assert.ok(f.done());
   });
@@ -372,4 +382,16 @@ test('stop while waiting for radar contents prevents a late click',async()=>{
    if(elapsed>=1000){task.off('직접 중지');panel.children=[button('claim','onGetReward','일괄수령')];}
  });
  await task.on();assert.deepEqual(clicks,[]);assert.equal(task.state().message,'직접 중지');
+});
+
+test('fortress refuses a mislabeled or ambiguous attack even with event data 0',async()=>{
+  for(const change of [
+    a=>a.getComponent().clickEvents[0].handler='onBtnClickAtack',
+    a=>a._components[1].string='집결',
+    a=>a.name='Btn',
+    (a,enemy)=>enemy.children.push({...a})
+  ]){
+    const f=storyCase('암흑군단보루');change(f.enemy.children[1],f.enemy);
+    await f.task.on();assert.deepEqual(f.clicks,['itemClick','taskClick']);
+  }
 });

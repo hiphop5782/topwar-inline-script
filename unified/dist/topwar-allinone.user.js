@@ -76423,6 +76423,13 @@ function radarStorySnapshot(env,title,focus){
     ...names,...buttons,...nodes.flatMap(words)])].join('\n').slice(0,1700);
 }
 
+function isFortAttack(x){
+  if(x?.n.name!=='attackBtn'||x.handler!=='onAttackNormalMonster')return false;
+  const event=x.b.clickEvents.find(e=>e.handler===x.handler);
+  return String(event?.customEventData)==='0' && x.labels.includes('공격') &&
+    x.labels.every(t=>t==='공격'||t==='-10');
+}
+
 async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   const title=action.title, rescue=title==='구조임무', label=action.labels.join('');
   const nodes=()=>sceneNodes(env);
@@ -76479,14 +76486,19 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
       const all=nodes();
       if(all.includes(dialog))return;
       const added=all.filter(n=>!before.has(n));
-      const owners=added.filter(n=>/^(NWorldMapEnemy|NWorldMap.*(?:Fort|Rescue|Stronghold))/.test(n.name) ||
-        parts(n).some(c=>c.ownerDialogFrame||env.cc.js?.getClassName?.(c)==='NWorldMapEnemy'));
+      const owners=added.filter(n=>/^(NWorldMapEnemy|NWorldMapAssemblyEnemyComponent|NWorldMap.*(?:Fort|Rescue|Stronghold))/.test(n.name) ||
+        parts(n).some(c=>c.ownerDialogFrame||['NWorldMapEnemy','NWorldMapAssemblyEnemyComponent'].includes(env.cc.js?.getClassName?.(c))));
       const owner=unique(owners);
       const scope=owner?sceneNodes(env,owner):added;
       snapshot(owner);
       if(!owner||!(/Enemy|Rescue|Fort|Stronghold/i.test(identity(env,owner))||scope.flatMap(words).includes(title)))return;
       const names=scope.flatMap(words).join(' ');
       if(/암흑군단(?:잔재|보루)|구조임무/.test(names)&&!names.includes(title))return;
+      if(title==='암흑군단보루'){
+        if(!identity(env,owner).includes('NWorldMapAssemblyEnemyComponent')||!names.includes(title))return;
+        const hit=unique(scope.map(n=>visibleButton(env,n)).filter(isFortAttack));
+        return hit && {...hit,owner};
+      }
       const candidates=scope.map(n=>visibleButton(env,n)).filter(x=>{
         if(!x||/rally|assemble|gatherarmy|alliance|buy|pay|purchase|集结|집결|구매|광고|보석|다이아/i.test(x.key))return false;
         const text=x.labels.join(''), e=x.b.clickEvents.find(e=>e.handler===x.handler);
@@ -76513,6 +76525,12 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   const initial=await poll(()=>radarMarchList(env),12,250,'대열 목록 미확인');
   if(initial.ids.size>=initial.max)throw Error('빈 대열 없음 · 추가 회수 안 함');
   if(!nodes().includes(command.n)||findDeployment())throw Error('공격 대상 변경');
+  if(title==='암흑군단보루'){
+    const scope=sceneNodes(env,command.owner);
+    const live=unique(scope.map(n=>visibleButton(env,n)).filter(isFortAttack));
+    if(live?.n!==command.n||!scope.flatMap(words).includes(title))throw Error('보루 공격 버튼 변경 · 중지');
+    command=live;
+  }
   state.message=title+' · 일반 공격';
   press(command);
   const panel=await poll(findDeployment,40,250,'출전 편성창 미확인');
