@@ -76268,43 +76268,207 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const evidence=[...hints].join(' ');
     const yellow=/yellow|노란|노랑|黄色|黃色|(?:color|quality|rarity)=#?ff(?:d700|ff00)\b/i.test(evidence)
       && !/purple|blue|green|red[_-]?dot|회색|보라/i.test(evidence);
-    const candidate=hints.has('state=0') && (hints.has('radarevent_monster_old')||hints.has('radar_ring_task_1_old'));
+    const candidate=hints.has('radarevent_monster_old')||hints.has('radar_ring_task_1_old')||/radar.*(?:rescue|save|stronghold|fort)/i.test(evidence);
     items.push({...x,candidate,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
   }
   return {seconds,items,clockName:clock?.[0].startsWith('5성')?'5성 임무 시작':'신규 임무'};
 }
 
-function radarRemnantMove(env,dialog){
+function radarStoryAction(env,dialog){
   if(!dialog || !/^RadarTaskPrefab(?:New)?\d*$/.test(dialog.name))return null;
   const list=sceneNodes(env,dialog), labels=list.flatMap(words);
-  if(!labels.includes('암흑군단잔재')||!labels.includes('시작하지않음'))return null;
-  return unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='BtnBuild' &&
-    x.handler==='taskClick' && x.labels.join('')==='이동'));
+  const title=unique(['구조임무','암흑군단잔재','암흑군단보루'].filter(t=>labels.includes(t)));
+  if(!title||labels.some(t=>/^(잠김|미개방|해금필요|진행중|구조중|출정중)$/.test(t)))return null;
+  const actions=list.map(n=>visibleButton(env,n)).filter(x=>x && (x.handler==='taskClick'||(/^(구조|보상수령|수령|완료)$/.test(x.labels.join(''))&&/rescue|save|complete|claim|reward/i.test(x.handler))) &&
+    !/buy|purchase|pay|advert|speedup|gem|diamond|구매|광고|즉시|가속/i.test(x.key));
+  const action=unique(actions.filter(x=>/^(이동|완료|수령|임무완료|보상수령)$/.test(x.labels.join('')) ||
+    (title==='구조임무'&&x.labels.join('')==='구조')));
+  return action && {...action,title};
 }
 
-async function moveRadarRemnant(env,dialog,action,wait,press,state){
-  state.message='암흑군단 잔재 · 이동 중';
-  const before=new Set(sceneNodes(env));
+function radarMarchList(env){
+  const ui=sceneNodes(env).flatMap(parts).find(c=>c?.myMarchLabel && Array.isArray(c.cells));
+  const m=String(ui?.myMarchLabel?.string||'').match(/(\d+)\s*\/\s*(\d+)/);
+  if(!m || !+m[2])return null;
+  const ids=new Map();
+  for(const c of ui.cells){
+    if(!c?.node?.activeInHierarchy||!c._marchId)continue;
+    let info;
+    try{info=c.getMarchInfo?.(c._marchId);}catch{}
+    ids.set(String(c._marchId),info);
+  }
+  return ids.size===+m[1]?{ids,max:+m[2]}:null;
+}
+
+function radarStorySnapshot(env,title,focus){
+  const nodes=focus?sceneNodes(env,focus):sceneNodes(env);
+  const buttons=nodes.map(n=>visibleButton(env,n)).filter(Boolean).map(x=>{
+    const data=x.b.clickEvents.find(e=>e.handler===x.handler)?.customEventData;
+    return x.info+(data!=null?' ['+data+']':'');
+  });
+  const names=nodes.filter(n=>/Enemy|BattleEmPanel|RadarTaskPrefab|Rescue|Stronghold|QuickArmy/i.test(n.name)).map(n=>identity(env,n));
+  return [title+' · 임무 진단',...new Set([...buttons.filter(t=>/attack|atack|fight|quick|march|rescue|공격|구조|집결|출정|출전/i.test(t)),
+    ...names,...buttons,...nodes.flatMap(words)])].join('\n').slice(0,1700);
+}
+
+async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
+  const title=action.title, rescue=title==='구조임무', label=action.labels.join('');
+  const nodes=()=>sceneNodes(env);
+  const snapshot=focus=>{state.diagnostic=radarStorySnapshot(env,title,focus);};
+  const findDeployment=()=>unique(nodes().flatMap(parts).filter(c=>c?.node &&
+    (env.cc.js?.getClassName?.(c)==='BattleEmPanel'||c.node.name==='BattleEmPanel') &&
+    typeof c.getBattleParams==='function'));
+  const check=()=>{
+    if(nodes().some(n=>/^(BuyEnergyPanel|ConfirmPanel|BattlePanel|TLChatMainPrefab)$/.test(n.name) ||
+       n.getComponent?.('BuyEnergyPanel')?.ItemList))throw Error(title+' · 추가 확인 창 감지');
+  };
+  async function poll(read,n,ms,reason){
+    for(let i=0;i<n;i++){
+      await wait(ms);
+      check();
+      const v=read();
+      if(v)return v;
+    }
+    throw Error(title+' · '+reason);
+  }
+  async function reopen(){
+    state.message=title+' · 레이더 복귀 중';
+    let pressed=false;
+    for(let i=0;i<40;i++){
+      await wait(300);
+      const v=inspectRadar(env);
+      if(v.reward){await dismiss(v);continue;}
+      if(v.root&&!v.blocked&&!/^RadarTaskPrefab/.test(v.root.name))return;
+      if(v.blocked||v.energy||v.energyPrompt||pressed)continue;
+      const entry=unique(v.actions.filter(x=>x.kind==='입장'));
+      if(entry&&env.TOPWAR_NAV?.detect?.()?.state==='WORLD'){
+        pressed=true;
+        press(entry);
+      }
+    }
+    snapshot();
+    throw Error(title+' · 레이더 복귀 미확인');
+  }
+  if(/완료|수령/.test(label)){
+    state.message=title+' · 완료 보상 확인';
+    press(action);
+    await poll(()=>!nodes().includes(dialog)||inspectRadar(env).reward,25,250,'보상 미확인');
+    await reopen();
+    state.count++;
+    return;
+  }
+  if(story.has(title))throw Error(title+' · 완료 상태 미확인 · 중복 실행 방지');
+  const before=new Set(nodes());
+  state.message=title+' · '+label;
   press(action);
-  let changed=false;
-  for(let i=0;i<20;i++){
-    await wait(250);
-    const nodes=sceneNodes(env);
-    if(nodes.includes(dialog))continue;
-    changed=true;
-    const added=nodes.filter(n=>!before.has(n));
-    const buttons=added.map(n=>visibleButton(env,n)?.info).filter(Boolean);
-    const lines=[...added.filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/panel|prefab|popup/i.test(n.name))
-      .map(n=>identity(env,n)),...buttons,...added.flatMap(words).slice(0,24)];
-    state.diagnostic=['암흑군단잔재 · 이동 후',...lines].join('\n').slice(0,1750);
-    if(i>=7&&buttons.some(t=>/공격|출정|전투|도전|진행|attack|battle|march/i.test(t)))break;
+  let command;
+  if(label==='이동'){
+    command=await poll(()=>{
+      const all=nodes();
+      if(all.includes(dialog))return;
+      const added=all.filter(n=>!before.has(n));
+      const owners=added.filter(n=>/^(NWorldMapEnemy|NWorldMap.*(?:Fort|Rescue|Stronghold))/.test(n.name) ||
+        parts(n).some(c=>c.ownerDialogFrame||env.cc.js?.getClassName?.(c)==='NWorldMapEnemy'));
+      const owner=unique(owners);
+      const scope=owner?sceneNodes(env,owner):added;
+      snapshot(owner);
+      if(!owner||!(/Enemy|Rescue|Fort|Stronghold/i.test(identity(env,owner))||scope.flatMap(words).includes(title)))return;
+      const names=scope.flatMap(words).join(' ');
+      if(/암흑군단(?:잔재|보루)|구조임무/.test(names)&&!names.includes(title))return;
+      const candidates=scope.map(n=>visibleButton(env,n)).filter(x=>{
+        if(!x||/rally|assemble|gatherarmy|alliance|buy|pay|purchase|集结|집결|구매|광고|보석|다이아/i.test(x.key))return false;
+        const text=x.labels.join(''), e=x.b.clickEvents.find(e=>e.handler===x.handler);
+        if(rescue)return text==='구조'&&/rescue|save|help|taskClick|assist/i.test(x.handler);
+        if(x.handler==='onBtnClickAtack')return String(e?.customEventData)==='0' ? (!text||text.includes('공격')) : !e?.customEventData&&/^(공격|일반공격)$/.test(text);
+        return /^(공격|일반공격)$/.test(text)&&/attack|atack/i.test(x.handler)&&!Number(e?.customEventData);
+      });
+      return unique(candidates);
+    },32,250,rescue?'구조 버튼 미확인':'일반 공격 버튼 미확인');
   }
-  if(!changed){
-    state.unconfirmed++;
-    state.diagnostic=radarLiveDiagnostic(env,state.diagnostic);
-    throw Error('암흑군단 잔재 · 이동 미확인 · 재클릭 중지');
+  if(rescue){
+    story.add(title);
+    state.message='구조임무 · 이벤트 대열 상태 확인';
+    if(command)press(command);
+    await poll(()=>{
+      const v=inspectRadar(env);
+      return v.reward || (!nodes().includes(dialog) && (!command||!nodes().includes(command.n)));
+    },32,250,'구조 요청 결과 미확인');
+    await reopen();
+    state.message='구조임무 · 이벤트 임무 갱신 확인';
+    return;
   }
-  throw Error('암흑군단 잔재 · 이동 창 닫힘 · 다음 단계 진단 복사');
+  if(!command)throw Error('공격 대상 미확인');
+  const initial=await poll(()=>radarMarchList(env),12,250,'대열 목록 미확인');
+  if(initial.ids.size>=initial.max)throw Error('빈 대열 없음 · 추가 회수 안 함');
+  if(!nodes().includes(command.n)||findDeployment())throw Error('공격 대상 변경');
+  state.message=title+' · 일반 공격';
+  press(command);
+  const panel=await poll(findDeployment,40,250,'출전 편성창 미확인');
+  await wait(550);
+  check();
+  snapshot(panel.node);
+  const slotHints=panel.presetMarchBtnList?.find(n=>Number(n.name)===6);
+  if(slotHints)state.diagnostic=('7번 · '+sceneNodes(env,slotHints).map(n=>n.name+' '+words(n).join(' ')).join(' / ').slice(0,350)+'\n'+state.diagnostic).slice(0,1750);
+  const preset=panel.presetMarchBtnList?.find(n=>Number(n.name)===6);
+  if(!preset)throw Error('7번 부대 버튼 미확인');
+  const inUse=()=>sceneNodes(env,preset).some(n=>
+    /^(inUse|using|used|marching|isMarch|inMarch|deployed)(Node|Icon|Tip|Flag)?$/i.test(n.name)||
+    parts(n).some(c=>c.isMarching===true||c.inUse===true)||
+    words(n).some(w=>/사용중|출정중|출전중|행군중|파견중|inuse|marching/i.test(w)));
+  const occupied=()=>inUse()||[...initial.ids.values()].some(m=>Number(m?._PresetMarchNum)===6);
+  const ready=()=>panel.getBattleParams?.()?.armyListNew?.some(u=>Number(u.armyNum)>0);
+  const verify=()=>{
+    check();
+    if(findDeployment()!==panel)throw Error('출전 편성창 변경');
+  };
+  verify();
+  if(!occupied()&&Number(panel._PresetMarchNum)!==6){
+    const target=preset.getChildByName?.('normal');
+    if(!target?.activeInHierarchy||typeof panel.onPresetMarchBtnClick!=='function')throw Error('7번 부대 상태 미확인');
+    state.message=title+' · 7번 부대 선택';
+    panel.onPresetMarchBtnClick({target});
+    await wait(1100);
+    verify();
+  }
+  const quick=occupied();
+  if(!quick&&Number(panel._PresetMarchNum)!==6)throw Error('7번 부대 선택 미확인');
+  const baseline=radarMarchList(env)||initial;
+  if(baseline.ids.size>=baseline.max)throw Error('출전 대열 부족');
+  const fresh=()=>{
+    const current=radarMarchList(env);
+    if(!current)return null;
+    const added=[...current.ids.keys()].filter(id=>!baseline.ids.has(id));
+    if(added.length>1)throw Error('신규 대열 여러 개 · 출전 확인 불가');
+    return added[0];
+  };
+  story.add(title);
+  let id;
+  if(quick){
+    state.message=title+' · 7번 사용 중 · 빠른 출전';
+    const btn=unique(sceneNodes(env,panel.node).map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='quickArmyNode'&&x.handler==='onClick'));
+    if(!btn)throw Error('빠른 출전 버튼 미확인');
+    press(btn);
+    await wait(1100);
+    id=fresh();
+  }
+  if(!id&&findDeployment()===panel){
+    verify();
+    const fight=panel.fightNode?.activeInHierarchy && visibleButton(env,panel.fightNode);
+    if(!ready()||(!quick&&(Number(panel._PresetMarchNum)!==6||occupied()))||fight?.handler!=='StartFight')throw Error('편성 또는 출전 버튼 미확인');
+    id=fresh();
+    if(!id)press(fight);
+  }
+  state.message=title+' · 출전 대열 확인';
+  id ||= await poll(fresh,80,250,'출전 미확인 · 재출전 방지');
+  state.message=title+' · 출전 대열 귀환 대기';
+  let absent=0;
+  await poll(()=>{
+    const current=radarMarchList(env);
+    absent=current&&!current.ids.has(id)&&current.ids.size<=baseline.ids.size?absent+1:0;
+    return absent>=2;
+  },600,1000,'귀환 미확인');
+  await reopen();
+  state.message=title+' · 귀환 확인 · 완료 보상 확인 중';
 }
 
 function radarLiveDiagnostic(env,previous){
@@ -76318,12 +76482,12 @@ function radarLiveDiagnostic(env,previous){
         ...list.flatMap(words).slice(0,24)].filter(Boolean).join('\n');
     });
     if(!view.root&&!lines.length)return previous;
-    if(previous?.startsWith('암흑군단잔재 · 이동 후'))lines.unshift(previous);
+    if(previous?.includes('임무 진단'))lines.unshift(previous);
     return [...lines,...view.items.map(x=>x.summary),view.diagnostic,previous!==view.diagnostic?previous:''].filter(Boolean).join('\n').slice(0,1850);
   }catch{return previous;}
 }
 
-async function runYellowRadar(env,item,wait,press,dismiss,state,main){
+async function runYellowRadar(env,item,wait,press,dismiss,state,main,story){
   const before=new Set(sceneNodes(env));
   state.message='노란 임무 '+item.id+' 상세 확인';
   press(item);
@@ -76345,9 +76509,12 @@ async function runYellowRadar(env,item,wait,press,dismiss,state,main){
     if(clicked||dialogs.length!==1)continue;
     const dialog=dialogs[0], list=sceneNodes(env,dialog);
     if(!/radar|레이더/i.test(identity(env,dialog)+' '+list.flatMap(words).join(' ')))continue;
-    const move=radarRemnantMove(env,dialog);
-    if(move)return moveRadarRemnant(env,dialog,move,wait,press,state);
-    if(!item.yellow){
+    const move=radarStoryAction(env,dialog);
+    if(move){
+      await runRadarStory(env,dialog,move,wait,press,state,dismiss,story);
+      return move.title;
+    }
+    if(!item.yellow||/^RadarTaskPrefab/.test(dialog.name)){
       if(i>=5 && /^RadarTaskPrefab/.test(dialog.name)){
         const close=unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
         if(close){
@@ -76530,8 +76697,9 @@ function inspectRadar(env) {
       const opened=sceneNodes(env).filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/^RadarTaskPrefab/.test(n.name)||/^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name))
         .filter(n=>!/^RadarMainPrefab/.test(n.name));
       const detail=unique(opened);
-      const go=radarRemnantMove(env,detail);
-      if(go)await moveRadarRemnant(env,detail,go,wait2,press2,state);
+      const story=new Set();
+      const go=radarStoryAction(env,detail);
+      if(go)await runRadarStory(env,detail,go,wait2,press2,state,dismiss,story);
       let view = read3(), boosted = false;
         if (view.reward && !view.root) throw Error("기존 보상 창 확인 필요");
         
@@ -76553,6 +76721,7 @@ function inspectRadar(env) {
           }
         }
         const attempted=new Set();
+      let pendingStory=null;
       let lastSeconds=null;
       for(let step=0;step<40;step++){
           await wait2(550);
@@ -76566,10 +76735,23 @@ function inspectRadar(env) {
           const kinds = ["일괄 수령", ...!view.empty ? ["일괄 지원"] : [], ...!boosted ? ["무료 신호 증강"] : []];
           const kind2 = kinds.find((k) => view.actions.some((x) => x.kind === k));
           if(!kind2){
+          if(pendingStory){
+            const original=view.items.find(x=>x.id===pendingStory.id);
+            if(original && (original.summary===pendingStory.summary || (pendingStory.title==='구조임무' && /구조중|진행중/.test(original.key)))){
+              if(++pendingStory.checks>120)throw Error(pendingStory.title+' · 임무 갱신 미확인');
+              state.message=pendingStory.title+' · '+(pendingStory.title==='구조임무'?'이벤트 대열 결과':'완료 상태')+' 확인 중';
+              await wait2(2000);
+              step--;
+              continue;
+            }
+            attempted.clear();
+            pendingStory=null;
+          }
           const yellow=view.items.find(x=>x.yellow&&!attempted.has(x.id)) || view.items.find(x=>x.candidate&&!attempted.has(x.id));
           if(yellow){
             attempted.add(yellow.id);
-            await runYellowRadar(env,yellow,wait2,press2,dismiss,state,view.root);
+            const completed=await runYellowRadar(env,yellow,wait2,press2,dismiss,state,view.root,story);
+            if(completed)pendingStory={id:yellow.id,summary:yellow.summary,title:completed,checks:0};
             continue;
           }
           if(view.seconds!==null){
@@ -76642,6 +76824,7 @@ function inspectRadar(env) {
             state.unconfirmed++;
             throw Error(kind2 + " 결과 미확인 · 반복 중지");
           }
+          if(kind2==='일괄 수령'){attempted.clear();pendingStory=null;}
         }
         off("점검 한도 도달");
       } catch (e) {

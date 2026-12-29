@@ -247,3 +247,91 @@ test('radar never clicks after false arrival or cancellation during world naviga
    assert.match(task.state().message,stop?/직접 중지/:/진입 미확인/);
  }
 });
+
+function storyCase(title,mode='preset',f=fixture(),afterClaim=()=>{}){
+  const {root,env,button,panel,clicks}=f;
+  const node=(name,children=[],_components=[])=>({name,children,_components,activeInHierarchy:true});
+  const queue={myMarchLabel:{string:'0/5'},cells:[]},hud=node('march',[],[queue]);
+  let away=0,done=false;
+  const reopen=button('btnRadar','onRadarClick','레이더',()=>{
+    assert.equal(queue.cells.length,0);
+    root.children=[panel,hud];
+    panel.children=[button('btnreward','onClickGetAllReward','일괄수령',()=>{panel.children=[];done=true;afterClaim();})];
+  });
+  const launch=()=>{
+    queue.myMarchLabel.string='1/5';
+    queue.cells=[{node:node('cell'),_marchId:'new'}];
+    root.children=[hud,reopen];
+  };
+  const fight=button('fight','StartFight','출전',launch);
+  const quick=button('quickArmyNode','onClick','빠른 출전',()=>{if(mode==='direct')launch();});
+  const preset=node('6',mode==='preset'?[]:[node('inUse')]);
+  preset.getChildByName=()=>node('normal');
+  const battle=node('BattleEmPanel',[preset,quick,fight]);
+  const comp={node:battle,presetMarchBtnList:[preset],_PresetMarchNum:0,
+    onPresetMarchBtnClick(){clicks.push('preset7');this._PresetMarchNum=6;},
+    fightNode:fight,getBattleParams:()=>({armyListNew:[{armyNum:100}]})};
+  battle._components=[comp];
+  const attack=button('btnAttack','onBtnClickAtack','공격',()=>root.children=[battle,hud]);
+  const event=attack.getComponent().clickEvents[0];
+  event.customEventData='0';attack.getComponent=()=>({clickEvents:[event]});
+  const rally=button('btnRally','onBtnClickAtack','집결',()=>{throw Error('rally');});
+  const enemy=node('NWorldMapEnemy',[rally,attack], [{ownerDialogFrame:{}}]);
+  const detail=node('RadarTaskPrefab',[node('title',[],[{string:title}]),
+    button('BtnBuild','taskClick',title==='구조임무'?'구조':'이동',()=>{
+      root.children=title==='구조임무'?[reopen]:[enemy,hud];
+    })],[{ownerDialogFrame:{}}]);
+  const item=button('1099006','itemClick','',()=>root.children.push(detail));
+  item._components.push({_data:{state:0},spriteFrame:{name:'radarevent_monster_old'}});
+  panel.children=[item];root.children=[panel,hud];
+  const task=createRadarTask(env,()=>false,async ms=>{
+    if(ms===1000&&queue.cells.length&&++away===3){
+      queue.cells=[];queue.myMarchLabel.string='0/5';
+    }
+  });
+  return {...f,task,queue,enemy,done:()=>done,away:()=>away};
+}
+for(const [title,mode] of [['암흑군단잔재','preset'],['암흑군단보루','quick'],['암흑군단보루','direct']]){
+  test('radar '+title+' '+mode+' waits for return and reopens radar',async()=>{
+    const f=storyCase(title,mode);await f.task.on();
+    assert.deepEqual(f.clicks,['itemClick','taskClick','onBtnClickAtack',mode==='preset'?'preset7':'onClick',
+      ...(mode==='direct'?[]:['StartFight']),'onRadarClick','onClickGetAllReward'],f.task.state().message);
+    assert.equal(f.away(),3);assert.ok(f.done());
+  });
+}
+test('rescue uses no normal march',async()=>{
+  const f=storyCase('구조임무');await f.task.on();
+  assert.deepEqual(f.clicks,['itemClick','taskClick','onRadarClick','onClickGetAllReward']);
+  assert.ok(f.done());
+});
+test('stronghold with only rally does not dispatch',async()=>{
+  const f=storyCase('암흑군단보루');f.enemy.children.pop();await f.task.on();
+  assert.deepEqual(f.clicks,['itemClick','taskClick']);assert.match(f.task.state().message,/일반 공격 버튼 미확인/);
+});
+test('no march slot does not recall others',async()=>{
+  const f=storyCase('암흑군단잔재');
+  f.queue.myMarchLabel.string='1/1';f.queue.cells=[{node:{activeInHierarchy:true},_marchId:'old'}];
+  await f.task.on();assert.deepEqual(f.clicks,['itemClick','taskClick']);assert.match(f.task.state().message,/빈 대열/);
+});
+
+test('rescue then remnant then stronghold, reenter for all three rewards',async()=>{
+  const f=fixture(), order=[];
+  const stage=(name,mode,next)=>storyCase(name,mode,f,()=>{order.push(name);next?.()});
+  stage('구조임무','preset',()=>stage('암흑군단잔재','preset',()=>stage('암흑군단보루','quick')));
+  let elapsed=0;
+  const task=createRadarTask(f.env,()=>false,async ms=>{
+    if(ms!==1000)return;
+    const queue=f.root.children.flatMap(n=>n._components||[]).find(c=>c.myMarchLabel);
+    if(queue?.cells.length&&++elapsed%2===0){queue.cells=[];queue.myMarchLabel.string='0/5';}
+  });
+  await task.on();
+  assert.deepEqual(order,['구조임무','암흑군단잔재','암흑군단보루'],task.state().message);
+  assert.equal(f.clicks.filter(c=>c==='onRadarClick').length,3);
+  assert.equal(f.clicks.filter(c=>c==='StartFight').length,2);
+});
+test('stop while waiting for return prevents further clicks',async()=>{
+  const f=storyCase('암흑군단잔재');
+  const task=createRadarTask(f.env,()=>false,async ms=>{if(ms===1000)task.off('수동 중지')});
+  await task.on();assert.equal(task.state().message,'수동 중지');
+  assert.equal(f.clicks.at(-1),'StartFight');
+});
