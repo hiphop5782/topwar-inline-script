@@ -75,7 +75,7 @@ export function servicePanel(rewardTask) {
     tasks[0].state().enabled || tasks[1].state().enabled);
   function paint(el,name,on){
     el.textContent=name;
-    el.title=name+' '+(on?'ON':'OFF');
+    el.title=el===button?name:name+' '+(on?'ON':'OFF');
     el.setAttribute('aria-label',name);
     el.setAttribute('aria-pressed',String(on));
     el.style.background=on?'#167344':'#a53030';
@@ -89,12 +89,13 @@ export function servicePanel(rewardTask) {
     grid.append(el);
     return el;
   }
+  const masterLabel='올인원 자동화 ('+facilities.state().version+')';
   const controls=[
-    ['지도',tasks[0],'titanMapToggle'],
-    ['상자',tasks[1],'giftBoxToggle'],
-    ['광맥',{state:runner.state,on:()=>runner.start([vein.name],{runOnce:true}),off:()=>runner.stop()},'veinToggle'],
-    ['채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run']
-  ].map(([name,task,key])=>{
+    ['지도',tasks[0].name,tasks[0],'titanMapToggle'],
+    ['상자',tasks[1].name,tasks[1],'giftBoxToggle'],
+    ['광맥',vein.name,{state:runner.state,on:()=>runner.start([vein.name],{runOnce:true}),off:()=>runner.stop()},'veinToggle'],
+    ['채집','채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run']
+  ].map(([name,serviceName,task,key])=>{
     const toggle=smallButton(key);
     toggle.onclick=()=>{
       if(api.state().enabled)return;
@@ -103,7 +104,7 @@ export function servicePanel(rewardTask) {
       refresh();
     };
 
-    return {name,task,toggle};
+    return {name,serviceName,task,toggle};
   });
   const helpToggle=smallButton('guildHelpToggle');
   let standaloneHelp=false, managedHelp=true;
@@ -236,15 +237,14 @@ export function servicePanel(rewardTask) {
   const watch = setInterval(updateMonitor, 3000);
   function refresh() {
     const s = api.state();
-    paint(button,'올인원 자동화',s.enabled);
+    paint(button,masterLabel,s.enabled);
     paint(helpToggle,'길드지원',helpEnabled());
-    const active=controls.map(c=>!!c.task.state().enabled);
-    if(s.enabled)active[2]=!!vein.state().enabled;
+    const active=controls.map(c=>s.enabled ? s.active===c.serviceName : !!c.task.state().enabled);
     button.disabled=!s.enabled && active.some(Boolean);
     controls.forEach(({name,toggle},i)=>{
       toggle.disabled=s.enabled || (!active[i] && active.some(Boolean));
       paint(toggle,name,active[i]);
-      toggle.style.opacity=toggle.disabled?'0.65':'1';
+      toggle.style.opacity=toggle.disabled && !active[i]?'0.65':'1';
     });
     slotCopy.hidden=!facilities.state().slotReport;
     if (!progress.open) return;

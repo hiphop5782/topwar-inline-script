@@ -7,8 +7,8 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   const element=tag=>({tag,style:{},dataset:{},children:[],open:false,textContent:'',
     append(...items){this.children.push(...items)},setAttribute(){},contains(v){return v===this}});
   const fake={createElement:element,addEventListener(type,fn){if(type==='pointerdown')listeners.push(fn)}};
-  let selected=[],enabled=false;
-  const service={state:()=>({enabled,active:enabled?'지도먹기':null,message:'테스트',results:{}}),
+  let selected=[],enabled=false,current='지도먹기';
+  const service={state:()=>({enabled,active:enabled?current:null,message:'테스트',results:{}}),
     start(names){selected=names;enabled=true},stop(){enabled=false}};
   function mockTask(){
     let running=false;
@@ -23,6 +23,8 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   const root=servicePanel({name:'도시 보상'});
   assert.deepEqual(root.children.map(x=>x.tag),['button','details','details']);
   const [toggle,individual,details]=root.children;
+  assert.match(toggle.textContent,/^올인원 자동화 \(\d+\.\d+\.\d+\)$/);
+  const label=toggle.textContent;
   assert.equal(individual.open,false);
   const buttons=individual.children[1].children;
   assert.deepEqual(buttons.map(b=>b.textContent),['지도','상자','광맥','채집','길드지원']);
@@ -44,6 +46,17 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   toggle.onclick();
   assert.ok(buttons.slice(0,4).every(b=>b.disabled));
   assert.equal(toggle.style.background,'#167344');
+  assert.equal(toggle.textContent,label);
+  for(const stage of [...selected,null]){
+    current=stage;
+    individual.ontoggle();
+    buttons.slice(0,4).forEach((btn,index)=>{
+      const live=stage===selected[index];
+      assert.equal(btn.style.background,live?'#167344':'#a53030');
+      if(live)assert.equal(btn.style.opacity,'1');
+    });
+  }
+  current=selected[0];
   assert.equal(help.title,'길드지원 ON');
   help.onclick();
   assert.equal(help.title,'길드지원 OFF');

@@ -76095,7 +76095,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.34", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.35", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -78105,7 +78105,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const runner = createService([vein], () => busy() || api.state().enabled || tasks[0].state().enabled || tasks[1].state().enabled);
     function paint(el, name, on) {
       el.textContent = name;
-      el.title = name + " " + (on ? "ON" : "OFF");
+      el.title = el === button2 ? name : name + " " + (on ? "ON" : "OFF");
       el.setAttribute("aria-label", name);
       el.setAttribute("aria-pressed", String(on));
       el.style.background = on ? "#167344" : "#a53030";
@@ -78119,12 +78119,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       grid.append(el);
       return el;
     }
+    const masterLabel = "올인원 자동화 (" + facilities.state().version + ")";
     const controls = [
-      ["지도", tasks[0], "titanMapToggle"],
-      ["상자", tasks[1], "giftBoxToggle"],
-      ["광맥", { state: runner.state, on: () => runner.start([vein.name], { runOnce: true }), off: () => runner.stop() }, "veinToggle"],
-      ["채집", { state: () => ({ enabled: facilities.state().running }), on: () => facilities.start(), off: () => facilities.stop() }, "run"]
-    ].map(([name, task, key]) => {
+      ["지도", tasks[0].name, tasks[0], "titanMapToggle"],
+      ["상자", tasks[1].name, tasks[1], "giftBoxToggle"],
+      ["광맥", vein.name, { state: runner.state, on: () => runner.start([vein.name], { runOnce: true }), off: () => runner.stop() }, "veinToggle"],
+      ["채집", "채집", { state: () => ({ enabled: facilities.state().running }), on: () => facilities.start(), off: () => facilities.stop() }, "run"]
+    ].map(([name, serviceName, task, key]) => {
       const toggle = smallButton(key);
       toggle.onclick = () => {
         if (api.state().enabled) return;
@@ -78132,7 +78133,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         else if (!controls.some((c) => c.task.state().enabled)) task.on();
         refresh();
       };
-      return { name, task, toggle };
+      return { name, serviceName, task, toggle };
     });
     const helpToggle = smallButton("guildHelpToggle");
     let standaloneHelp = false, managedHelp = true;
@@ -78289,15 +78290,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const watch = setInterval(updateMonitor, 3e3);
     function refresh() {
       const s = api.state();
-      paint(button2, "올인원 자동화", s.enabled);
+      paint(button2, masterLabel, s.enabled);
       paint(helpToggle, "길드지원", helpEnabled());
-      const active2 = controls.map((c) => !!c.task.state().enabled);
-      if (s.enabled) active2[2] = !!vein.state().enabled;
+      const active2 = controls.map((c) => s.enabled ? s.active === c.serviceName : !!c.task.state().enabled);
       button2.disabled = !s.enabled && active2.some(Boolean);
       controls.forEach(({ name, toggle }, i) => {
         toggle.disabled = s.enabled || !active2[i] && active2.some(Boolean);
         paint(toggle, name, active2[i]);
-        toggle.style.opacity = toggle.disabled ? "0.65" : "1";
+        toggle.style.opacity = toggle.disabled && !active2[i] ? "0.65" : "1";
       });
       slotCopy.hidden = !facilities.state().slotReport;
       if (!progress.open) return;
