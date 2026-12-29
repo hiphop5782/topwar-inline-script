@@ -76515,6 +76515,18 @@ function inspectRadar(env) {
       }
       try {
         guard();
+      const nav=env.TOPWAR_NAV;
+      const inWorld=()=>nav?.detect?.()?.state==='WORLD';
+      if(!inWorld()){
+        state.message='레이더 · 월드맵 이동 중';
+        const moved=await nav?.goto?.('WORLD',{timeout:15000});
+        guard();
+        if(!moved?.ok)throw Error('레이더 · 월드맵 이동 실패');
+        for(let i=0;i<12&&!inWorld();i++)await wait2(250);
+        if(!inWorld())throw Error('레이더 · 월드맵 진입 미확인');
+        await wait2(500);
+        if(!inWorld())throw Error('레이더 · 월드맵 이탈');
+      }
       const opened=sceneNodes(env).filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/^RadarTaskPrefab/.test(n.name)||/^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name))
         .filter(n=>!/^RadarMainPrefab/.test(n.name));
       const detail=unique(opened);
@@ -76522,14 +76534,7 @@ function inspectRadar(env) {
       if(go)await moveRadarRemnant(env,detail,go,wait2,press2,state);
       let view = read3(), boosted = false;
         if (view.reward && !view.root) throw Error("기존 보상 창 확인 필요");
-        if (!view.root && !view.actions.length && !view.energy && !view.energyPrompt && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
-          state.message = "월드 이동 중";
-          const result = await env.TOPWAR_NAV?.goto?.("WORLD", { timeout: 15e3 });
-          guard();
-          if (!result?.ok) throw Error("월드 이동 미확인");
-          await wait2(500);
-          view = read3();
-        }
+        
         if (view.energy || view.energyPrompt) throw Error("기존 체력 회복 창 닫기 필요");
         if (!view.root) {
           for (let i = 0; !view.actions.length && !view.root && i < 8; i++) {
@@ -76537,8 +76542,9 @@ function inspectRadar(env) {
             view = read3();
           }
         }
-        if (!view.root) {
-          const entry = unique(view.actions);
+        if(!view.root){
+        if(!inWorld())throw Error('레이더 · 월드맵 이탈');
+        const entry=unique(view.actions);
           if (!entry) throw Error("레이더 입구 " + view.actions.length + "개 · 직접 열고 다시 실행");
           press2(entry);
           for (let i = 0; i < 24; i++) {
@@ -78843,7 +78849,15 @@ function servicePanel(rewardTask) {
         const shared=world.controls.includes(task);
       if(recall.state().running)return;
       if(task.state().enabled)task.off();
-      else if(!controls.some(c=>c.task.state().enabled && (!shared||!world.controls.includes(c.task))))task.on();
+      else if(!controls.some(c=>!world.controls.includes(c.task)&&c.task.state().enabled)){
+        if(!shared){
+          const reason=name+' 시작으로 중지';
+          world.stop(reason);
+          standaloneHelp=false;
+          guildHelp.scan(false);
+        }
+        task.on();
+      }
         refresh();
       };
       return { name, serviceName, task, toggle };
@@ -79043,7 +79057,7 @@ function servicePanel(rewardTask) {
       if (watching && !helping) helpToggle.title = "길드지원 감시 중 · 클릭하여 중지";
       button2.disabled = recallState.running || !s.enabled && selected >= 0;
       controls.forEach(({ name, toggle }, i) => {
-        toggle.disabled=recallState.running || s.enabled || (selected>=0 && selected!==i && (i>=3 || selected>=3));
+        toggle.disabled=recallState.running || s.enabled || (selected>=3 && selected!==i);
         paint(toggle,name,s.enabled ? current===i : states[i].enabled);
         if(!s.enabled && states[i].enabled && states[i].idle) toggle.title = name + " 대기 중 · 클릭하여 중지";
         toggle.style.opacity = "1";

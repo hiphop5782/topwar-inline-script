@@ -224,3 +224,26 @@ test('verified remnant task moves once without attacking or claiming a reward pr
  root.children=[panel,detail];await task.on();
  assert.deepEqual(clicks,['itemClick','taskClick','taskClick']);
 });
+
+test('visible base radar entry is ignored until WORLD and buttons are read again',async()=>{
+ const {env,root,button,panel,clicks,task}=fixture();
+ let screen='BASE';
+ env.TOPWAR_NAV={detect:()=>({state:screen}),goto:async target=>{
+   assert.equal(target,'WORLD');assert.deepEqual(clicks,[]);
+   screen='WORLD';
+   root.children=[button('btnRadar','onOpenRadar','레이더',()=>root.children=[panel])];
+   return {ok:true};
+ }};
+ await task.on();assert.deepEqual(clicks,['onOpenRadar']);
+});
+test('radar never clicks after false arrival or cancellation during world navigation',async()=>{
+ for(const stop of [false,true]){
+   const {env,clicks,task}=fixture();
+   env.TOPWAR_NAV={detect:()=>({state:'WORLD_MINIMAP'}),goto:async()=>{
+     if(stop)task.off('직접 중지');
+     return {ok:true};
+   }};
+   await task.on();assert.deepEqual(clicks,[]);
+   assert.match(task.state().message,stop?/직접 중지/:/진입 미확인/);
+ }
+});

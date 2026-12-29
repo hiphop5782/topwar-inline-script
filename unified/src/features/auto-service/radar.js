@@ -350,6 +350,18 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
     }
     try{
       guard();
+      const nav=env.TOPWAR_NAV;
+      const inWorld=()=>nav?.detect?.()?.state==='WORLD';
+      if(!inWorld()){
+        state.message='레이더 · 월드맵 이동 중';
+        const moved=await nav?.goto?.('WORLD',{timeout:15000});
+        guard();
+        if(!moved?.ok)throw Error('레이더 · 월드맵 이동 실패');
+        for(let i=0;i<12&&!inWorld();i++)await wait(250);
+        if(!inWorld())throw Error('레이더 · 월드맵 진입 미확인');
+        await wait(500);
+        if(!inWorld())throw Error('레이더 · 월드맵 이탈');
+      }
       const opened=sceneNodes(env).filter(n=>parts(n).some(c=>c.ownerDialogFrame)||/^RadarTaskPrefab/.test(n.name)||/^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name))
         .filter(n=>!/^RadarMainPrefab/.test(n.name));
       const detail=unique(opened);
@@ -357,14 +369,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
       if(go)await moveRadarRemnant(env,detail,go,wait,press,state);
       let view=read(),boosted=false;
       if(view.reward&&!view.root)throw Error('기존 보상 창 확인 필요');
-      if(!view.root&&!view.actions.length&&!view.energy&&!view.energyPrompt&&env.TOPWAR_NAV?.detect?.()?.state!=='WORLD'){
-        state.message='월드 이동 중';
-        const result=await env.TOPWAR_NAV?.goto?.('WORLD',{timeout:15000});
-        guard();
-        if(!result?.ok)throw Error('월드 이동 미확인');
-        await wait(500);
-        view=read();
-      }
+      
       if(view.energy||view.energyPrompt)throw Error('기존 체력 회복 창 닫기 필요');
       if(!view.root){
         for(let i=0;!view.actions.length&&!view.root&&i<8;i++){
@@ -373,6 +378,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
         }
       }
       if(!view.root){
+        if(!inWorld())throw Error('레이더 · 월드맵 이탈');
         const entry=unique(view.actions);
         if(!entry)throw Error('레이더 입구 '+view.actions.length+'개 · 직접 열고 다시 실행');
         press(entry);

@@ -117,7 +117,15 @@ export function servicePanel(rewardTask) {
       const shared=world.controls.includes(task);
       if(recall.state().running)return;
       if(task.state().enabled)task.off();
-      else if(!controls.some(c=>c.task.state().enabled && (!shared||!world.controls.includes(c.task))))task.on();
+      else if(!controls.some(c=>!world.controls.includes(c.task)&&c.task.state().enabled)){
+        if(!shared){
+          const reason=name+' 시작으로 중지';
+          world.stop(reason);
+          standaloneHelp=false;
+          guildHelp.scan(false);
+        }
+        task.on();
+      }
       refresh();
     };
 
@@ -287,7 +295,7 @@ export function servicePanel(rewardTask) {
     if(watching && !helping)helpToggle.title='길드지원 감시 중 · 클릭하여 중지';
     button.disabled=recallState.running || !s.enabled && selected>=0;
     controls.forEach(({name,toggle},i)=>{
-      toggle.disabled=recallState.running || s.enabled || (selected>=0 && selected!==i && (i>=3 || selected>=3));
+      toggle.disabled=recallState.running || s.enabled || (selected>=3 && selected!==i);
       paint(toggle,name,s.enabled ? current===i : states[i].enabled);
       if(!s.enabled && states[i].enabled && states[i].idle)toggle.title=name+' 대기 중 · 클릭하여 중지';
       toggle.style.opacity='1';

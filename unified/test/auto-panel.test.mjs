@@ -70,7 +70,7 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   assert.equal(buttons[1].disabled,false);
   buttons[1].onclick();buttons[2].onclick();
   assert.ok(buttons.slice(0,3).every(b=>b.style.background==='#167344'));
-  assert.equal(buttons[3].disabled,true);
+  assert.equal(buttons[3].disabled,false);
   buttons[1].onclick();buttons[2].onclick();
   assert.equal(toggle.disabled,true);
   buttons[0].onclick();
@@ -104,6 +104,22 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   toggle.onclick();assert.equal(enabled,false);
   assert.equal(toggle.style.background,'#60646b');
   assert.equal(help.title,'길드지원 OFF');
+  for(const next of [3,4]){
+    idle=true;
+    help.onclick();
+    for(const btn of buttons.slice(0,3))btn.onclick();
+    assert.ok(buttons.slice(0,3).every(b=>b.style.background==='#167344'));
+    assert.equal(buttons[next].disabled,false);
+    buttons[next].onclick();
+    assert.equal(help.title,'길드지원 OFF');
+    assert.ok(buttons.slice(0,3).every(b=>b.style.background==='#60646b'));
+    if(next===3)assert.ok(gather.state().enabled);
+    assert.equal(buttons[next].style.background,'#167344');
+    buttons[next].onclick();
+    individual.ontoggle();
+    assert.ok(buttons.slice(0,3).every(b=>b.style.background==='#60646b'));
+    idle=false;
+  }
   const input=(isTrusted=true)=>listeners.forEach(fn=>fn({type:'pointerdown',isTrusted,target:{tagName:'CANVAS',closest:()=>null}}));
   for(const i of [0,1,2,3]){
     help.onclick();
