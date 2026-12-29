@@ -151,34 +151,27 @@ test('touch-only radar icon uses its current location',async()=>{
   assert.deepEqual(clicks,[[0.2,0.8]]);
 });
 
-test('empty radar waits through 4:02, ignores paid boost and unidentified items, resumes support',async()=>{
-  const {root,panel,button,clicks,env}=fixture();
-  root.children=[panel];
-  const label=string=>({activeInHierarchy:true,name:'label',_components:[{string}]});
-  panel.children=[label('신규임무:00:04:02'),label('임무0개완료가능,체력0소모'),
-    button('scanBtn','scanClick','10 신호증강'),button('btnhelp','onStartAllClick','일괄지원'),
-    ...['3146','1099006','1099008'].map(id=>button(id,'itemClick',''))];
-  let cycle=0;
-  const task=createRadarTask(env,()=>false,async ms=>{
-    if(ms!==5000)return;
-    assert.equal(task.state().enabled,true);
-    assert.match(task.state().message,/00:04:02/);
-    if(++cycle===49)panel.children=[button('btnhelp','onStartAllClick','일괄지원',()=>{
-      panel.children=[button('btnreward','onClickGetAllReward','일괄수령',()=>panel.children=[])];
-    })];
+for(const timer of ['신규임무:00:04:02','5성임무시작까지:00:47:05','']){
+  test('empty radar closes once and stops without waiting for '+timer,async()=>{
+    const {root,panel,button,clicks,env}=fixture();
+    panel.name='RadarMainPrefabNew2';root.children=[panel];
+    panel.children=[button('timer','noop',timer),button('empty','noop','임무0개완료가능,체력0소모'),
+      button('scanBtn','scanClick','10 신호증강'),button('btnhelp','onStartAllClick','일괄지원'),
+      button('1099006','itemClick',''),button('CLOSE','close','',()=>root.children=[])];
+    let elapsed=0;
+    const task=createRadarTask(env,()=>false,async ms=>{elapsed+=ms;});
+    await task.on();
+    assert.deepEqual(clicks,['close']);assert.ok(elapsed<3000);
+    assert.equal(task.state().enabled,false);assert.match(task.state().message,/레이더 종료/);
   });
-  await task.on();
-  assert.deepEqual(clicks,['onStartAllClick','onClickGetAllReward']);
-  assert.equal(task.state().count,2);
-});
-test('stop while waiting cannot restart on new mission',async()=>{
+}
+test('manual stop during final check leaves radar open',async()=>{
   const {root,panel,button,clicks,env}=fixture();
-  root.children=[panel];panel.children=[button('timer','noop','신규임무:00:00:05')];
-  const task=createRadarTask(env,()=>false,async ms=>{
-    if(ms===5000){task.off();panel.children=[button('btnhelp','onStartAllClick','일괄지원')];}
-  });
-  await task.on();assert.deepEqual(clicks,[]);assert.equal(task.state().enabled,false);
+  root.children=[panel];panel.children=[button('timer','noop','신규임무:00:00:05'),button('CLOSE','close','')];
+  const task=createRadarTask(env,()=>false,async ms=>{if(ms===500)task.off('직접 중지');});
+  await task.on();assert.deepEqual(clicks,[]);assert.equal(task.state().message,'직접 중지');
 });
+
 test('only verified yellow item gets individual support',async()=>{
   const {root,panel,button,clicks,task}=fixture();root.children=[panel];
   const yellow=button('1099008','itemClick','',()=>{
@@ -202,13 +195,19 @@ test('live detail diagnostic and no purchase on ambiguous yellow item',async()=>
   assert.match(task.diagnostic(),/onDispatch/);
 });
 
-test('5-star clock keeps radar enabled without paid scan',async()=>{
- const {env,root,panel,button,clicks}=fixture();root.children=[panel];
- panel.children=[button('timer','noop','5성임무시작까지:00:47:05'),button('scanBtn','scanClick','10 신호증강')];
- const task=createRadarTask(env,()=>false,async ms=>{
-   if(ms===5000){assert.match(task.state().message,/5성 임무 시작 대기 00:47:05/);task.off('timer');}
- });
- await task.on();assert.equal(task.state().message,'timer');assert.deepEqual(clicks,[]);
+test('claim late reward before closing radar',async()=>{
+  const {env,root,panel,button,clicks}=fixture();root.children=[panel];
+  panel.children=[button('timer','noop','신규임무:00:02:20'),button('CLOSE','close','',()=>root.children=[])];
+  let late=true;
+  const task=createRadarTask(env,()=>false,async ms=>{
+    if(ms===500&&late){late=false;panel.children.push(button('btnreward','onClickGetAllReward','',()=>panel.children.pop()));}
+  });
+  await task.on();assert.deepEqual(clicks,['onClickGetAllReward','close']);
+});
+test('stuck radar window is reported without repeated clicks',async()=>{
+  const {root,panel,button,clicks,task}=fixture();root.children=[panel];
+  panel.children=[button('timer','noop','신규임무:00:01:00'),button('CLOSE','close','')];
+  await task.on();assert.deepEqual(clicks,['close']);assert.match(task.state().message,/닫힘 미확인/);
 });
 test('verified remnant task moves once without attacking or claiming a reward preview',async()=>{
  const {root,button,panel,clicks,task}=fixture();
@@ -354,11 +353,10 @@ test('late radar buttons and timer load after main frame, no premature exit',asy
  const task=createRadarTask(env,()=>false,async ms=>{
    if(!root.children.includes(panel))return;
    elapsed+=ms;
-   if(elapsed>=3100)panel.children=[button('timer','noop','5성임무시작까지:00:32:24'),
+   if(elapsed>=3100)panel.children=[button('CLOSE','close','',()=>root.children=[]),button('timer','noop','5성임무시작까지:00:32:24'),
      button('empty','noop','임무0개완료가능,체력0소모'),button('btnhelp','onStartAllClick','일괄지원')];
-   if(ms===5000){assert.match(task.state().message,/00:32:24/);task.off('timer reached');}
  });
- await task.on();assert.equal(task.state().message,'timer reached');assert.deepEqual(clicks,['onRadarClick']);
+ await task.on();assert.match(task.state().message,/레이더 종료/);assert.deepEqual(clicks,['onRadarClick','close']);
 });
 test('world boss is not a radar window or entrance; state 1 ring 3 opens for completion',async()=>{
  const {root,panel,button,task,clicks}=fixture();

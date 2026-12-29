@@ -76160,7 +76160,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.47", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.48", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -76953,7 +76953,6 @@ function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),aut
       }
       const attempted=new Set();
       let pendingStory=null;
-      let lastSeconds=null;
       for(let step=0;step<40;step++){
         await wait(550);
         view=read();
@@ -77002,17 +77001,28 @@ function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),aut
             if(completed)pendingStory={id:yellow.id,summary:yellow.summary,title:completed,checks:0};
             continue;
           }
-          if(view.seconds!==null){
-            if(lastSeconds!==null && view.seconds>lastSeconds+2)attempted.clear();
-            lastSeconds=view.seconds;
-            const hms=[Math.floor(view.seconds/3600),Math.floor(view.seconds/60)%60,view.seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
-            state.message=view.clockName+' 대기 '+hms+(view.items.length?' · 아이콘 '+view.items.length+'개':'');
-            await wait(Math.min(5000,Math.max(500,view.seconds*1000)));
-            step--;
-            continue;
+          if(!view.actions.length&&!view.empty&&!view.items.length&&view.seconds===null&&!state.count)
+            return off('레이더 임무 목록 10초간 미확인 · 진단 확인 필요');
+          // Recheck after the last reward animation before closing the main radar.
+          const main=view.root;
+          await wait(500);
+          const latest=read();
+          if(latest.root!==main||latest.reward||latest.supporting||latest.energy||latest.energyPrompt||
+             latest.empty!==view.empty||latest.items.map(x=>x.summary).join('|')!==view.items.map(x=>x.summary).join('|')||
+             latest.actions.some(x=>kinds.includes(x.kind)))continue;
+          if(!/^RadarMainPrefab(?:New)?\d*$/.test(main.name)&&main.name!=='RadarPanel')
+            return off('레이더 메인 창 미확인 · 닫기 보류');
+          const close=unique(sceneNodes(env,main).filter(n=>n.name==='CLOSE')
+            .map(n=>visibleButton(env,n)).filter(x=>x?.handler==='close'));
+          if(!close)return off('수행할 임무 없음 · 레이더 닫기 버튼 미확인');
+          state.message='수행할 임무 없음 · 레이더 닫는 중';
+          press(close);
+          for(let i=0;i<20;i++){
+            await wait(200);
+            if(!sceneNodes(env).includes(main)&&!inspectRadar(env).root)
+              return off('수행할 임무 없음 · 레이더 종료');
           }
-          if(!view.actions.length&&!view.empty&&!state.count)return off('레이더 임무 목록 10초간 미확인 · 진단 확인 필요');
-          return off('처리 가능한 임무 없음 · 신규 임무 시간 미확인');
+          return off('수행할 임무 없음 · 레이더 닫힘 미확인');
         }
         const action=unique(view.actions.filter(x=>x.kind===kind));
         if(!action)throw Error(kind+' 버튼 중복');
