@@ -57,13 +57,13 @@ export async function shop(env,signal,report,pause=sleep){
   const cc=env.cc;
   const panels=()=>sceneNodes(env).filter(n=>/^(?:Mall|Store|Shop|ShopMain|MallMain|StoreMain|MainShop|MainMall|MainStore)(?:Panel|View|UI)$/i.test(n.name)&&/shop|mall|store/i.test(n.name));
   if(panels().length)throw Error('기존 상점 창 열림');
-  const entry=unique(sceneNodes(env).filter(n=>{
-    const b=n.getComponent?.(cc.Button);
-    if(!b?.clickEvents?.length||b.interactable===false||b.enabled===false)return false;
-    const key=[n.name,...b.clickEvents.map(e=>e.handler)].join(' ');
-    return !/guild|alliance|buy|pay|charge|gift|purchase|vip|quest/i.test(key) &&
-      (/^(?:btn|icon)?(?:shop|store|mall)(?:btn|icon)?$/i.test(n.name)||labels(n).some(v=>/^상점$/.test(v.trim())));
-  }));
+  const allowedShop=sceneNodes(env).filter(n=>{
+    const control=n.getComponent?.(cc.Button);
+    if(!control?.clickEvents?.length||control.interactable===false||control.enabled===false||control.enabledInHierarchy===false)return false;
+    return !/guild|alliance|buy|pay|charge|gift|purchase|vip|quest/i.test([n.name,...control.clickEvents.map(e=>e.handler)].join(' '));
+  });
+  const shopIds=allowedShop.filter(n=>/^(?:btn|icon)?(?:shop|store|mall)(?:btn|icon)?$/i.test(n.name));
+  const entry=unique(shopIds.length?shopIds:allowedShop.filter(n=>labels(n).some(v=>/^상점$/.test(v.trim()))));
   if(!entry)return '상점 입구 미확인';
   const b=entry.getComponent(cc.Button);
   signal.throwIfAborted();

@@ -650,7 +650,8 @@ export function createGatherFacility(env = globalThis) {
     check();
     const buttons=controls();
     const named=buttons.filter(({n,e})=>labels(n).some(w=>/^빠른채집(?:하기)?$/.test(w))&&!/buy|attack|delete|remove|startfight/i.test(e.handler));
-    const quick=named.length?named:buttons.filter(({n,e})=>n.name==='quickArmyNode'&&e.handler==='onClick');
+    const quickIds=buttons.filter(({n,e})=>n.name==='quickArmyNode'&&e.handler==='onClick');
+    const quick=quickIds.length?quickIds:named;
     if(quick.length!==1)fail('빠른 채집 버튼 '+quick.length+'개 · '+buttons.map(b=>b.n.name).join(', ').slice(0,160));
     if(left()<=5||!availableMarches(marches()))fail('시설 시간 또는 빈 대열 부족');
     report('방어 · 여유 '+free+'명 · 빠른 채집 편성');

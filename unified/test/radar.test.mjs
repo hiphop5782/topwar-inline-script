@@ -469,3 +469,34 @@ test('world rescue uses only the verified 10 stamina rescue action and returns t
     assert.deepEqual(clicks,['split','joined'].includes(mode)?['taskClick','attackClick','onRadarClick','onClickGetAllReward']:['taskClick'],mode);
   }
 });
+
+test('radar batch button identities take priority across languages',async()=>{
+  for(const [help,claim] of [['Help all','Claim all'],['一括支援','一括受取'],['','']]){
+    const {root,panel,button,clicks,task}=fixture();
+    root.children=[panel];
+    const decoy=button('other','unknown','일괄지원');
+    const reward=button('btnreward','onClickGetAllReward',claim,()=>panel.children=[]);
+    panel.children=[decoy,button('btnhelp','onStartAllClick',help,()=>panel.children=[reward])];
+    await task.on();
+    assert.deepEqual(clicks,['onStartAllClick','onClickGetAllReward']);
+  }
+});
+
+test('resume active rescue beneath reward overlay without moving again',async()=>{
+  const {env,root,panel,button,clicks}=fixture();panel.name='RadarMainPrefabNew2';
+  const item=button('3145','itemClick','');
+  item._components.push({_data:{state:1},spriteFrame:{name:'radar_ring_task_2_old'}});
+  panel.children=[item];
+  const layer=(name,children)=>({name,children,activeInHierarchy:true,_components:[{ownerDialogFrame:{}}]});
+  const detail=layer('RadarTaskPrefab',[button('BtnBuild','taskClick','Move'),
+    button('close','close','',()=>root.children=[panel])]);
+  const popup=layer('rewardOutPanel',[button('closeNode','onMaskCloseClick','',()=>root.children=[panel,detail])]);
+  root.children=[panel,detail,popup];
+  let cycles=0;
+  const task=createRadarTask(env,()=>false,async ms=>{
+    if(ms===2000&&++cycles===3)panel.children=[button('btnreward','onClickGetAllReward','Claim all',()=>panel.children=[])];
+  });
+  await task.on();
+  assert.deepEqual(clicks,['onMaskCloseClick','close','onClickGetAllReward']);
+  assert.equal(cycles,3);
+});

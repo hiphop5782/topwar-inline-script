@@ -123,6 +123,12 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
     if(state.waiting){state.unconfirmed++;state.waiting=0;}
     state.enabled=false;state.message=reason;
   }
+  function rememberControl(role,node){
+    const event=button(env,node)?.clickEvents?.[0];
+    if(!event)return;
+    const signature=[node.parent?.name,node.name,event.component,event.handler].filter(Boolean).join('/').slice(0,120);
+    state.controlIds={...state.controlIds,[role]:signature};
+  }
   async function run(id){
     const guard=()=>{
       if(id!==generation||!state.enabled)throw Error('중지');
@@ -209,14 +215,14 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
         const row=available[0];
         if(!row){await close(v.panel);return finish('채굴 가능한 광맥 없음');}
         state.message='월드 광맥 이동 · '+row.seconds+'초 남음';
-        guard();press(env,row.go);
+        guard();rememberControl('이동',row.go);press(env,row.go);
         const target=await until(x=>x.dig&&!x.panel&&!x.short,55);
         if(!target)throw Error('광맥 채굴하기 버튼 미확인');
         const before=target.used??list?.used??state.used;
         const first=before==null;
         if(before===6||target.full){await close(target.popup);return finish('영역 보물찾기 가득 참');}
         guard();state.waiting=1;locked=true;state.message=first?'첫 파견 · 1/6 확인 중':'채굴 파견 확인 중';
-        press(env,target.dig);
+        rememberControl('채굴',target.dig);press(env,target.dig);
         const expected=first?1:before+1;
         const result=await until(x=>x.short||x.full||x.used===expected,50);
         if(!result)throw Error(first?'첫 채굴 요청 후 1/6 미확인 · 추가 파견 중지':'영역 보물찾기 증가 미확인 · 재시도 차단');

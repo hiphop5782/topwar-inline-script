@@ -25,9 +25,10 @@ test('shop checks both tabs and never clicks claim',async()=>{
   const tabs=[0,1].map(i=>({isChecked:i===0,check(){visits.push(i);tabs[0].isChecked=false;this.isChecked=true;claim.activeInHierarchy=false;}}));
   group.children=tabs.map(t=>{t.node=node('tab',[],{toggle:t});t.node.parent=group;return t.node});
   scene.children=[node('btnShop',[],{button:{clickEvents:[()=>scene.children.push(node('ShopPanel',[claim,group]))]}})];
+  scene.children.push(node('other',[],{_components:[{string:'상점'}],button:{clickEvents:[()=>assert.fail()]}}));
   const result=await shop(env,signal,()=>{},async()=>{});
   assert.match(result,/1건/);assert.match(result,/수령 버튼 없음/);
-  assert.deepEqual(visits,[1]);assert.equal(scene.children.length,1);
+  assert.deepEqual(visits,[1]);assert.deepEqual(scene.children.map(n=>n.name),['btnShop','other']);
 });
 test('mothership restores original selection and closes panel',async()=>{
   const {env,scene}=fixture();

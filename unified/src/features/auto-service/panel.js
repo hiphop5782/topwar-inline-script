@@ -43,7 +43,7 @@ export function servicePanel(rewardTask) {
   const monitor = globalThis.TOPWAR_CHARACTER_STATUS ??= createMonitor(globalThis, tasks.slice(0,2));
   monitor.register('초능력 광맥',()=>{
     const v=vein.state();
-    return [v.message,'영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed,
+    return [v.message, ...Object.entries(v.controlIds||{}).map(([role,id])=>role+' · '+id),'영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed,
       v.message.includes('아이콘 확인 대기')?'아이콘을 직접 한 번 눌러 목록을 열면 기억합니다.':''].filter(Boolean).join('\n');
   });
   monitor.register('직업',()=>sessionRole?.label||'미확인');
