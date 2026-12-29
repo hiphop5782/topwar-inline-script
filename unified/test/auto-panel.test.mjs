@@ -10,17 +10,31 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   let selected=[],enabled=false;
   const service={state:()=>({enabled,active:enabled?'지도먹기':null,message:'테스트',results:{}}),
     start(names){selected=names;enabled=true},stop(){enabled=false}};
+  function mockTask(){
+    let running=false;
+    return {state:()=>({enabled:running}),on(){running=true},off(){running=false}};
+  }
   const env={document:fake,setInterval:()=>0,TOPWAR_AUTO_SERVICE:service,
-    TOPWAR_VEIN_AUTO:{name:'초능력 광맥'},TOPWAR_CHARACTER_STATUS:{register(){}},
-    TOPWAR_GIFT_BOX_AUTO:{},TOPWAR_TITAN_MAP_AUTO:{}};
+    TOPWAR_VEIN_AUTO:{...mockTask(),name:'초능력 광맥'},TOPWAR_CHARACTER_STATUS:{register(){}},
+    TOPWAR_GIFT_BOX_AUTO:mockTask(),TOPWAR_TITAN_MAP_AUTO:mockTask()};
   for(const [key,value] of Object.entries(env)){
     const old=globalThis[key];globalThis[key]=value;t.after(()=>{globalThis[key]=old});
   }
   const root=servicePanel({name:'도시 보상'});
-  assert.deepEqual(root.children.map(x=>x.tag),['button','details']);
-  const [toggle,details]=root.children;
+  assert.deepEqual(root.children.map(x=>x.tag),['button','details','details']);
+  const [toggle,individual,details]=root.children;
+  assert.equal(individual.open,false);
+  const buttons=individual.children[1].children;
+  assert.deepEqual(buttons.map(b=>b.textContent),['지도 OFF','상자 OFF','광맥 OFF','채집 OFF']);
+  buttons[0].onclick();
+  assert.equal(buttons[0].textContent,'지도 ON');
+  assert.equal(buttons[1].disabled,true);
+  assert.equal(toggle.disabled,true);
+  buttons[0].onclick();
+  assert.equal(toggle.disabled,false);
   assert.equal(details.open,false);
   toggle.onclick();
+  assert.ok(buttons.every(b=>b.disabled));
   assert.deepEqual(selected,['지도먹기','상자먹기','초능력 광맥','채집','상점 미수령','도시 보상']);
   for(const fn of listeners)fn({type:'pointerdown',isTrusted:true,target:{closest:s=>s==='[data-automation-progress]'}});
   details.open=true;details.ontoggle();

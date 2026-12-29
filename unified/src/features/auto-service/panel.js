@@ -61,7 +61,37 @@ export function servicePanel(rewardTask) {
   progress.style.cssText='margin-top:7px;padding:0 10px;border:1px solid #38465b;border-radius:7px;background:#182331;color:#e2e8f0';
   heading.textContent='자동화 진행 상황';
   heading.style.cssText='cursor:pointer;padding:10px 0;font-weight:700;text-align:left';
-  root.append(button,progress);
+  const individual=document.createElement('details'), label=document.createElement('summary');
+  individual.dataset.automationProgress='';
+  individual.style.cssText=progress.style.cssText;
+  label.style.cssText=heading.style.cssText;
+  label.textContent='개별 자동화';
+  const grid=document.createElement('div');
+  grid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-bottom:10px';
+  individual.append(label,grid);
+  root.append(button,individual,progress);
+  const runner=createService([vein],()=>busy() || api.state().enabled ||
+    tasks[0].state().enabled || tasks[1].state().enabled);
+  const controls=[
+    ['지도',tasks[0],'titanMapToggle'],
+    ['상자',tasks[1],'giftBoxToggle'],
+    ['광맥',{state:runner.state,on:()=>runner.start([vein.name],{runOnce:true}),off:()=>runner.stop()},'veinToggle'],
+    ['채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run']
+  ].map(([name,task,key])=>{
+    const toggle=document.createElement('button');
+    toggle.type='button';
+    toggle.dataset[key]='';
+    toggle.style.cssText=button.style.cssText+';color:white';
+    toggle.onclick=()=>{
+      if(api.state().enabled)return;
+      if(task.state().enabled)task.off();
+      else if(!controls.some(c=>c.task.state().enabled))task.on();
+      refresh();
+    };
+    grid.append(toggle);
+    return {name,task,toggle};
+  });
+  individual.ontoggle=refresh;
   const steps=tasks.map((task,i)=>{
     const row=document.createElement('div');
     row.style.cssText='padding:7px 0;border-top:1px solid #38465b;font-size:12px;line-height:1.5;text-align:left;overflow-wrap:anywhere';
@@ -127,7 +157,17 @@ export function servicePanel(rewardTask) {
     try{await navigator.clipboard.writeText(value);note.textContent='채집시설 진단 복사 완료';}
     catch{fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();}
   };
-  character.append(characterTitle,facilityCopy,title,list,select,copy,note,fallback,details);
+  const slotCopy=document.createElement('button');
+  slotCopy.type='button';
+  slotCopy.textContent='병력 슬롯 진단 복사';
+  slotCopy.style.cssText=copy.style.cssText;
+  slotCopy.onclick=async()=>{
+    const value=facilities.state().slotReport;
+    if(!value)return;
+    try{await navigator.clipboard.writeText(value);note.textContent='병력 슬롯 진단 복사 완료';}
+    catch{fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();}
+  };
+  character.append(characterTitle,facilityCopy,slotCopy,title,list,select,copy,note,fallback,details);
   progress.append(heading,status,...steps.map(step=>step.row),character);
   progress.ontoggle=()=>{if(progress.open){refresh();if(character.open)updateMonitor();}};
   character.ontoggle=()=>{if(character.open)updateMonitor();};
@@ -175,6 +215,17 @@ export function servicePanel(rewardTask) {
     button.setAttribute('aria-pressed', String(s.enabled));
     button.style.background = s.enabled ? '#a53030' : '#285b49';
     button.style.color = 'white';
+    const active=controls.map(c=>!!c.task.state().enabled);
+    if(s.enabled)active[2]=!!vein.state().enabled;
+    button.disabled=!s.enabled && active.some(Boolean);
+    controls.forEach(({name,toggle},i)=>{
+      toggle.disabled=s.enabled || (!active[i] && active.some(Boolean));
+      toggle.textContent=name+(active[i]?' ON':' OFF');
+      toggle.setAttribute('aria-pressed',String(active[i]));
+      toggle.style.background=active[i]?'#a53030':'#285b49';
+      toggle.style.opacity=toggle.disabled?'0.65':'1';
+    });
+    slotCopy.hidden=!facilities.state().slotReport;
     if (!progress.open) return;
     const message = s.message.includes('AuthorBtn') && monitor.marchSnapshot()
       ? '대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지' : s.message;
@@ -193,48 +244,13 @@ export function servicePanel(rewardTask) {
     refresh();
   };
   const remove = installUserInterruption(document, {
-    active: () => api.state().enabled,
-    stop: e => { if (!button.contains(e.target)) { api.stop('사용자 조작'); refresh(); } }
+    active: () => api.state().enabled || runner.state().enabled,
+    stop: e => { if (!button.contains(e.target)) { if(runner.state().enabled)runner.stop('사용자 조작'); else api.stop('사용자 조작'); refresh(); } }
   });
   refresh();
   const id = setInterval(() => {
     if (root.isConnected) { refresh(); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
-    else { clearInterval(id); clearInterval(watch); unlearn(); remove(); api.stop('패널 종료'); }
+    else { clearInterval(id); clearInterval(watch); unlearn(); remove(); runner.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
-  return root;
-}
-
-// Standalone mode uses the same task and retry interval without opening the profile.
-export function veinMapPanel(){
-  const root=document.createElement('section');
-  const toggle=document.createElement('button'), info=document.createElement('div');
-  const task=globalThis.TOPWAR_VEIN_AUTO;
-  const runner=createService([task],()=>rewardAutomationBusy() ||
-    globalThis.TOPWAR_AUTO_SERVICE?.state().enabled || globalThis.TOPWAR_GATHER_FACILITY?.state().running ||
-    globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled || globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled);
-  toggle.type='button';
-  toggle.style.cssText='width:100%;border:0;border-radius:6px;color:white;padding:8px;font-weight:bold;cursor:pointer';
-  info.style.cssText='color:#b9cadd;font-size:11px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere';
-  const render=()=>{
-    const s=runner.state(),v=task.state();
-    toggle.textContent='자동 초능력 광맥 '+(s.enabled?'ON':'OFF');
-    toggle.setAttribute('aria-pressed',String(s.enabled));
-    toggle.style.background=s.enabled?'#a53030':'#285b49';
-    info.textContent='영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed+
-      '\n'+v.message+(v.message.includes('아이콘 확인 대기')?'\n광맥 아이콘을 직접 한 번 열고 목록을 닫은 뒤 다시 ON하세요.\n'+v.info:'');
-  };
-  toggle.onclick=()=>{
-    if(runner.state().enabled)runner.stop();
-    else if(!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled)runner.start([task.name],{runOnce:true});
-    render();
-  };
-  root.append(toggle,info);
-  const remove=installUserInterruption(document,{active:()=>runner.state().enabled,
-    stop:e=>{if(!toggle.contains(e.target)){runner.stop('사용자 조작');render();}}});
-  const timer=setInterval(()=>{
-    if(root.isConnected)render();
-    else{clearInterval(timer);remove();runner.stop('패널 종료');}
-  },500);
-  render();
   return root;
 }

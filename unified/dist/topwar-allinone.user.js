@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.31
+// @version      0.3.32
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -76181,7 +76181,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.31", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.32", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -78110,7 +78110,36 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     progress.style.cssText = "margin-top:7px;padding:0 10px;border:1px solid #38465b;border-radius:7px;background:#182331;color:#e2e8f0";
     heading.textContent = "자동화 진행 상황";
     heading.style.cssText = "cursor:pointer;padding:10px 0;font-weight:700;text-align:left";
-    root.append(button2, progress);
+    const individual = document.createElement("details"), label = document.createElement("summary");
+    individual.dataset.automationProgress = "";
+    individual.style.cssText = progress.style.cssText;
+    label.style.cssText = heading.style.cssText;
+    label.textContent = "개별 자동화";
+    const grid = document.createElement("div");
+    grid.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-bottom:10px";
+    individual.append(label, grid);
+    root.append(button2, individual, progress);
+    const runner = createService([vein], () => busy() || api.state().enabled || tasks[0].state().enabled || tasks[1].state().enabled);
+    const controls = [
+      ["지도", tasks[0], "titanMapToggle"],
+      ["상자", tasks[1], "giftBoxToggle"],
+      ["광맥", { state: runner.state, on: () => runner.start([vein.name], { runOnce: true }), off: () => runner.stop() }, "veinToggle"],
+      ["채집", { state: () => ({ enabled: facilities.state().running }), on: () => facilities.start(), off: () => facilities.stop() }, "run"]
+    ].map(([name, task, key]) => {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.dataset[key] = "";
+      toggle.style.cssText = button2.style.cssText + ";color:white";
+      toggle.onclick = () => {
+        if (api.state().enabled) return;
+        if (task.state().enabled) task.off();
+        else if (!controls.some((c) => c.task.state().enabled)) task.on();
+        refresh();
+      };
+      grid.append(toggle);
+      return { name, task, toggle };
+    });
+    individual.ontoggle = refresh;
     const steps = tasks.map((task, i) => {
       const row = document.createElement("div");
       row.style.cssText = "padding:7px 0;border-top:1px solid #38465b;font-size:12px;line-height:1.5;text-align:left;overflow-wrap:anywhere";
@@ -78187,7 +78216,24 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         fallback.select();
       }
     };
-    character.append(characterTitle, facilityCopy, title2, list, select, copy, note, fallback, details);
+    const slotCopy = document.createElement("button");
+    slotCopy.type = "button";
+    slotCopy.textContent = "병력 슬롯 진단 복사";
+    slotCopy.style.cssText = copy.style.cssText;
+    slotCopy.onclick = async () => {
+      const value = facilities.state().slotReport;
+      if (!value) return;
+      try {
+        await navigator.clipboard.writeText(value);
+        note.textContent = "병력 슬롯 진단 복사 완료";
+      } catch {
+        fallback.value = value;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+      }
+    };
+    character.append(characterTitle, facilityCopy, slotCopy, title2, list, select, copy, note, fallback, details);
     progress.append(heading, status, ...steps.map((step) => step.row), character);
     progress.ontoggle = () => {
       if (progress.open) {
@@ -78241,13 +78287,24 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       button2.setAttribute("aria-pressed", String(s.enabled));
       button2.style.background = s.enabled ? "#a53030" : "#285b49";
       button2.style.color = "white";
+      const active2 = controls.map((c) => !!c.task.state().enabled);
+      if (s.enabled) active2[2] = !!vein.state().enabled;
+      button2.disabled = !s.enabled && active2.some(Boolean);
+      controls.forEach(({ name, toggle }, i) => {
+        toggle.disabled = s.enabled || !active2[i] && active2.some(Boolean);
+        toggle.textContent = name + (active2[i] ? " ON" : " OFF");
+        toggle.setAttribute("aria-pressed", String(active2[i]));
+        toggle.style.background = active2[i] ? "#a53030" : "#285b49";
+        toggle.style.opacity = toggle.disabled ? "0.65" : "1";
+      });
+      slotCopy.hidden = !facilities.state().slotReport;
       if (!progress.open) return;
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
       if (status.textContent !== message) status.textContent = message;
       for (const { task, name, info } of steps) {
-        const result = s.results[task.name], active2 = s.active === task.name && s.enabled;
-        const phase = active2 ? "진행 중" : result ? "최근 결과" : s.enabled ? "대기" : "미실행";
-        name.style.color = active2 ? "#72e8bc" : "#e2e8f0";
+        const result = s.results[task.name], active3 = s.active === task.name && s.enabled;
+        const phase = active3 ? "진행 중" : result ? "최근 결과" : s.enabled ? "대기" : "미실행";
+        name.style.color = active3 ? "#72e8bc" : "#e2e8f0";
         const line = result ? phase + " · " + result.status + (task.inspection ? "" : " · 확인 " + result.confirmed + "건 · 미확인 " + result.unconfirmed + "건") : phase;
         if (info.textContent !== line) info.textContent = line;
       }
@@ -78258,10 +78315,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       refresh();
     };
     const remove = installUserInterruption(document, {
-      active: () => api.state().enabled,
+      active: () => api.state().enabled || runner.state().enabled,
       stop: (e) => {
         if (!button2.contains(e.target)) {
-          api.stop("사용자 조작");
+          if (runner.state().enabled) runner.stop("사용자 조작");
+          else api.stop("사용자 조작");
           refresh();
         }
       }
@@ -78276,50 +78334,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         clearInterval(watch);
         unlearn();
         remove();
+        runner.stop("패널 종료");
         api.stop("패널 종료");
       }
     }, 500);
-    return root;
-  }
-  function veinMapPanel() {
-    const root = document.createElement("section");
-    const toggle = document.createElement("button"), info = document.createElement("div");
-    const task = globalThis.TOPWAR_VEIN_AUTO;
-    const runner = createService([task], () => rewardAutomationBusy() || globalThis.TOPWAR_AUTO_SERVICE?.state().enabled || globalThis.TOPWAR_GATHER_FACILITY?.state().running || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled || globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled);
-    toggle.type = "button";
-    toggle.style.cssText = "width:100%;border:0;border-radius:6px;color:white;padding:8px;font-weight:bold;cursor:pointer";
-    info.style.cssText = "color:#b9cadd;font-size:11px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere";
-    const render = () => {
-      const s = runner.state(), v = task.state();
-      toggle.textContent = "자동 초능력 광맥 " + (s.enabled ? "ON" : "OFF");
-      toggle.setAttribute("aria-pressed", String(s.enabled));
-      toggle.style.background = s.enabled ? "#a53030" : "#285b49";
-      info.textContent = "영역 보물찾기 " + (v.used ?? "?") + "/6 · 파견 " + v.count + " · 시간 부족 " + v.skipped + " · 미확인 " + v.unconfirmed + "\n" + v.message + (v.message.includes("아이콘 확인 대기") ? "\n광맥 아이콘을 직접 한 번 열고 목록을 닫은 뒤 다시 ON하세요.\n" + v.info : "");
-    };
-    toggle.onclick = () => {
-      if (runner.state().enabled) runner.stop();
-      else if (!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled) runner.start([task.name], { runOnce: true });
-      render();
-    };
-    root.append(toggle, info);
-    const remove = installUserInterruption(document, {
-      active: () => runner.state().enabled,
-      stop: (e) => {
-        if (!toggle.contains(e.target)) {
-          runner.stop("사용자 조작");
-          render();
-        }
-      }
-    });
-    const timer2 = setInterval(() => {
-      if (root.isConnected) render();
-      else {
-        clearInterval(timer2);
-        remove();
-        runner.stop("패널 종료");
-      }
-    }, 500);
-    render();
     return root;
   }
 
@@ -78551,162 +78569,6 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     };
     card.append(help, label, action, output);
     host.replaceChildren(card);
-  }
-
-  // src/features/gift-box/settings.js
-  function createGiftBoxSettings() {
-    const api = installGiftBoxAutomation();
-    const root = document.createElement("section");
-    root.className = "tw-gift-box-card";
-    root.innerHTML = `<style>
-    .tw-gift-box-card{padding:10px;border:1px solid #3b4d64;border-radius:10px;background:#182331;color:#e4edf8}
-    .tw-gift-box-card .tw-map-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-    .tw-gift-box-card .tw-map-title{font-size:13px;font-weight:700}
-    .tw-gift-box-card [data-toggle]{display:flex;align-items:center;gap:8px;min-width:76px;justify-content:center;padding:8px 12px;border:1px solid #536174;border-radius:20px;background:#2b3646;color:#b6c2d1;font-size:12px;font-weight:700;cursor:pointer}
-    .tw-gift-box-card [data-toggle]::before{content:'';width:10px;height:10px;border-radius:50%;background:currentColor}
-    .tw-gift-box-card [data-toggle][aria-pressed=true]{background:#174e3f;border-color:#49c69a;color:#8ce7bd}
-    .tw-gift-box-card [data-toggle]:focus-visible{outline:2px solid #8ce7bd;outline-offset:3px}
-    .tw-gift-box-card [data-status]{margin-top:10px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
-    .tw-gift-box-card .tw-map-counts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:#b5c5d9}
-    .tw-gift-box-card .tw-map-counts span{padding:4px 8px;background:#233248;border-radius:5px}
-    .tw-gift-box-card .tw-map-counts b{color:#edf6ff;font-variant-numeric:tabular-nums}
-    .tw-gift-box-card [hidden]{display:none!important}
-  </style><div class="tw-map-top"><span class="tw-map-title">자동 상자먹기</span><button type="button" data-toggle data-gift-box-toggle aria-label="자동 상자먹기" aria-pressed="false">OFF</button></div>
-    <div data-status aria-live="polite"></div>
-    <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
-    const button2 = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
-    const refresh = () => {
-      const s = api.state();
-      button2.textContent = s.enabled ? "ON" : "OFF";
-      button2.setAttribute("aria-pressed", String(s.enabled));
-      button2.title = s.enabled ? "자동 상자먹기 중지" : "자동 상자먹기 시작";
-      status.textContent = s.message === "꺼짐" ? "대기" : s.message;
-      root.querySelector("[data-count]").textContent = String(s.count);
-      root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
-      root.querySelector("[data-unknown]").textContent = String(s.unconfirmed || 0);
-      root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
-      root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
-    };
-    button2.addEventListener("click", () => {
-      api.state().enabled ? api.off() : api.on();
-      refresh();
-    });
-    refresh();
-    const timer2 = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer2);
-      else refresh();
-    }, 500);
-    return root;
-  }
-
-  // src/features/gather-facility/settings.js
-  function createGatherFacilitySettings() {
-    const api = installGatherFacility();
-    const root = document.createElement("section");
-    root.className = "tw-gather-facility";
-    root.innerHTML = `<style>
-    .tw-gather-facility [data-run]{display:block;width:100%;min-height:36px;padding:8px 12px;border:1px solid #398268;border-radius:8px;background:#285b49;color:#effff8;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
-    .tw-gather-facility [data-run]:hover{background:#32735b}
-    .tw-gather-facility [data-run][aria-pressed=true]{background:#922e36;border-color:#c3565e}
-    .tw-gather-facility [data-run][aria-pressed=true]:hover{background:#ab3740}
-    .tw-gather-facility [data-run]:focus-visible{outline:2px solid #8ce7bd;outline-offset:2px}
-    .tw-gather-facility [data-status]{margin-top:7px;color:#b5c5d9;font-size:11px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
-    .tw-gather-facility [hidden]{display:none!important}
-  </style>
-    <button type="button" data-run aria-pressed="false">자동채집 준비</button>
-    <div data-status role="status" aria-live="polite" hidden></div>`;
-    const button2 = root.querySelector("[data-run]"), status = root.querySelector("[data-status]");
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.hidden = true;
-    copy.textContent = "병력 슬롯 진단 복사";
-    copy.onclick = async () => {
-      const value = api.state().slotReport;
-      try {
-        await navigator.clipboard.writeText(value);
-        copy.textContent = "복사 완료";
-      } catch {
-        const field = document.createElement("textarea");
-        field.value = value;
-        root.append(field);
-        field.select();
-      }
-    };
-    root.append(copy);
-    button2.addEventListener("click", () => {
-      if (api.state().running) {
-        api.stop();
-        return;
-      }
-      void api.start();
-      refresh();
-    });
-    function refresh() {
-      const s = api.state();
-      copy.hidden = !s.slotReport;
-      button2.textContent = (s.running ? "중지" : "자동채집 시작") + " (" + (s.version || "구버전 중복 실행") + ")";
-      button2.setAttribute("aria-pressed", String(s.running));
-      const names = { 5: "석유", 7: "식량", 20: "오딘" };
-      const checked = s.facilityList?.checked ? "시설 명단 확인 완료 · " + (s.facilityList.types.length ? s.facilityList.types.map((type) => names[type]).join("·") + " 있음" : "기존 시설 없음") : "";
-      status.textContent = checked ? checked + "\n" + s.message : s.message;
-      if (!s.version) status.textContent = "구버전 채집 기능이 먼저 로드됐습니다. 올인원 UI와 Loader 중 하나만 켜세요.";
-      status.hidden = !!s.version && !s.running && s.message === "준비";
-    }
-    const timer2 = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer2);
-      else refresh();
-    }, 300);
-    refresh();
-    return root;
-  }
-
-  // src/features/titan-map/settings.js
-  function createTitanMapSettings() {
-    const api = installTitanMapAutomation();
-    const root = document.createElement("section");
-    root.className = "tw-titan-map-card";
-    root.innerHTML = `<style>
-    .tw-titan-map-card{padding:10px;border:1px solid #3b4d64;border-radius:10px;background:#182331;color:#e4edf8}
-    .tw-titan-map-card .tw-map-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-    .tw-titan-map-card .tw-map-title{font-size:13px;font-weight:700}
-    .tw-titan-map-card [data-toggle]{display:flex;align-items:center;gap:8px;min-width:76px;justify-content:center;padding:8px 12px;border:1px solid #536174;border-radius:20px;background:#2b3646;color:#b6c2d1;font-size:12px;font-weight:700;cursor:pointer}
-    .tw-titan-map-card [data-toggle]::before{content:'';width:10px;height:10px;border-radius:50%;background:currentColor}
-    .tw-titan-map-card [data-toggle][aria-pressed=true]{background:#174e3f;border-color:#49c69a;color:#8ce7bd}
-    .tw-titan-map-card [data-toggle]:focus-visible{outline:2px solid #8ce7bd;outline-offset:3px}
-    .tw-titan-map-card [data-status]{margin-top:10px;color:#b5c5d9;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
-    .tw-titan-map-card .tw-map-counts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:#b5c5d9}
-    .tw-titan-map-card .tw-map-counts span{padding:4px 8px;background:#233248;border-radius:5px}
-    .tw-titan-map-card .tw-map-counts b{color:#edf6ff;font-variant-numeric:tabular-nums}
-    .tw-titan-map-card [hidden]{display:none!important}
-  </style><div class="tw-map-top"><span class="tw-map-title">자동 지도먹기</span><button type="button" data-toggle data-titan-map-toggle aria-label="자동 지도먹기" aria-pressed="false">OFF</button></div>
-    <div data-status aria-live="polite"></div>
-    <div class="tw-map-counts"><span>수령 <b data-count>0</b></span><span data-waiting-wrap hidden>확인 중 <b data-waiting>0</b></span><span data-unknown-wrap hidden>미확인 <b data-unknown>0</b></span></div>`;
-    const button2 = root.querySelector("[data-toggle]"), status = root.querySelector("[data-status]");
-    const refresh = () => {
-      const s = api.state();
-      const service = globalThis.TOPWAR_AUTO_SERVICE?.state?.();
-      const managed = service?.enabled && service.selected?.includes("지도먹기");
-      button2.disabled = !!managed;
-      button2.textContent = managed ? s.enabled ? "통합 실행" : "통합 대기" : s.enabled ? "ON" : "OFF";
-      button2.setAttribute("aria-pressed", String(Boolean(managed || s.enabled)));
-      button2.title = managed ? "자동화 탭에서 중지" : s.enabled ? "자동 지도먹기 중지" : "자동 지도먹기 시작";
-      status.textContent = managed && !s.enabled ? "자동화 ON · " + (service.active ? service.active + " 진행 중" : service.message) + " · 자동화 탭에서 중지" : s.message === "꺼짐" ? "대기" : s.message;
-      root.querySelector("[data-count]").textContent = String(s.count);
-      root.querySelector("[data-waiting]").textContent = String(s.waiting || 0);
-      root.querySelector("[data-unknown]").textContent = String(s.unconfirmed || 0);
-      root.querySelector("[data-waiting-wrap]").hidden = !s.waiting;
-      root.querySelector("[data-unknown-wrap]").hidden = !s.unconfirmed;
-    };
-    button2.addEventListener("click", () => {
-      api.state().enabled ? api.off() : api.on();
-      refresh();
-    });
-    refresh();
-    const timer2 = setInterval(() => {
-      if (!root.isConnected) clearInterval(timer2);
-      else refresh();
-    }, 500);
-    return root;
   }
 
   // src/features/trucks/hero-filter.js
@@ -83372,7 +83234,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -83562,7 +83424,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     const originalChildren = [...body.children];
     const tabs = document.createElement("nav");
     tabs.id = "tw-all-tabs";
-    for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
+    for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["tools", "도구"], ["settings", "설정"]]) {
       const button2 = document.createElement("button");
       button2.dataset.tab = name;
       button2.textContent = label;
@@ -83578,15 +83440,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     settings.append(createQuickRewardDispatchSettings());
     settings.append(createFullScanSettings());
     const tools = createToolsPage();
-    const map = document.createElement("section");
-    map.className = "tw-all-page";
-    map.dataset.page = "map";
     const rewards = createRewardsPage();
     const automation = servicePanel(rewards.rewardTask);
-    map.append(createTitanMapSettings());
-    map.append(createGiftBoxSettings());
-    map.append(veinMapPanel());
-    map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
     for (const child of originalChildren) {
       if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
         survey.append(child);
@@ -83616,7 +83471,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       advanced.open = false;
       settings.append(advanced);
     }
-    body.replaceChildren(tabs, survey, automation, rewards, map, tools, settings);
+    body.replaceChildren(tabs, survey, automation, rewards, tools, settings);
     setTab(localStorage.getItem(TAB_KEY) || "survey");
     console.info("[TopWar All-in-One] existing components connected to unified UI");
     return true;

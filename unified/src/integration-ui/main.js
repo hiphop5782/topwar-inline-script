@@ -1,8 +1,5 @@
-import { servicePanel, veinMapPanel } from '../features/auto-service/panel.js';
+import { servicePanel } from '../features/auto-service/panel.js';
 import { mountAppearanceImages } from "./appearance-images.js";
-import { createGiftBoxSettings } from "../features/gift-box/settings.js";
-import { createGatherFacilitySettings } from "../features/gather-facility/settings.js";
-import { createTitanMapSettings } from "../features/titan-map/settings.js";
 import { mountTruckScannerTool, mountTruckItemFinderTool } from "../features/trucks/scanner.js";
 import { mountServerWarRankingTool } from "../features/server-war/ranking.js";
 import { installQuickRewardDispatch, createQuickRewardDispatchSettings } from "../features/quick-reward/index.js";
@@ -114,7 +111,7 @@ function addStyles() {
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }
-    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
+    #tw-all-tabs { position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-bottom:5px;background:rgba(24,24,24,.98); }
     #tw-all-tabs button { height:27px;border:0;border-radius:5px;background:#333;color:#aaa;font-size:10px;cursor:pointer; }
     #tw-all-tabs button[data-active="true"] { background:#2563eb;color:#fff;font-weight:700; }
     .tw-all-page[hidden] { display:none !important; }
@@ -316,7 +313,7 @@ function integrate(panel) {
   const originalChildren = [...body.children];
   const tabs = document.createElement("nav");
   tabs.id = "tw-all-tabs";
-  for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["map", "지도"], ["tools", "도구"], ["settings", "설정"]]) {
+  for (const [name, label] of [["survey", "조사"], ["automation", "자동화"], ["rewards", "보상"], ["tools", "도구"], ["settings", "설정"]]) {
     const button = document.createElement("button");
     button.dataset.tab = name;
     button.textContent = label;
@@ -333,15 +330,8 @@ function integrate(panel) {
   settings.append(createQuickRewardDispatchSettings());
   settings.append(createFullScanSettings());
   const tools = createToolsPage();
-  const map = document.createElement("section");
-  map.className = "tw-all-page";
-  map.dataset.page = "map";
   const rewards = createRewardsPage();
   const automation = servicePanel(rewards.rewardTask);
-  map.append(createTitanMapSettings());
-  map.append(createGiftBoxSettings());
-  map.append(veinMapPanel());
-  map.append(settingsGroup("자동채집", [createGatherFacilitySettings()]));
 
   for (const child of originalChildren) {
     if (!["tw26-advanced", "tw26-reward-tracker-actions"].includes(child.id)) {
@@ -373,7 +363,7 @@ function integrate(panel) {
     advanced.open = false;
     settings.append(advanced);
   }
-  body.replaceChildren(tabs, survey, automation, rewards, map, tools, settings);
+  body.replaceChildren(tabs, survey, automation, rewards, tools, settings);
   setTab(localStorage.getItem(TAB_KEY) || "survey");
   console.info("[TopWar All-in-One] existing components connected to unified UI");
   return true;
