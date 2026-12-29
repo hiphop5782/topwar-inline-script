@@ -76255,7 +76255,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 async function waitRadarContents(view,read,wait,state){
   let last='';
   for(let i=0;i<=40;i++){
-    if(view.reward||view.energy||view.energyPrompt)return view;
+    if(view.reward||view.energy||view.energyPrompt||view.supporting)return view;
     if(view.root){
       const key=[view.seconds!==null,view.empty,view.items.map(x=>x.id).join(','),
         view.actions.map(x=>x.kind).join(',')].join('/');
@@ -76641,7 +76641,8 @@ function inspectRadar(env) {
     const cost = Number(labels4.join("").match(/체력(\d+)소모/)?.[1]);
     const empty = labels4.some((t) => /^임무0개완료가능/.test(t));
     const claimCount = labels4.join("").match(/임무보상(\d+)개수령가능/)?.[1];
-    return {...radarMissionInfo(env,root,buttons,labels4),root,claimCount,energy,energyPrompt: !!label(/^체력회복$/), blocked, reward, notice, popup, diagnostic, actions, cost, empty };
+    const supporting=!!root && scope.some(n=>n.name==='btnhelping' || words(n).includes('지원중'));
+  return {...radarMissionInfo(env,root,buttons,labels4),supporting,root,claimCount,energy,energyPrompt: !!label(/^체력회복$/), blocked, reward, notice, popup, diagnostic, actions, cost, empty };
   }
   async function recover(p, guard, wait2, state, cost) {
     const id = (c2) => Number(c2?.ItemId ?? c2?._ItemId);
@@ -76787,6 +76788,18 @@ function inspectRadar(env) {
           await wait2(550);
           view = read3();
         view=await waitRadarContents(view,read3,wait2,state);
+        if(view.supporting&&!view.actions.some(x=>x.kind==='일괄 수령')){
+          state.message='일괄 지원 중 · 수령 버튼 대기';
+          for(let poll=0;poll<180;poll++){
+            await wait2(1000);
+            view=read3();
+            if(view.energy||view.energyPrompt||view.reward||view.actions.some(x=>x.kind==='일괄 수령'))break;
+          }
+          if(!view.energy&&!view.energyPrompt&&!view.reward&&!view.actions.some(x=>x.kind==='일괄 수령')){
+            state.unconfirmed++;
+            throw Error('일괄 지원 · 3분간 수령 버튼 미확인 · 재요청 안 함');
+          }
+        }
           if (view.reward) {
             await dismiss(view);
             continue;
@@ -76832,10 +76845,12 @@ function inspectRadar(env) {
           if (kind2 === "무료 신호 증강") boosted = true;
           state.message = kind2 + " 확인 중";
           press2(action);
-          let confirmed = false;
-          for (let i = 0; i < 24; i++) {
-            await wait2(250);
-            const next = read3();
+          let confirmed=false;
+        const support=kind2==='일괄 지원';
+        for(let i=0;i<(support?195:24);i++){
+          await wait2(support&&i>=20?1000:250);
+          const next=read3();
+          if(support&&next.supporting)state.message='일괄 지원 중 · 수령 버튼 대기';
             if (next.energy || next.energyPrompt) {
               if (kind2 !== "일괄 지원" || !next.energy || !next.root || next.root !== view.root)
                 throw Error("체력 회복 창 연결 미확인");
@@ -76869,8 +76884,17 @@ function inspectRadar(env) {
               }
               continue;
             }
-            if (!next.root || next.root !== view.root) continue;
-            const changed = kind2 === "일괄 지원" ? next.actions.some((x) => x.kind === "일괄 수령") : !next.actions.some((x) => x.kind === kind2);
+            if(!next.root)continue;
+          if(support){
+            if(!next.actions.some(x=>x.kind==='일괄 수령'))continue;
+            await wait2(350);
+            const stable=read3();
+            if(!stable.root||!stable.actions.some(x=>x.kind==='일괄 수령'))continue;
+            state.message='일괄 지원 완료 · 보상 '+(stable.claimCount?stable.claimCount+'개 ':'')+'수령 준비';
+            state.count++;confirmed=true;break;
+          }
+          if(next.root!==view.root)continue;
+          const changed=!next.actions.some(x=>x.kind===kind2);
             if (changed) {
               await wait2(350);
               const stable = read3();

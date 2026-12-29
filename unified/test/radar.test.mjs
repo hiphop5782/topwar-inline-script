@@ -415,3 +415,36 @@ test('fortress with two attack controls never dispatches and reports ambiguity',
   assert.deepEqual(f.clicks,['itemClick','taskClick']);
   assert.match(f.task.state().diagnostic,/일반 공격 2개/);
 });
+
+for(const resume of [false,true]){
+  test('delayed radar support waits for nine rewards without resending, resume='+resume,async()=>{
+    const {env,root,panel,button,clicks}=fixture();
+    const helping=button('btnhelping','onStartAllClick','지원중');
+    const timer=button('timer','noop','신규임무:00:35:42');
+    const start=button('btnhelp','onStartAllClick','일괄지원',()=>panel.children=[helping,timer]);
+    root.children=[panel];panel.name='RadarMainPrefabNew2';panel.children=resume?[helping,timer]:[start];
+    let elapsed=0,shown=false;
+    const task=createRadarTask(env,()=>false,async ms=>{
+      if(!panel.children.includes(helping)||shown)return;
+      elapsed+=ms;
+      if(elapsed>=15000){
+        shown=true;
+        const updated={...panel,children:[button('count','noop','임무보상9개수령가능'),
+          button('btnreward','onClickGetAllReward','일괄수령',()=>updated.children=[])]};
+        root.children=[updated];
+      }
+    });
+    await task.on();
+    assert.deepEqual(clicks,resume?['onClickGetAllReward']:['onStartAllClick','onClickGetAllReward']);
+    assert.equal(task.state().unconfirmed,0);
+  });
+}
+test('manual stop during support wait never claims or resends',async()=>{
+  const {env,root,panel,button,clicks}=fixture();root.children=[panel];
+  panel.children=[button('btnhelping','onStartAllClick','지원중')];
+  let elapsed=0;
+  const task=createRadarTask(env,()=>false,async ms=>{
+    if((elapsed+=ms)>8500)task.off('사용자 중지');
+  });
+  await task.on();assert.equal(task.state().message,'사용자 중지');assert.deepEqual(clicks,[]);
+});

@@ -86,7 +86,7 @@ function radarScreenNodes(env){
 async function waitRadarContents(view,read,wait,state){
   let last='';
   for(let i=0;i<=40;i++){
-    if(view.reward||view.energy||view.energyPrompt)return view;
+    if(view.reward||view.energy||view.energyPrompt||view.supporting)return view;
     if(view.root){
       const key=[view.seconds!==null,view.empty,view.items.map(x=>x.id).join(','),
         view.actions.map(x=>x.kind).join(',')].join('/');
@@ -472,7 +472,8 @@ export function inspectRadar(env){
   const cost=Number(labels.join('').match(/체력(\d+)소모/)?.[1]);
   const empty=labels.some(t=>/^임무0개완료가능/.test(t));
   const claimCount=labels.join('').match(/임무보상(\d+)개수령가능/)?.[1];
-  return {...radarMissionInfo(env,root,buttons,labels),root,claimCount,energy,energyPrompt:!!label(/^체력회복$/),blocked,reward,notice,popup,diagnostic,actions,cost,empty};
+  const supporting=!!root && scope.some(n=>n.name==='btnhelping' || words(n).includes('지원중'));
+  return {...radarMissionInfo(env,root,buttons,labels),supporting,root,claimCount,energy,energyPrompt:!!label(/^체력회복$/),blocked,reward,notice,popup,diagnostic,actions,cost,empty};
 }
 
 // Follow the existing BuyEnergyPanel protocol, restricted to owned small potions.
@@ -619,6 +620,18 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
         await wait(550);
         view=read();
         view=await waitRadarContents(view,read,wait,state);
+        if(view.supporting&&!view.actions.some(x=>x.kind==='일괄 수령')){
+          state.message='일괄 지원 중 · 수령 버튼 대기';
+          for(let poll=0;poll<180;poll++){
+            await wait(1000);
+            view=read();
+            if(view.energy||view.energyPrompt||view.reward||view.actions.some(x=>x.kind==='일괄 수령'))break;
+          }
+          if(!view.energy&&!view.energyPrompt&&!view.reward&&!view.actions.some(x=>x.kind==='일괄 수령')){
+            state.unconfirmed++;
+            throw Error('일괄 지원 · 3분간 수령 버튼 미확인 · 재요청 안 함');
+          }
+        }
         if(view.reward){await dismiss(view);continue;}
         if(!view.root)throw Error('레이더 화면 미확인');
         if(view.energy||view.energyPrompt)throw Error('체력 회복 창 확인 필요');
@@ -662,9 +675,11 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
         state.message=kind+' 확인 중';
         press(action);
         let confirmed=false;
-        for(let i=0;i<24;i++){
-          await wait(250);
+        const support=kind==='일괄 지원';
+        for(let i=0;i<(support?195:24);i++){
+          await wait(support&&i>=20?1000:250);
           const next=read();
+          if(support&&next.supporting)state.message='일괄 지원 중 · 수령 버튼 대기';
           if(next.energy||next.energyPrompt){
             if(kind!=='일괄 지원'||!next.energy||!next.root||next.root!==view.root)
               throw Error('체력 회복 창 연결 미확인');
@@ -695,9 +710,17 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
             }
             continue;
           }
-          if(!next.root || next.root!==view.root)continue;
-          const changed=kind==='일괄 지원'?next.actions.some(x=>x.kind==='일괄 수령'):
-            !next.actions.some(x=>x.kind===kind);
+          if(!next.root)continue;
+          if(support){
+            if(!next.actions.some(x=>x.kind==='일괄 수령'))continue;
+            await wait(350);
+            const stable=read();
+            if(!stable.root||!stable.actions.some(x=>x.kind==='일괄 수령'))continue;
+            state.message='일괄 지원 완료 · 보상 '+(stable.claimCount?stable.claimCount+'개 ':'')+'수령 준비';
+            state.count++;confirmed=true;break;
+          }
+          if(next.root!==view.root)continue;
+          const changed=!next.actions.some(x=>x.kind===kind);
           if(changed){
             await wait(350);
             const stable=read();
