@@ -160,8 +160,9 @@ test('installed automation stops on trusted input, ignores synthetic input and p
     cc: { director: { getScene: () => ({ name: 'NWorldMap', children: [] }) } },
     TOPWAR_NAV: { goto: async () => ({ ok: true }) } };
   const api = installTitanMapAutomation(env);
-  assert.equal(installTitanMapAutomation(env), api); assert.equal(listeners.size, 3);
-  for (const type of ['pointerdown', 'wheel', 'keydown']) {
+  assert.equal(installTitanMapAutomation(env), api); assert.equal(listeners.size, 2);
+  assert.equal(listeners.has("keydown"),false);
+  for (const type of ['pointerdown', 'wheel']) {
     api.on();
     listeners.get(type)({ type, key: 'Escape', isTrusted: false });
     assert.equal(api.state().enabled, true);
@@ -178,7 +179,6 @@ test('installed automation stops on trusted input, ignores synthetic input and p
     api.on();
     const target = { closest: selector => selector.split(', ').includes(control) };
     listeners.get('pointerdown')({ type: 'pointerdown', isTrusted: true, target });
-    listeners.get('keydown')({ type: 'keydown', key: 'Enter', isTrusted: true, target });
     assert.equal(api.state().enabled, true, `${control} must not stop collection`);
     listeners.get('pointerdown')({ type: 'pointerdown', isTrusted: true });
     assert.equal(api.state().enabled, false, 'game input must still stop collection');

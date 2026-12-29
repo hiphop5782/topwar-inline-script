@@ -8,18 +8,15 @@ test("real user input stops collection, synthetic game events do not", () => {
   const cleanup = installUserInterruption(target, { active: () => active, stop: () => { stops++; active = false; } });
   listeners.get("pointerdown")({ type:"pointerdown", isTrusted:false });
   assert.equal(stops, 0);
-  for (const type of ["pointerdown", "keydown"]) {
-    listeners.get(type)({ type, isTrusted:true, key:"Enter", target:{ closest: () => ({}) } });
-    assert.equal(stops, 0);
-  }
+  assert.equal(listeners.has("keydown"), false);
+  listeners.get("pointerdown")({ type:"pointerdown", isTrusted:true, target:{ closest: () => ({}) } });
+  assert.equal(stops, 0);
   listeners.get("pointerdown")({ type:"pointerdown", isTrusted:true });
   assert.equal(stops, 1);
   listeners.get("wheel")({ type:"wheel", isTrusted:true });
   assert.equal(stops, 1);
   active = true;
-  listeners.get("keydown")({ type:"keydown", isTrusted:true, key:"Shift" });
-  assert.equal(stops, 1);
-  listeners.get("keydown")({ type:"keydown", isTrusted:true, key:"Escape" });
+  listeners.get("wheel")({type:"wheel",isTrusted:true});
   assert.equal(stops, 2);
   cleanup(); assert.equal(listeners.size, 0);
 });

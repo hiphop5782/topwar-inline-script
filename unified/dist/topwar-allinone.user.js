@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.38
+// @version      0.3.39
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -76196,7 +76196,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.38", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.39", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -77426,15 +77426,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function installUserInterruption(target, { active: active2, stop }) {
     const interrupt = (event) => {
       if (!event.isTrusted || !active2()) return;
-      if (event.target?.closest?.("[data-automation-progress]") && (event.type !== "keydown" || ["Enter", " ", "Tab", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key) || (event.ctrlKey || event.metaKey) && ["c", "a"].includes(event.key?.toLowerCase()))) return;
-      if (event.target?.closest?.("#tw-all-tabs") && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
+      if (event.target?.closest?.("[data-automation-progress]")) return;
+      if (event.type === "pointerdown" && event.target?.closest?.("#tw-all-tabs")) return;
       if (event.type === "wheel" && event.target?.closest?.(".tw-all-page")) return;
-      const panelControl = event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header");
-      if (panelControl && (event.type === "pointerdown" || event.type === "keydown" && ["Enter", " ", "Tab"].includes(event.key))) return;
-      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLock"].includes(event.key)) return;
+      if (event.type === "pointerdown" && event.target?.closest?.("#tw-all-edge-handle, #tw26-slide-toggle, #tw26-header")) return;
       stop(event);
     };
-    const events = ["pointerdown", "wheel", "keydown"];
+    const events = ["pointerdown", "wheel"];
     for (const name of events) target.addEventListener(name, interrupt, { capture: true, passive: true });
     return () => {
       for (const name of events) target.removeEventListener(name, interrupt, true);

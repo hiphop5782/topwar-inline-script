@@ -440,13 +440,13 @@
   var interrupt = (e) => {
     if (e.isTrusted && api.state().enabled) api.off("사용자 조작으로 OFF");
   };
-  for (const type of ["pointerdown", "wheel", "keydown"]) document.addEventListener(type, interrupt, true);
+  for (const type of ["pointerdown", "wheel"]) document.addEventListener(type, interrupt, true);
   var timer = setInterval(refresh, 300);
   function destroy() {
     api.off("독립 UI 종료");
     clearInterval(timer);
     frame.remove();
-    for (const type of ["pointerdown", "wheel", "keydown"]) document.removeEventListener(type, interrupt, true);
+    for (const type of ["pointerdown", "wheel"]) document.removeEventListener(type, interrupt, true);
   }
   doc.getElementById("close").onclick = destroy;
   window.TOPWAR_TITAN_MAP_STANDALONE = { api, destroy };
