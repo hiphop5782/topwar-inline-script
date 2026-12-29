@@ -150,3 +150,54 @@ test('touch-only radar icon uses its current location',async()=>{
   await task.on();
   assert.deepEqual(clicks,[[0.2,0.8]]);
 });
+
+test('empty radar waits through 4:02, ignores paid boost and unidentified items, resumes support',async()=>{
+  const {root,panel,button,clicks,env}=fixture();
+  root.children=[panel];
+  const label=string=>({activeInHierarchy:true,name:'label',_components:[{string}]});
+  panel.children=[label('신규임무:00:04:02'),label('임무0개완료가능,체력0소모'),
+    button('scanBtn','scanClick','10 신호증강'),button('btnhelp','onStartAllClick','일괄지원'),
+    ...['3146','1099006','1099008'].map(id=>button(id,'itemClick',''))];
+  let cycle=0;
+  const task=createRadarTask(env,()=>false,async ms=>{
+    if(ms!==5000)return;
+    assert.equal(task.state().enabled,true);
+    assert.match(task.state().message,/00:04:02/);
+    if(++cycle===49)panel.children=[button('btnhelp','onStartAllClick','일괄지원',()=>{
+      panel.children=[button('btnreward','onClickGetAllReward','일괄수령',()=>panel.children=[])];
+    })];
+  });
+  await task.on();
+  assert.deepEqual(clicks,['onStartAllClick','onClickGetAllReward']);
+  assert.equal(task.state().count,2);
+});
+test('stop while waiting cannot restart on new mission',async()=>{
+  const {root,panel,button,clicks,env}=fixture();
+  root.children=[panel];panel.children=[button('timer','noop','신규임무:00:00:05')];
+  const task=createRadarTask(env,()=>false,async ms=>{
+    if(ms===5000){task.off();panel.children=[button('btnhelp','onStartAllClick','일괄지원')];}
+  });
+  await task.on();assert.deepEqual(clicks,[]);assert.equal(task.state().enabled,false);
+});
+test('only verified yellow item gets individual support',async()=>{
+  const {root,panel,button,clicks,task}=fixture();root.children=[panel];
+  const yellow=button('1099008','itemClick','',()=>{
+    root.children.push({name:'RadarDetailPanel',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],
+      children:[button('help','onHelpClick','지원',()=>{root.children=[panel];panel.children=[];})]});
+  });
+  yellow._components.push({spriteFrame:{name:'radar_yellow'}});
+  panel.children=[button('3146','itemClick',''),yellow];
+  await task.on();assert.deepEqual(clicks,['itemClick','onHelpClick']);assert.equal(task.state().count,1);
+});
+test('live detail diagnostic and no purchase on ambiguous yellow item',async()=>{
+  const {root,panel,button,clicks,task}=fixture();root.children=[panel];
+  const yellow=button('1099006','itemClick','',()=>{
+    root.children.push({name:'RadarDetailPanel',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],
+      children:[button('buy','buyReward','구매')]});
+  });
+  yellow._components.push({_data:{color:'yellow'}});
+  panel.children=[yellow];await task.on();assert.deepEqual(clicks,['itemClick']);
+  assert.match(task.diagnostic(),/buyReward/);
+  root.children[1].children=[button('go','onDispatch','출정')];
+  assert.match(task.diagnostic(),/onDispatch/);
+});

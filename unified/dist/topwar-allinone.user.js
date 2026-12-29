@@ -76330,7 +76330,87 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (top && top !== canvas) throw Error("레이더 아이콘이 다른 창에 가려짐");
     if (!env.TOPWAR.clickCanvasRatio(x, y)) throw Error("레이더 아이콘 클릭 미확인");
   }
-  function inspectRadar(env) {
+  function radarMissionInfo(env,root,buttons,labels) {
+  const clock=labels.join('').match(/신규임무[:：]?(\d{1,3}):([0-5]\d):([0-5]\d)/);
+  const seconds=clock ? +clock[1]*3600 + +clock[2]*60 + +clock[3] : null;
+  const items=[];
+  if(root) for(const x of buttons){
+    if(x.handler!=='itemClick'||!/^\d+$/.test(x.n.name))continue;
+    const hints=new Set();
+    for(const n of sceneNodes(env,x.n)){
+      const tint=n.color;
+      if(n===x.n && tint && tint.r>=235 && tint.g>=175 && tint.b<=60)hints.add('color=yellow');
+      for(const c of parts(n)){
+        if(c.spriteFrame?.name)hints.add(c.spriteFrame.name);
+        for(const d of [c,c._data,c.data,c._cfg,c.cfg,c._config]){
+          if(!d)continue;
+          for(const k of ['quality','color','rarity','grade','taskType','missionType','state']){
+            const v=d[k];
+            if(typeof v==='number'||typeof v==='string')hints.add(k+'='+String(v).slice(0,32));
+          }
+        }
+      }
+    }
+    const evidence=[...hints].join(' ');
+    const yellow=/yellow|노란|노랑|黄色|黃色|(?:color|quality|rarity)=#?ff(?:d700|ff00)\b/i.test(evidence)
+      && !/purple|blue|green|red[_-]?dot|회색|보라/i.test(evidence);
+    items.push({...x,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
+  }
+  return {seconds,items};
+}
+
+function radarLiveDiagnostic(env,previous){
+  try{
+    const view=inspectRadar(env), nodes=sceneNodes(env);
+    const dialogs=nodes.filter(n=>n!==view.root && (parts(n).some(c=>c.ownerDialogFrame) ||
+      /radar.*(?:detail|info|task|mission).*(?:panel|prefab|view|pop)/i.test(n.name)));
+    const lines=dialogs.slice(-3).reverse().map(n=>{
+      const list=sceneNodes(env,n);
+      return [identity(env,n),...list.map(v=>visibleButton(env,v)?.info),
+        ...list.flatMap(words).slice(0,24)].filter(Boolean).join('\n');
+    });
+    if(!view.root&&!lines.length)return previous;
+    return [...lines,...view.items.map(x=>x.summary),view.diagnostic,previous!==view.diagnostic?previous:''].filter(Boolean).join('\n').slice(0,1850);
+  }catch{return previous;}
+}
+
+async function runYellowRadar(env,item,wait,press,dismiss,state,main){
+  const before=new Set(sceneNodes(env));
+  state.message='노란 임무 '+item.id+' 상세 확인';
+  press(item);
+  let clicked=false;
+  for(let i=0;i<24;i++){
+    await wait(250);
+    const v=inspectRadar(env);
+    if(v.energy||v.energyPrompt)throw Error('노란 임무 체력 확인 필요');
+    if(v.reward){
+      await dismiss(v);
+      state.count++;
+      return;
+    }
+    const dialogs=sceneNodes(env).filter(n=>!before.has(n)&&n!==main&&(parts(n).some(c=>c.ownerDialogFrame)||/radar.*(?:detail|info|mission|task).*(?:panel|prefab|pop|view)/i.test(n.name)));
+    if(clicked&&!dialogs.length&&v.root===main&&!v.items.some(x=>x.id===item.id)&&i>=2){
+      state.count++;
+      return;
+    }
+    if(clicked||dialogs.length!==1)continue;
+    const dialog=dialogs[0], list=sceneNodes(env,dialog);
+    if(!/radar|레이더/i.test(identity(env,dialog)+' '+list.flatMap(words).join(' ')))continue;
+    const action=unique(list.map(n=>visibleButton(env,n)).filter(x=>x &&
+      /^(지원|임무지원|수령|보상수령|완료|임무완료)$/.test(x.labels.join('')) &&
+      /help|support|claim|reward|complete|finish/i.test(x.handler) &&
+      !/buy|pay|quick|instant|speed|purchase|attack|dispatch|march|battle|gem|diamond|advert|watchad|구매|유료|다이아|보석|광고|가속|즉시|출정|출격/i.test(x.key+' '+list.flatMap(words).join(' '))));
+    if(!action)continue;
+    state.message='노란 임무 '+item.id+' · '+action.labels.join('');
+    clicked=true;
+    press(action);
+  }
+  state.diagnostic=radarLiveDiagnostic(env,state.diagnostic);
+  if(clicked)state.unconfirmed++;
+  throw Error('노란 임무 '+item.id+' · '+(clicked?'결과 미확인':'상세 버튼 확인 필요')+' · 진단 복사');
+}
+
+function inspectRadar(env) {
     const nodes2 = sceneNodes(env);
     const textNodes = nodes2.filter((n) => words(n).length);
     const label = (re) => textNodes.find((n) => words(n).some((s) => re.test(s)));
@@ -76369,7 +76449,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const cost = Number(labels4.join("").match(/체력(\d+)소모/)?.[1]);
     const empty = labels4.some((t) => /^임무0개완료가능/.test(t));
     const claimCount = labels4.join("").match(/임무보상(\d+)개수령가능/)?.[1];
-    return { root, claimCount, energy, energyPrompt: !!label(/^체력회복$/), blocked, reward, notice, popup, diagnostic, actions, cost, empty };
+    return {...radarMissionInfo(env,root,buttons,labels4),root,claimCount,energy,energyPrompt: !!label(/^체력회복$/), blocked, reward, notice, popup, diagnostic, actions, cost, empty };
   }
   async function recover(p, guard, wait2, state, cost) {
     const id = (c2) => Number(c2?.ItemId ?? c2?._ItemId);
@@ -76495,7 +76575,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             if (read3().root) break;
           }
         }
-        for (let step = 0; step < 40; step++) {
+        const attempted=new Set();
+      let lastSeconds=null;
+      for(let step=0;step<40;step++){
           await wait2(550);
           view = read3();
           if (view.reward) {
@@ -76506,11 +76588,25 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (view.energy || view.energyPrompt) throw Error("체력 회복 창 확인 필요");
           const kinds = ["일괄 수령", ...!view.empty ? ["일괄 지원"] : [], ...!boosted ? ["무료 신호 증강"] : []];
           const kind2 = kinds.find((k) => view.actions.some((x) => x.kind === k));
-          if (!kind2) {
-            if (!view.actions.length && !view.empty && !state.count)
-              return off("일괄 버튼 미확인 · 진단 확인 필요");
-            return off("일괄 처리 대상 없음 · 노란 미션은 직접 진행");
+          if(!kind2){
+          const yellow=view.items.find(x=>x.yellow&&!attempted.has(x.id));
+          if(yellow){
+            attempted.add(yellow.id);
+            await runYellowRadar(env,yellow,wait2,press2,dismiss,state,view.root);
+            continue;
           }
+          if(view.seconds!==null){
+            if(lastSeconds!==null && view.seconds>lastSeconds+2)attempted.clear();
+            lastSeconds=view.seconds;
+            const hms=[Math.floor(view.seconds/3600),Math.floor(view.seconds/60)%60,view.seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+            state.message='신규 임무 대기 '+hms+(view.items.length?' · 아이콘 '+view.items.length+'개':'');
+            await wait2(Math.min(5000,Math.max(500,view.seconds*1000)));
+            step--;
+            continue;
+          }
+          if(!view.actions.length&&!view.empty&&!state.count)return off('일괄 버튼 미확인 · 진단 확인 필요');
+          return off('처리 가능한 임무 없음 · 신규 임무 시간 미확인');
+        }
           const action = unique(view.actions.filter((x) => x.kind === kind2));
           if (!action) throw Error(kind2 + " 버튼 중복");
           if (kind2 === "무료 신호 증강") boosted = true;
@@ -76575,7 +76671,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (id === generation) off(e.message);
       }
     }
-    return { name: "레이더", on, off, state: () => ({ ...state }) };
+    return {name:'레이더',on,off,diagnostic:()=>radarLiveDiagnostic(env,state.diagnostic),state: () => ({ ...state }) };
   }
 
   // src/features/auto-service/guild-help.js
@@ -78835,7 +78931,7 @@ function servicePanel(rewardTask) {
     radarCopy.style.cssText = copy.style.cssText;
     radarCopy.textContent = "레이더 진단 복사";
     radarCopy.onclick = async () => {
-      const r = radarTask.state(), value = (r.message + "\n" + r.diagnostic).slice(0, 2e3);
+      const r=radarTask.state(), value=(r.message+'\n'+radarTask.diagnostic()).slice(0,2000);
       try {
         await navigator.clipboard.writeText(value);
         radarCopy.textContent = "복사 완료";
@@ -78925,7 +79021,7 @@ function servicePanel(rewardTask) {
       if (!progress.open) return;
       const radar2 = radarTask.state();
       radarStatus.textContent = "레이더 · 버튼 처리 " + radar2.count + "건 · 소형 포션 " + radar2.potions + "개 · " + radar2.message;
-      radarCopy.hidden = !radar2.diagnostic;
+      radarCopy.hidden=false;
       if (radar2.enabled) radarCopy.textContent = "레이더 진단 복사";
       helpStatus.textContent = watching ? guildHelp.status() : "길드 지원 · OFF";
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;

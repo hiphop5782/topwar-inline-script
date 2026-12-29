@@ -229,7 +229,7 @@ export function servicePanel(rewardTask) {
   radarCopy.style.cssText=copy.style.cssText;
   radarCopy.textContent='레이더 진단 복사';
   radarCopy.onclick=async()=>{
-    const r=radarTask.state(), value=(r.message+'\n'+r.diagnostic).slice(0,2000);
+    const r=radarTask.state(), value=(r.message+'\n'+radarTask.diagnostic()).slice(0,2000);
     try{await navigator.clipboard.writeText(value);radarCopy.textContent='복사 완료';}
     catch{character.open=true;fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();}
   };
@@ -306,7 +306,7 @@ export function servicePanel(rewardTask) {
     if (!progress.open) return;
     const radar=radarTask.state();
     radarStatus.textContent='레이더 · 버튼 처리 '+radar.count+'건 · 소형 포션 '+radar.potions+'개 · '+radar.message;
-    radarCopy.hidden=!radar.diagnostic;
+    radarCopy.hidden=false;
     if(radar.enabled)radarCopy.textContent='레이더 진단 복사';
     helpStatus.textContent=watching?guildHelp.status():'길드 지원 · OFF';
     const message = s.message.includes('AuthorBtn') && monitor.marchSnapshot()
