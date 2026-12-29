@@ -85,7 +85,7 @@ export function servicePanel(rewardTask) {
     el.title=el===button?name:name+' '+(on?'ON':'OFF');
     el.setAttribute('aria-label',name);
     el.setAttribute('aria-pressed',String(on));
-    el.style.background=on?'#167344':'#a53030';
+    el.style.background=on?'#167344':'#60646b';
     el.style.color='white';
   }
   function smallButton(key){
@@ -270,7 +270,7 @@ export function servicePanel(rewardTask) {
     button.disabled=!s.enabled && selected>=0;
     controls.forEach(({name,toggle},i)=>{
       toggle.disabled=s.enabled || (selected>=0 && selected!==i);
-      paint(toggle,name,current===i);
+      paint(toggle,name,s.enabled ? current===i : selected===i);
       if(!s.enabled && selected===i && current!==i)toggle.title=name+' 대기 중 · 클릭하여 중지';
       toggle.style.opacity='1';
     });

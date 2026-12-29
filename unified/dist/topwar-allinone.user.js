@@ -78139,7 +78139,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!enabled || now() < retryAt) return;
       try {
         if (busy()) {
-          if (pending) off("다른 조사 실행으로 중지");
+          if (pending && sequential) off("다른 조사 실행으로 중지");
           else message = "다른 조사 종료 대기";
           return;
         }
@@ -78354,7 +78354,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (enabled) return;
         stale = 0;
         emptySince = null;
-        if (options.sequential) nextSearchAt = 0;
+        nextSearchAt = 0;
         sequential = !!options.sequential;
         yielding = false;
         closing = false;
@@ -78587,7 +78587,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       el.title = el === button2 ? name : name + " " + (on ? "ON" : "OFF");
       el.setAttribute("aria-label", name);
       el.setAttribute("aria-pressed", String(on));
-      el.style.background = on ? "#167344" : "#a53030";
+      el.style.background = on ? "#167344" : "#60646b";
       el.style.color = "white";
     }
     function smallButton(key) {
@@ -78801,7 +78801,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       button2.disabled = !s.enabled && selected >= 0;
       controls.forEach(({ name, toggle }, i) => {
         toggle.disabled = s.enabled || selected >= 0 && selected !== i;
-        paint(toggle, name, current === i);
+        paint(toggle, name, s.enabled ? current === i : selected === i);
         if (!s.enabled && selected === i && current !== i) toggle.title = name + " 대기 중 · 클릭하여 중지";
         toggle.style.opacity = "1";
       });

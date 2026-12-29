@@ -10,9 +10,10 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   let selected=[],enabled=false,current='지도먹기';
   const service={state:()=>({enabled,active:enabled?current:null,message:'테스트',results:{}}),
     start(names){selected=names;enabled=true},stop(){enabled=false}};
+  let idle=false;
   function mockTask(){
     let running=false;
-    return {state:()=>({enabled:running}),on(){running=true},off(){running=false}};
+    return {state:()=>({enabled:running,idle}),on(){running=true},off(){running=false}};
   }
   const gather=mockTask();
   const env={TOPWAR_GATHER_FACILITY:{state:()=>({running:gather.state().enabled,version:'0.3.38'}),start:gather.on,stop:gather.off},document:fake,setInterval:()=>0,TOPWAR_AUTO_SERVICE:service,
@@ -30,24 +31,34 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   const buttons=individual.children[1].children;
   assert.deepEqual(buttons.map(b=>b.textContent),['지도','상자','광맥','채집','레이더','길드지원']);
   const help=buttons[5];
-  assert.equal(help.style.background,'#a53030');
+  idle=true;
+  for(const btn of buttons.slice(0,2)){
+    btn.onclick();
+    individual.ontoggle();
+    assert.equal(btn.style.background,'#167344');
+    assert.match(btn.title,/대기 중/);
+    btn.onclick();
+    assert.equal(btn.style.background,'#60646b');
+  }
+  idle=false;
+  assert.equal(help.style.background,'#60646b');
   help.onclick();
   individual.ontoggle();
   assert.equal(help.style.background,'#167344');
   assert.equal(help.title,'길드지원 ON');
   help.onclick();
-  assert.equal(help.style.background,'#a53030');
+  assert.equal(help.style.background,'#60646b');
   help.onclick();
   assert.equal(toggle.disabled,false);
   buttons[0].onclick();
   assert.equal(buttons[0].style.background,'#167344');
   assert.equal(help.disabled,undefined);
-  assert.equal(help.style.background,'#a53030');
+  assert.equal(help.style.background,'#60646b');
   buttons[0].onclick();
   assert.equal(help.style.background,'#167344');
   buttons[0].onclick();
   help.onclick();
-  assert.equal(help.style.background,'#a53030');
+  assert.equal(help.style.background,'#60646b');
   assert.equal(buttons[1].disabled,true);
   assert.equal(toggle.disabled,true);
   buttons[0].onclick();
@@ -60,11 +71,11 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   for(const stage of [...selected,null]){
     current=stage;
     individual.ontoggle();
-    assert.equal(help.style.background,'#a53030');
+    assert.equal(help.style.background,'#60646b');
     assert.equal(buttons.filter(b=>b.style.background==='#167344').length,selected.slice(0,4).includes(stage)?1:0);
     buttons.slice(0,4).forEach((btn,index)=>{
       const live=stage===selected[index];
-      assert.equal(btn.style.background,live?'#167344':'#a53030');
+      assert.equal(btn.style.background,live?'#167344':'#60646b');
       if(live)assert.equal(btn.style.opacity,'1');
     });
   }
@@ -79,7 +90,7 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   assert.equal(enabled,true);
   assert.equal(details.children[3].children[1].textContent,'진행 중');
   toggle.onclick();assert.equal(enabled,false);
-  assert.equal(toggle.style.background,'#a53030');
+  assert.equal(toggle.style.background,'#60646b');
   assert.equal(help.title,'길드지원 OFF');
   const input=(isTrusted=true)=>listeners.forEach(fn=>fn({type:'pointerdown',isTrusted,target:{closest:()=>null}}));
   for(const i of [0,1,2,3]){
@@ -90,7 +101,7 @@ test('one switch starts ordered checks before city rewards; expanding status lea
     input();
     assert.equal(help.title,'길드지원 OFF');
     assert.equal(env.TOPWAR_VEIN_AUTO.state().enabled,false);
-    assert.equal(buttons[i].style.background,'#a53030');
+    assert.equal(buttons[i].style.background,'#60646b');
   }
   help.onclick();
   input();

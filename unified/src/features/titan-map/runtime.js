@@ -68,7 +68,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
     if (!enabled || now() < retryAt) return;
     try {
       if (busy()) {
-        if (pending) off('다른 조사 실행으로 중지');
+        if (pending && sequential) off('다른 조사 실행으로 중지');
         else message = '다른 조사 종료 대기';
         return;
       }
@@ -228,7 +228,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   }
   return {
     on(options = {}) { if (enabled) return;
-      stale=0;emptySince=null;if(options.sequential)nextSearchAt=0;sequential=!!options.sequential; yielding=false; closing=false; idle=false; env.TOPWAR_GIFT_BOX_AUTO?.off?.('지도먹기 시작으로 OFF'); enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
+      stale=0;emptySince=null;nextSearchAt=0;sequential=!!options.sequential; yielding=false; closing=false; idle=false; env.TOPWAR_GIFT_BOX_AUTO?.off?.('지도먹기 시작으로 OFF'); enabled = true; generation++; worldPrepared = false; cleanup.reset(); message = '월드맵·지도 확인 중'; timer = env.setInterval(tick, 200); tick(); },
     off, tick,
     state: () => ({ idle: enabled && idle, version: 4, enabled, message, count, waiting: receipts.size, unconfirmed,
       stage: navigation ? 'world' : pending?.stage || 'idle' })
