@@ -271,7 +271,7 @@ export function servicePanel(rewardTask) {
     slotCopy.hidden=!facilities.state().slotReport;
     if (!progress.open) return;
     const radar=radarTask.state();
-    radarStatus.textContent='레이더 · 버튼 처리 '+radar.count+'건 · '+radar.message;
+    radarStatus.textContent='레이더 · 버튼 처리 '+radar.count+'건 · 소형 포션 '+radar.potions+'개 · '+radar.message;
     radarCopy.hidden=!radar.diagnostic;
     if(radar.enabled)radarCopy.textContent='레이더 진단 복사';
     helpStatus.textContent=watching?guildHelp.status():'길드 지원 · OFF';

@@ -20,51 +20,92 @@ function visibleButton(env,n){
   const info=n.name+'/'+handler+' '+labels.join(' ').slice(0,50);
   return {n,b,handler,labels,key,info};
 }
+const words=n=>parts(n).map(c=>compact(c.string)).filter(Boolean);
+const unique=list=>list.length===1?list[0]:null;
+function parentOf(node,test){
+  for(let n=node;n;n=n.parent)if(test(n))return n;
+}
 export function inspectRadar(env){
   const nodes=sceneNodes(env);
-  const roots=nodes.filter(n=>{
-    const name=identity(env,n);
-    return radar.test(name) && /panel|popup|dialog|view|window|prefab|layer/i.test(name) &&
-      !/btn|button|item|cell|icon/i.test(name);
-  });
-  const title=nodes.find(n=>parts(n).some(c=>/^(레이더|레이더미션|레이더임무|radar|radarmissions)$/i.test(compact(c.string))));
-  if(!roots.length && title){
-    for(let n=title.parent;n;n=n.parent){
-      if(parts(n).some(c=>c.ownerDialogFrame)){roots.push(n);break;}
-    }
-  }
-  const modal=nodes.filter(n=>parts(n).some(c=>c.ownerDialogFrame) || /^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name));
-  const root=roots.find(n=>/detail|info|popup|dialog/i.test(identity(env,n)))||roots[0];
+  const textNodes=nodes.filter(n=>words(n).length);
+  const label=re=>textNodes.find(n=>words(n).some(s=>re.test(s)));
+  const energyNode=nodes.find(n=>n.getComponent?.('BuyEnergyPanel')?.ItemList);
+  const energy=energyNode?.getComponent('BuyEnergyPanel');
+  const dialogs=nodes.filter(n=>parts(n).some(c=>c.ownerDialogFrame) ||
+    /^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name));
+  const title=label(/^(레이더|레이더미션|레이더임무|radar|radarmissions)$/i);
+  const named=n=>/radar|leida/i.test(identity(env,n)) && /panel|view|window|prefab|layer/i.test(identity(env,n)) && !/item|button|btn|cell/i.test(n.name);
+  const root=parentOf(title,n=>named(n)||dialogs.includes(n)) || nodes.find(named) ||
+    (title && parentOf(title,n=>n.children?.length>1 && sceneNodes(env,n).some(c=>words(c).includes('신호증강'))));
   const scope=root?sceneNodes(env,root):nodes;
   const buttons=scope.map(n=>visibleButton(env,n)).filter(Boolean);
   const hints=buttons.filter(x=>root||radar.test(x.key)||/mission|task|leida/i.test(x.key));
-  if(!hints.length)hints.push(...buttons.slice(0,30).map(x=>({info:x.n.name+'/'+x.handler})));
-  const diagnostic=[...roots.map(n=>identity(env,n)),...modal.map(n=>identity(env,n)),
-    ...hints.map(x=>x.info),...scope.filter(n=>/radar|mission|task/i.test(n.name)).map(n=>identity(env,n))].join('\n').slice(0,1800);
-  const blocked=modal.some(n=>!roots.includes(n)) ||
-    (root && roots.some(n=>n!==root && !scope.includes(n) && !sceneNodes(env,n).includes(root)));
+  const diagnostic=[...dialogs.map(n=>identity(env,n)),root&&identity(env,root),
+    ...(hints.length?hints:buttons.slice(0,30)).map(x=>hints.length?x.info:x.n.name+'/'+x.handler),
+    ...scope.flatMap(words).filter(t=>/임무|신호증강|일괄|레이더|체력|무료/.test(t))].filter(Boolean).join('\n').slice(0,1800);
+  const notice=label(/클릭하여계속진행|터치하여계속진행/);
+  const reward=notice && label(/축하드립니다/);
+  const popup=reward && parentOf(notice,n=>dialogs.includes(n)||/reward|getitem|congratulat/i.test(identity(env,n)));
+  const blocked=dialogs.some(n=>n!==root&&n!==popup&&n!==energyNode);
   const actions=[];
   for(const x of buttons){
-    if(risky.test(x.key)||x.labels.some(s=>/^[0-9,]+$/.test(s)))continue;
     if(!root){
-      if(radar.test(x.key)&&/click|open|show|enter|radar/i.test(x.handler)&&!/upgrade|level|close|help|reward|claim|detail/i.test(x.key))
+      if(/radar|leida|레이더|雷达/i.test(x.key)&&/click|open|show|enter|radar/i.test(x.handler)&&
+        !risky.test(x.key)&&!/upgrade|level|close|help|reward|claim|detail/i.test(x.key))
         actions.push({...x,kind:'입장'});
       continue;
     }
-    if(x.labels.some(s=>/^(일괄수령|모두수령|수령|보상수령|받기|모두받기|claim|claimall|领取|一键领取)$/i.test(s))||
-       /(?:claim|receive)(?:all|reward)|getreward/i.test(x.handler))
-      actions.push({...x,kind:'수령'});
-    else if(x.labels.some(s=>/^(완료|미션완료|임무완료|complete|完成)$/i.test(s)) && /finish|complete|submit/i.test(x.handler))
-      actions.push({...x,kind:'완료'});
-    else if(/(?:mission|task|radar).*(?:item|point|detail)|(?:point|item).*radar/i.test(x.key) &&
-        /click|detail|select/i.test(x.handler))actions.push({...x,kind:'상세'});
+    if(/buy|purchase|attack|dispatch|march|battle|speedup|광고|구매|출정|출격|즉시|유료/i.test(x.key))continue;
+    const text=x.labels.join('');
+    if(text==='일괄수령')actions.push({...x,kind:'일괄 수령'});
+    if(text==='일괄지원')actions.push({...x,kind:'일괄 지원'});
+    if(/^(신호증강무료|무료신호증강)$/.test(text) && !/paid|pay|watchad|advert/i.test(x.handler))
+      actions.push({...x,kind:'무료 신호 증강'});
   }
-  return {root,blocked,diagnostic,actions};
+  const labels=scope.flatMap(words);
+  const cost=Number(labels.join('').match(/체력(\d+)소모/)?.[1]);
+  const empty=labels.some(t=>/^임무0개완료가능/.test(t));
+  return {root,energy,energyPrompt:!!label(/^체력회복$/),blocked,reward,notice,popup,diagnostic,actions,cost,empty};
+}
+
+// Follow the existing BuyEnergyPanel protocol, restricted to owned small potions.
+async function recover(p,guard,wait,state,cost){
+  const id=c=>Number(c?.ItemId??c?._ItemId);
+  const item=()=>p.ItemList.find(c=>id(c)===600001);
+  const count=c=>Number(c?.PropItem?._itemCount);
+  const owned=c=>id(c)===600001&&c.node?.activeInHierarchy!==false&&c.getShopItemType?.()===0&&count(c)>0;
+  const energy=()=>String(p.LabEnergy?.string||'').replace(/,/g,'').match(/(\d+)\s*\/\s*(\d+)/);
+  for(let i=0;i<20 && p._energyUpdate===false;i++)await wait(150);
+  guard();
+  p.SecondUpdate?.();
+  const before=energy(),c=item(),qty=count(c);
+  if(!before||p._energyUpdate===false||p._useItemLock||!owned(c)||!Number.isInteger(qty)||
+     +before[1]>=+before[2]||+before[1]>=cost||typeof p.OnCloseClick!=='function'||
+     typeof p.OnUserItemClick!=='function'||typeof p.UseItem!=='function')
+    throw Error('체력 또는 보유 소형 포션 확인 필요');
+  p.OnUserItemClick(600001);
+  guard();
+  const selected=p.ItemList[p.CurrItemIndex];
+  if(!owned(selected)||count(selected)!==qty||p.BtnUse?.active!==true||p._useItemLock)
+    throw Error('체력 포션(소) 선택 미확인');
+  p.UseItem();
+  state.potions++;
+  for(let i=0;i<50;i++){
+    await wait(160);
+    p.SecondUpdate?.();
+    const after=energy();
+    if(after&&+after[1]>+before[1]&&count(item())===qty-1){
+      guard();
+      p.OnCloseClick();
+      return;
+    }
+  }
+  throw Error('포션 수량 감소·체력 증가 미확인 · 추가 사용 중지');
 }
 
 export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms))){
   let generation=0;
-  const state={enabled:false,message:'대기',count:0,unconfirmed:0,diagnostic:''};
+  const state={enabled:false,message:'대기',count:0,potions:0,unconfirmed:0,diagnostic:''};
   function off(reason='중지'){
     generation++;
     state.enabled=false;
@@ -73,63 +114,119 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
   async function on(){
     if(state.enabled)return;
     const id=++generation;
-    Object.assign(state,{enabled:true,count:0,unconfirmed:0,message:'버튼 확인 중',diagnostic:''});
+    Object.assign(state,{enabled:true,count:0,potions:0,unconfirmed:0,message:'버튼 확인 중',diagnostic:''});
     const guard=()=>{
       if(id!==generation)throw Error('중지');
       if(busy())throw Error('다른 자동화 실행 중');
     };
+    async function wait(ms){await pause(ms);guard();}
     function read(){
       guard();
       const view=inspectRadar(env);
       if(view.diagnostic)state.diagnostic=view.diagnostic;
-      else if(!state.diagnostic)state.diagnostic='화면 '+(env.TOPWAR_NAV?.detect?.()?.state||'미확인')+' · 버튼 정보 없음';
       if(view.blocked)throw Error('다른 창 열림 · 중지');
       return view;
     }
-    const seen=new Set();
+    function press(action){
+      guard();
+      env.cc.Component.EventHandler.emitEvents(action.b.clickEvents,{target:action.n,currentTarget:action.n});
+    }
+    async function dismiss(view){
+      const popup=view.popup;
+      const close=popup && popup!==view.root && parts(popup).find(c=>c.ownerDialogFrame&&typeof c.close==='function');
+      const button=parentOf(view.notice,n=>n!==view.root && visibleButton(env,n)?.labels.some(t=>/계속진행/.test(t)));
+      if(close)close.close();
+      else if(button&&/close|continue|confirm|mask|okclick/i.test(visibleButton(env,button).handler))
+        press(visibleButton(env,button));
+      else if(popup && popup!==view.root && env.TOPWAR_NAV?.closeSalePanelByName &&
+        /reward|getitem|congratulat/i.test(popup.name))
+        await env.TOPWAR_NAV.closeSalePanelByName(popup.name,{timeout:2500});
+      else {
+        const box=view.notice.getBoundingBoxToWorld?.(),size=env.cc.view?.getVisibleSize?.();
+        const origin=env.cc.view?.getVisibleOrigin?.()||{x:0,y:0};
+        if(!box||!size||!view.notice.activeInHierarchy)throw Error('보상 창 닫기 미확인');
+        const x=(box.x+box.width/2-origin.x)/size.width;
+        const y=1-(box.y+box.height/2-origin.y)/size.height;
+        guard();
+        if(!(x>0&&x<1&&y>0&&y<1)||!env.TOPWAR?.clickCanvasRatio?.(x,y))
+          throw Error('보상 안내 클릭 미확인');
+      }
+      for(let i=0;i<15;i++){
+        await wait(200);
+        if(!read().reward)return;
+      }
+      throw Error('보상 창 종료 미확인');
+    }
     try{
-      let view=read();
-      if(!view.root && !view.actions.length && env.TOPWAR_NAV?.detect?.()?.state!=='WORLD'){
+      let view=read(),boosted=false;
+      if(!view.root&&!view.actions.length&&!view.energy&&!view.energyPrompt&&env.TOPWAR_NAV?.detect?.()?.state!=='WORLD'){
         state.message='월드 이동 중';
         const result=await env.TOPWAR_NAV?.goto?.('WORLD',{timeout:15000});
         guard();
         if(!result?.ok)throw Error('월드 이동 미확인');
-        await pause(500);
+        await wait(500);
         view=read();
       }
+      if(view.energy||view.energyPrompt)throw Error('기존 체력 회복 창 닫기 필요');
+      if(!view.root){
+        const entry=unique(view.actions);
+        if(!entry)throw Error('레이더 입구 '+view.actions.length+'개 · 직접 열고 다시 실행');
+        press(entry);
+        for(let i=0;i<24;i++){await wait(200);if(read().root)break;}
+      }
       for(let step=0;step<40;step++){
-        guard();
-        if(!view.root && (step || view.actions.length!==1))
-          throw Error(step?'레이더 화면 닫힘':'레이더 입구 '+view.actions.length+'개 · 직접 열고 다시 실행');
-        const action=['입장','수령','완료','상세'].map(kind=>view.actions.find(x=>x.kind===kind&&
-          (kind!=='상세'||!seen.has(x.n)))).find(Boolean);
-        if(!action)return off(state.count?'추가 처리 대상 미확인':'자동 처리 가능한 미션 미확인');
-        if(action.kind==='상세')seen.add(action.n);
-        const receipt=['수령','완료'].includes(action.kind);
-        state.message=action.kind+' 확인 중';
-        guard();
-        env.cc.Component.EventHandler.emitEvents(action.b.clickEvents,{target:action.n,currentTarget:action.n});
-        let changed=false;
-        for(let i=0;i<16;i++){
-          await pause(i===0?450:200);
+        await wait(550);
+        view=read();
+        if(!view.root)throw Error('레이더 화면 미확인');
+        if(view.energy||view.energyPrompt)throw Error('체력 회복 창 확인 필요');
+        if(view.reward){await dismiss(view);continue;}
+        const kinds=['일괄 수령',...(!view.empty?['일괄 지원']:[]),...(!boosted?['무료 신호 증강']:[])];
+        const kind=kinds.find(k=>view.actions.some(x=>x.kind===k));
+        if(!kind){
+          if(!view.actions.length && !view.empty && !state.count)
+            return off('일괄 버튼 미확인 · 진단 확인 필요');
+          return off('일괄 처리 대상 없음 · 노란 미션은 직접 진행');
+        }
+        const action=unique(view.actions.filter(x=>x.kind===kind));
+        if(!action)throw Error(kind+' 버튼 중복');
+        if(kind==='무료 신호 증강')boosted=true;
+        state.message=kind+' 확인 중';
+        press(action);
+        let confirmed=false;
+        for(let i=0;i<24;i++){
+          await wait(250);
           const next=read();
-          if(!next.root)continue;
-          if(action.kind==='입장' || (action.kind==='상세'?
-            next.root!==view.root || next.actions.some(x=>x.kind==='수령'||x.kind==='완료'):
-            !next.actions.some(x=>x.n===action.n&&x.kind===action.kind))){
-            await pause(300);
-            const stable=read();
-            if(!stable.root || (receipt&&stable.actions.some(x=>x.n===action.n&&x.kind===action.kind)))continue;
-            view=stable;
-            changed=true;
+          if(next.energy||next.energyPrompt){
+            if(kind!=='일괄 지원'||!next.energy||!next.root||next.root!==view.root)
+              throw Error('체력 회복 창 연결 미확인');
+            if(state.potions>=3)throw Error('소형 포션 3개 사용 · 체력 부족');
+            state.message='체력 포션(소) 사용 확인 중';
+            await recover(next.energy,guard,wait,state,view.cost);
+            for(let j=0;j<15;j++){await wait(200);if(!read().energy)break;}
+            confirmed=true;
             break;
           }
+          if(next.reward){
+            await dismiss(next);
+            if(kind==='일괄 수령'){
+              await wait(450);
+              if(read().actions.some(x=>x.kind===kind))throw Error('수령 상태 변경 미확인 · 반복 중지');
+              state.count++;confirmed=true;break;
+            }
+            continue;
+          }
+          if(!next.root || next.root!==view.root)continue;
+          const changed=kind==='일괄 지원'?next.actions.some(x=>x.kind==='일괄 수령'):
+            !next.actions.some(x=>x.kind===kind);
+          if(changed){
+            await wait(350);
+            const stable=read();
+            if(stable.reward)await dismiss(stable);
+            else if(!stable.root||stable.actions.some(x=>x.kind===kind))continue;
+            state.count++;confirmed=true;break;
+          }
         }
-        if(!changed){
-          if(receipt)state.unconfirmed++;
-          throw Error(action.kind+' 결과 미확인 · 반복 중지');
-        }
-        if(receipt)state.count++;
+        if(!confirmed){state.unconfirmed++;throw Error(kind+' 결과 미확인 · 반복 중지');}
       }
       off('점검 한도 도달');
     }catch(e){if(id===generation)off(e.message);}
