@@ -76095,7 +76095,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.36", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.37", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -78296,8 +78296,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const selected = states.findIndex((state) => state.enabled);
       const current = s.enabled ? controls.findIndex((c) => c.serviceName === s.active) : selected >= 0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
       const watching = helpEnabled();
-      const helping = watching && helpClicked === true && !(s.enabled ? s.active : current >= 0);
+      const helping = watching && (s.enabled ? !s.active && helpClicked === true : current < 0);
       paint(helpToggle, "길드지원", helping);
+      helpToggle.setAttribute("aria-pressed", String(watching));
       if (watching && !helping) helpToggle.title = "길드지원 감시 중 · 클릭하여 중지";
       button2.disabled = !s.enabled && selected >= 0;
       controls.forEach(({ name, toggle }, i) => {
