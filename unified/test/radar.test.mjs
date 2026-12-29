@@ -134,9 +134,9 @@ test('reward prompt without text title can be tapped on the real panel',async()=
   await task.on();
   assert.deepEqual(clicks,['onClickGetAllReward',[0.5,0.9]]);
 });
-test('unrelated dialog is not closed',async()=>{
+test('window without a close action blocks radar',async()=>{
   const {root,panel,clicks,task}=fixture();
-  root.children=[panel,{name:'other',activeInHierarchy:true,_components:[{ownerDialogFrame:{},close(){clicks.push('bad');}}]}];
+  root.children=[panel,{name:'other',activeInHierarchy:true,_components:[{ownerDialogFrame:{},confirm(){clicks.push('bad');}}]}];
   await task.on();
   assert.deepEqual(clicks,[]);
   assert.match(task.state().message,/다른 창/);
@@ -646,4 +646,87 @@ test('direct quick works without presets and busy selected troop falls back to q
     assert.equal(f.done(),true,f.task.state().message);
     assert.equal(f.clicks.filter(c=>c==='onClick').length,1);
   }
+});
+
+test('prefer exact radar HUD over event march cells and map objects, retry missed entry',async()=>{
+ const {root,panel,button,clicks,task}=fixture();let attempts=0;
+ root.children=[button('radarCell','btnClick',''),button('WorldRadarNode','onClick',''),
+   button('btnradar','onClick','',()=>{if(++attempts===2)root.children=[panel]})];
+ panel.children=[button('CLOSE','close','',()=>root.children=[]),button('timer','noop','신규임무:00:01:00')];
+ await task.on();assert.deepEqual(clicks,['onClick','onClick','close']);
+});
+test('close stacked panels before entering WORLD without pressing confirm',async()=>{
+ const {env,root,button,clicks,task}=fixture();let world=false;
+ env.TOPWAR_NAV={detect:()=>({state:world?'WORLD':'BASE'}),goto:async()=>{clicks.push('world');world=true;return {ok:true}}};
+ for(const name of ['ShopPanel','ConfirmPanel']){
+   const layer={name,activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],children:[
+     button('ok','buy',''),button('btnClose','onCloseClick','',()=>root.children=root.children.filter(n=>n!==layer))]};
+   root.children.push(layer);
+ }
+ await task.on();assert.deepEqual(clicks,['onCloseClick','onCloseClick','world','onRadarClick']);
+});
+function rewardIcon(f,id,state=4,dot=true){
+ const n=f.button(id,'itemClick','',()=>f.panel.children=f.panel.children.filter(x=>x!==n));
+ n._components.push({_data:{state}});
+ n.children=[{name:'dot',activeInHierarchy:dot,_components:[{spriteFrame:{name:'img_hongdian_firstChargeBenefitPanelNew'}}]}];
+ return n;
+}
+test('no batch claim: use only completed items with active red dots, then close',async()=>{
+ const f=fixture();const {panel,root,button,task,clicks}=f;root.children=[panel];
+ panel.children=[rewardIcon(f,'99',0),rewardIcon(f,'98',4,false),rewardIcon(f,'97'),rewardIcon(f,'96'),
+ button('CLOSE','close','',()=>root.children=[])];
+ await task.on();assert.deepEqual(clicks,['itemClick','itemClick','close']);
+ assert.equal(task.state().count,2);assert.deepEqual(panel.children.slice(0,2).map(x=>x.name),['99','98']);
+});
+test('batch support can lead to individual claims without btnreward',async()=>{
+ const f=fixture();const {panel,root,button,task,clicks}=f;root.children=[panel];
+ panel.children=[button('btnhelp','onStartAllClick','',()=>panel.children=[rewardIcon(f,'1099039')])];
+ await task.on();assert.deepEqual(clicks,['onStartAllClick','itemClick']);assert.equal(task.state().count,2);
+});
+test('free scan can stay free, changed list proves success and unchanged list does not block missions',async()=>{
+ for(const changed of [true,false]){
+  const f=fixture();const {panel,root,button,task,clicks}=f;root.children=[panel];
+  const mission=button('3145','itemClick','',()=>panel.children=[]);
+  mission._components.push({spriteFrame:{name:'radar_ring_task_2_old'}});
+  panel.children=[button('scanBtn','scanClick','무료 신호증강',()=>{if(changed)panel.children.push(button('1099006','itemClick',''));}),mission];
+  await task.on();assert.deepEqual(clicks,['scanClick','itemClick']);assert.equal(task.state().unconfirmed,changed?0:1);
+ }
+});
+test('scan checks active free marker and never clicks a priced control',async()=>{
+ for(const [text,free] of [['신호증강 (무료)',true],['Free',true],['10 신호증강',false],['무료 10',false],['',false]]){
+  const {panel,root,button,task,clicks}=fixture();root.children=[panel];
+  panel.children=[button('scanBtn','scanClick',text,()=>panel.children=[])];
+  await task.on();assert.deepEqual(clicks,free?['scanClick']:[]);
+ }
+});
+
+test('single claim waits for delayed reward mask and completion update',async()=>{
+ const f=fixture(),{root,panel,clicks,button,env}=f;
+ const item=rewardIcon(f,'1099045');
+ item.getComponent=()=>({clickEvents:[{handler:'itemClick',run(){}}]});
+ panel.children=[item];root.children=[panel];
+ let ticks=0;
+ const task=createRadarTask(env,()=>false,async ms=>{
+   if(ms===250&&clicks.includes('itemClick')&&++ticks===3)root.children.push({
+     name:'rewardOutPanel',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],
+     children:[button('closeNode','onMaskCloseClick','',()=>{root.children=[panel];panel.children=[];})]
+   });
+ });
+ await task.on();
+ assert.deepEqual(clicks,['itemClick','onMaskCloseClick']);assert.equal(task.state().count,1);
+});
+test('persistent dot without reward change never repeats or dispatches',async()=>{
+ const f=fixture();const item=rewardIcon(f,'1099006');
+ item.getComponent=()=>({clickEvents:[{handler:'itemClick',run(){}}]});
+ f.root.children=[f.panel];f.panel.children=[item];await f.task.on();
+ assert.deepEqual(f.clicks,['itemClick']);assert.equal(f.task.state().count,0);
+ assert.match(f.task.diagnostic(),/dot=1/);
+});
+test('free scan uses normal canvas tap when a verified control has geometry',async()=>{
+ const {root,panel,button,env,task,clicks}=fixture();
+ const scan=button('scanBtn','scanClick','무료 신호증강');
+ scan.getBoundingBoxToWorld=()=>({x:40,y:5,width:20,height:10});
+ env.cc.view={getVisibleSize:()=>({width:100,height:100})};
+ env.TOPWAR={clickCanvasRatio(x,y){clicks.push([x,y]);panel.children=[];return true;}};
+ root.children=[panel];panel.children=[scan];await task.on();assert.deepEqual(clicks,[[0.5,0.9]]);
 });
