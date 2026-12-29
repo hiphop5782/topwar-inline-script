@@ -395,3 +395,23 @@ test('fortress refuses a mislabeled or ambiguous attack even with event data 0',
     await f.task.on();assert.deepEqual(f.clicks,['itemClick','taskClick']);
   }
 });
+
+test('fortress attack survives extra dialog components and a combined stamina label',async()=>{
+  for(const combined of [false,true]){
+    const f=storyCase('암흑군단보루');
+    const attack=f.enemy.children[1];
+    if(combined)attack._components=[{string:'-10 공격'}];
+    else f.enemy.children.push({name:'WorldWidget',activeInHierarchy:true,children:[],_components:[{ownerDialogFrame:{}}]});
+    await f.task.on();
+    assert.equal(f.clicks.filter(x=>x==='onAttackNormalMonster').length,1,f.task.state().message);
+    assert.ok(!f.clicks.includes('onBtnClickAtack'));
+    assert.ok(f.done());
+  }
+});
+test('fortress with two attack controls never dispatches and reports ambiguity',async()=>{
+  const f=storyCase('암흑군단보루');
+  f.enemy.children.push({...f.enemy.children[1]});
+  await f.task.on();
+  assert.deepEqual(f.clicks,['itemClick','taskClick']);
+  assert.match(f.task.state().diagnostic,/일반 공격 2개/);
+});

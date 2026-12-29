@@ -76426,8 +76426,28 @@ function radarStorySnapshot(env,title,focus){
 function isFortAttack(x){
   if(x?.n.name!=='attackBtn'||x.handler!=='onAttackNormalMonster')return false;
   const event=x.b.clickEvents.find(e=>e.handler===x.handler);
-  return String(event?.customEventData)==='0' && x.labels.includes('공격') &&
-    x.labels.every(t=>t==='공격'||t==='-10');
+  return String(event?.customEventData)==='0' && /^(?:-10공격|공격-10|공격)$/.test(x.labels.join(''));
+}
+
+function findRadarFortAttack(env,all,before,state){
+  const forts=all.filter(n=>n.name==='NWorldMapAssemblyEnemyComponent'||
+    parts(n).some(c=>env.cc.js?.getClassName?.(c)==='NWorldMapAssemblyEnemyComponent'));
+  const matches=[];
+  let titled=0;
+  for(const owner of forts){
+    const scope=sceneNodes(env,owner);
+    if(!scope.flatMap(words).join('').includes('암흑군단보루'))continue;
+    titled++;
+    for(const n of scope){
+      if(n.name!=='attackBtn'||(before.has(n)&&before.has(owner)))continue;
+      const button=visibleButton(env,n);
+      if(isFortAttack(button))matches.push({...button,owner});
+    }
+  }
+  const hit=unique(matches);
+  const reason='보루 창 '+forts.length+'개 · 제목 일치 '+titled+'개 · 일반 공격 '+matches.length+'개';
+  state.diagnostic=reason+'\n'+radarStorySnapshot(env,'암흑군단보루',hit?.owner||unique(forts));
+  return hit;
 }
 
 async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
@@ -76485,6 +76505,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
     command=await poll(()=>{
       const all=nodes();
       if(all.includes(dialog))return;
+      if(title==='암흑군단보루')return findRadarFortAttack(env,all,before,state);
       const added=all.filter(n=>!before.has(n));
       const owners=added.filter(n=>/^(NWorldMapEnemy|NWorldMapAssemblyEnemyComponent|NWorldMap.*(?:Fort|Rescue|Stronghold))/.test(n.name) ||
         parts(n).some(c=>c.ownerDialogFrame||['NWorldMapEnemy','NWorldMapAssemblyEnemyComponent'].includes(env.cc.js?.getClassName?.(c))));
@@ -76494,11 +76515,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
       if(!owner||!(/Enemy|Rescue|Fort|Stronghold/i.test(identity(env,owner))||scope.flatMap(words).includes(title)))return;
       const names=scope.flatMap(words).join(' ');
       if(/암흑군단(?:잔재|보루)|구조임무/.test(names)&&!names.includes(title))return;
-      if(title==='암흑군단보루'){
-        if(!identity(env,owner).includes('NWorldMapAssemblyEnemyComponent')||!names.includes(title))return;
-        const hit=unique(scope.map(n=>visibleButton(env,n)).filter(isFortAttack));
-        return hit && {...hit,owner};
-      }
+
       const candidates=scope.map(n=>visibleButton(env,n)).filter(x=>{
         if(!x||/rally|assemble|gatherarmy|alliance|buy|pay|purchase|集结|집결|구매|광고|보석|다이아/i.test(x.key))return false;
         const text=x.labels.join(''), e=x.b.clickEvents.find(e=>e.handler===x.handler);
@@ -76526,9 +76543,8 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   if(initial.ids.size>=initial.max)throw Error('빈 대열 없음 · 추가 회수 안 함');
   if(!nodes().includes(command.n)||findDeployment())throw Error('공격 대상 변경');
   if(title==='암흑군단보루'){
-    const scope=sceneNodes(env,command.owner);
-    const live=unique(scope.map(n=>visibleButton(env,n)).filter(isFortAttack));
-    if(live?.n!==command.n||!scope.flatMap(words).includes(title))throw Error('보루 공격 버튼 변경 · 중지');
+    const live=findRadarFortAttack(env,nodes(),before,state);
+    if(live?.n!==command.n||live.owner!==command.owner)throw Error('보루 공격 버튼 변경 · 중지');
     command=live;
   }
   state.message=title+' · 일반 공격';
