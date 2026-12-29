@@ -92,10 +92,15 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   toggle.onclick();assert.equal(enabled,false);
   assert.equal(toggle.style.background,'#60646b');
   assert.equal(help.title,'길드지원 OFF');
-  const input=(isTrusted=true)=>listeners.forEach(fn=>fn({type:'pointerdown',isTrusted,target:{closest:()=>null}}));
+  const input=(isTrusted=true)=>listeners.forEach(fn=>fn({type:'pointerdown',isTrusted,target:{tagName:'CANVAS',closest:()=>null}}));
   for(const i of [0,1,2,3]){
     help.onclick();
     buttons[i].onclick();
+    if(i===0){
+      for(const fn of listeners)fn({type:'pointerdown',isTrusted:true,target:{tagName:'DIV',closest:()=>null}});
+      assert.equal(env.TOPWAR_TITAN_MAP_AUTO.state().enabled,true);
+      assert.match(individual.children[2].textContent,/ON/);
+    }
     input(false);
     assert.equal(buttons[i].style.background,'#167344');
     input();

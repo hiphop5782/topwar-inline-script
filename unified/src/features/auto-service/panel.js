@@ -21,7 +21,7 @@ export function servicePanel(rewardTask) {
   const unlearn=learnVeinIcon(globalThis);
   let sessionRole=null;
   const tasks = [
-    { name: '지도먹기', ...installTitanMapAutomation() },
+    { name: '지도먹기', ...installTitanMapAutomation(globalThis, true) },
     { name: '상자먹기', ...installGiftBoxAutomation(), timeout:150000 },
     vein,
     {...checkTask('채집',(signal,report)=>{
@@ -76,7 +76,9 @@ export function servicePanel(rewardTask) {
   label.textContent='개별 자동화';
   const grid=document.createElement('div');
   grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(55px,1fr));gap:4px;padding-bottom:10px';
-  individual.append(label,grid);
+  const mapStatus = document.createElement('div');
+    mapStatus.style.cssText='font-size:12px;color:#cbd5e1;padding-bottom:8px;overflow-wrap:anywhere';
+    individual.append(label, grid, mapStatus);
   root.append(button,individual,progress);
   const runner=createService([vein],()=>busy() || api.state().enabled ||
     tasks[0].state().enabled || tasks[1].state().enabled);
@@ -109,7 +111,7 @@ export function servicePanel(rewardTask) {
     const toggle=smallButton(key);
     toggle.onclick=()=>{
       if(api.state().enabled)return;
-      if(task.state().enabled)task.off();
+      if (task.state().enabled) task.off(task === tasks[0] ? '지도 버튼으로 중지' : undefined);
       else if(!controls.some(c=>c.task.state().enabled))task.on();
       refresh();
     };
@@ -274,7 +276,11 @@ export function servicePanel(rewardTask) {
       if(!s.enabled && selected===i && current!==i)toggle.title=name+' 대기 중 · 클릭하여 중지';
       toggle.style.opacity='1';
     });
-    slotCopy.hidden=!facilities.state().slotReport;
+    const mapState = states[0];
+      mapStatus.hidden = s.enabled || (!mapState.enabled && (!mapState.message || mapState.message === '꺼짐'));
+      const mapText = '지도 ' + (mapState.enabled ? 'ON' : 'OFF') + ' · ' + (mapState.message || '대기');
+      if (mapStatus.textContent !== mapText) mapStatus.textContent = mapText;
+      slotCopy.hidden=!facilities.state().slotReport;
     if (!progress.open) return;
     const radar=radarTask.state();
     radarStatus.textContent='레이더 · 버튼 처리 '+radar.count+'건 · 소형 포션 '+radar.potions+'개 · '+radar.message;
@@ -307,7 +313,14 @@ export function servicePanel(rewardTask) {
       controls.some(c=>c.task.state().enabled) || vein.state().enabled,
     stop: event => {
       if(button.contains(event.target) || event.target?.closest?.('#topwar-unified-control-panel-v26'))return;
-      const reason='게임 직접 조작 · 자동화 중지';
+        const standaloneMap = !api.state().enabled && tasks[0].state().enabled;
+        if (standaloneMap) {
+          const canvas = globalThis.cc?.game?.canvas || document.querySelector?.('#GameCanvas');
+          const hit = canvas ? event.target === canvas || event.composedPath?.().includes(canvas)
+            : event.target?.tagName === 'CANVAS';
+          if (!hit) return;
+        }
+      const reason = standaloneMap ? (event.type === 'wheel' ? '게임 화면 휠로 중지' : '게임 화면 클릭으로 중지') : '게임 직접 조작 · 자동화 중지';
       standaloneHelp=false;
       managedHelp=false;
       guildHelp.scan(false);

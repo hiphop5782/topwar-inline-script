@@ -235,11 +235,11 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   };
 }
 
-export function installTitanMapAutomation(env = globalThis) {
+export function installTitanMapAutomation(env = globalThis, panelHandlesInput = false) {
   if (env.TOPWAR_TITAN_MAP_AUTO) return env.TOPWAR_TITAN_MAP_AUTO;
   const api = createTitanMapAutomation(env);
   const target = env.document;
-  if (target?.addEventListener) installUserInterruption(target, {
+  if (!panelHandlesInput && target?.addEventListener) installUserInterruption(target, {
     active: () => api.state().enabled,
     stop: event => {
       // Let the toggle's click handler turn OFF itself, avoiding OFF -> ON on the same click.
