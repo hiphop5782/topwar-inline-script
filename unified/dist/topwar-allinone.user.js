@@ -78504,7 +78504,97 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   }
 
   // src/features/auto-service/panel.js
-  function servicePanel(rewardTask) {
+  function createRecallAll(env, nodes, blocked) {
+  let run = null, message = '', total = 0, returned = 0, sent = 0;
+  const now = () => env.Date.now();
+  function finish(reason) {
+    if (!run) return;
+    env.clearInterval(run.timer);
+    run = null;
+    message = reason;
+  }
+  function read() {
+    const ui = nodes(env).flatMap(n => n._components || [])
+      .find(c => c?.myMarchLabel && Array.isArray(c.cells));
+    const ratio = String(ui?.myMarchLabel?.string || '').match(/(\d+)\s*\/\s*(\d+)/);
+    if (!ratio || !+ratio[2]) return null;
+    const rows = new Map();
+    for (const c of ui.cells) {
+      if (!c?.node?.activeInHierarchy || !c._marchId) continue;
+      rows.set(String(c._marchId), c);
+    }
+    return rows.size === +ratio[1] ? rows : null;
+  }
+  function tick(r) {
+    if (r !== run) return;
+    try {
+      if (blocked()) return finish('다른 작업 감지 · 복귀 중지');
+      if (now() >= r.end) return finish(r.ids ? '귀환 확인 시간 초과' : '월드 대열 확인 실패');
+      if (r.moving) return;
+      const scene = env.TOPWAR_NAV?.detect?.()?.state;
+      if (scene && scene !== 'WORLD') { message = '월드 화면 대기'; return; }
+      const rows = read();
+      if (!rows) { message = '대열 목록 갱신 대기'; return; }
+      const key = JSON.stringify([...rows.keys()].sort());
+      if (key !== r.key) { r.key = key; return; }
+      if (!r.ids) {
+        r.ids = [...rows.keys()];
+        total = rows.size;
+        if (!total) return finish('출정 중인 대열 없음');
+        r.end = now() + 300000;
+      }
+      returned = r.ids.filter(id => !rows.has(id)).length;
+      if (returned === total) return finish('대상 대열 귀환 완료');
+      message = '귀환 확인 중';
+      for (const id of r.ids) {
+        const cell = rows.get(id);
+        if (!cell || r.handled.has(id)) continue;
+        let info;
+        try { info = cell.getMarchInfo?.(cell._marchId); } catch { continue; }
+        if (!info || String(cell._marchId) !== id) continue;
+        const sec = now() / 1000;
+        if ((info.returnStartTime > 0 && info.returnStartTime <= sec && info.returnArriveTime > sec)
+            || /귀환|복귀|return/i.test(String(info.status || info.state || ''))) {
+          r.handled.add(id);
+          continue;
+        }
+        if (typeof cell.sendRecallMarchToServer !== 'function') continue;
+        r.handled.add(id);
+        try {
+          const result = cell.sendRecallMarchToServer();
+          if (result !== false) sent++;
+          else r.failed++;
+          result?.catch?.(() => { r.failed++; });
+        } catch { r.failed++; }
+        break;
+      }
+      if (r.failed) message = '요청 오류 ' + r.failed + '건 · 귀환 확인 중';
+      else if (r.ids.some(id => rows.has(id) && !r.handled.has(id))) message = '복귀 요청 진행 중';
+    } catch (error) { finish('복귀 확인 실패 · ' + error.message); }
+  }
+  async function start() {
+    if (run) return;
+    total = returned = sent = 0;
+    if (blocked()) { message = '다른 자동화를 먼저 중지하세요'; return; }
+    const r = run = { handled:new Set(), failed:0, end:now()+20000, moving:true };
+    message = '월드 대열 확인 중';
+    r.timer = env.setInterval(() => tick(r), 600);
+    try {
+      const nav = env.TOPWAR_NAV;
+      if (nav?.detect?.()?.state !== 'WORLD' && nav?.goto) {
+        const result = await nav.goto('WORLD', {timeout:15000});
+        if (run !== r) return;
+        if (!result?.ok) return finish('월드 이동 실패');
+      }
+      r.moving = false;
+      tick(r);
+    } catch (error) { if (run === r) finish('월드 이동 실패 · ' + error.message); }
+  }
+  return { start, stop:() => finish('중지 · 이미 요청한 복귀는 유지'),
+    state:() => ({running:!!run, total, sent, returned, message:message +
+      (total ? ' · 요청 ' + sent + ' · 귀환 ' + returned + '/' + total + ' · 미확인 ' + (total-returned) : '')}) };
+}
+function servicePanel(rewardTask) {
     const log = globalThis.TOPWAR_FACILITY_901 ??= facilityLog();
     const facilities = installGatherFacility();
     const busy = () => rewardAutomationBusy() || facilities.state().running && !facilities.state().managed || globalThis.TOPWAR_MARCH_LIVE_TEST?.running;
@@ -78618,6 +78708,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       };
       return { name, serviceName, task, toggle };
     });
+    const recall = createRecallAll(globalThis, sceneNodes, () => busy() || api.state().enabled ||
+      controls.some(c => c.task.state().enabled) || !!rewardTask?.state?.().enabled);
+    const recallButton = document.createElement('button');
+    recallButton.type = 'button';
+    recallButton.dataset.recallAll = '';
+    recallButton.style.cssText = button2.style.cssText + ';margin-bottom:6px';
+    const recallStatus = document.createElement('div');
+    recallStatus.style.cssText = mapStatus.style.cssText;
+    recallStatus.setAttribute('role','status');
+    individual.append(recallButton, recallStatus);
+    recallButton.onclick = () => {
+      if (recall.state().running) recall.stop();
+      else recall.start();
+      refresh();
+    };
     const helpToggle = smallButton("guildHelpToggle");
     let standaloneHelp = false, managedHelp = true;
     const helpEnabled = () => api.state().enabled ? managedHelp : standaloneHelp;
@@ -78795,14 +78900,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const states = controls.map((c) => c.task.state());
       const selected = states.findIndex((state) => state.enabled);
       const current = s.enabled ? controls.findIndex((c) => c.serviceName === s.active) : selected >= 0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
+      const recallState = recall.state();
+      paint(recallButton, recallState.running ? '복귀 중지' : '모든 대열 복귀', recallState.running);
+      recallButton.disabled = !recallState.running && (s.enabled || selected >= 0);
+      recallStatus.hidden = !recallState.message;
+      if (recallStatus.textContent !== recallState.message) recallStatus.textContent = recallState.message;
       const watching = helpEnabled();
       const helping = watching && (s.enabled ? !s.active && helpClicked === true : current < 0);
       paint(helpToggle, "길드지원", helping);
       helpToggle.setAttribute("aria-pressed", String(watching));
       if (watching && !helping) helpToggle.title = "길드지원 감시 중 · 클릭하여 중지";
-      button2.disabled = !s.enabled && selected >= 0;
+      button2.disabled = recallState.running || !s.enabled && selected >= 0;
       controls.forEach(({ name, toggle }, i) => {
-        toggle.disabled = s.enabled || selected >= 0 && selected !== i;
+        toggle.disabled = recallState.running || s.enabled || selected >= 0 && selected !== i;
         paint(toggle, name, s.enabled ? current === i : selected === i);
         if (!s.enabled && selected === i && current !== i) toggle.title = name + " 대기 중 · 클릭하여 중지";
         toggle.style.opacity = "1";
@@ -78838,11 +78948,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       refresh();
     };
     const remove = installUserInterruption(document.defaultView || document, {
-      active: () => standaloneHelp || api.state().enabled || runner.state().enabled || controls.some((c) => c.task.state().enabled) || vein.state().enabled,
+      active: () => recall.state().running || standaloneHelp || api.state().enabled || runner.state().enabled || controls.some((c) => c.task.state().enabled) || vein.state().enabled,
       stop: (event) => {
         if (button2.contains(event.target) || event.target?.closest?.("#topwar-unified-control-panel-v26")) return;
         const standaloneMap = !api.state().enabled && tasks[0].state().enabled;
-        if (standaloneMap) {
+        if (standaloneMap || recall.state().running) {
           const canvas = globalThis.cc?.game?.canvas || document.querySelector?.('#GameCanvas');
           const hit = canvas ? event.target === canvas || event.composedPath?.().includes(canvas)
             : event.target?.tagName === 'CANVAS';
@@ -78851,6 +78961,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         const reason = standaloneMap ? (event.type === 'wheel' ? '게임 화면 휠로 중지' : '게임 화면 클릭으로 중지') : '게임 직접 조작 · 자동화 중지';
         standaloneHelp = false;
         managedHelp = false;
+        recall.stop();
         guildHelp.scan(false);
         if (radarTask.state().enabled) radarTask.off(reason);
         if (facilities.state().running) facilities.stop(reason);
@@ -78865,11 +78976,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     refresh();
     const id = setInterval(() => {
       if (root.isConnected) {
-        refresh(guildHelp.scan(helpEnabled()));
+        refresh(guildHelp.scan(!recall.state().running && helpEnabled()));
         if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot();
       } else {
         clearInterval(id);
-        clearInterval(watch);
+        clearInterval(watch); recall.stop();
         unlearn();
         remove();
         radarTask.off("패널 종료");

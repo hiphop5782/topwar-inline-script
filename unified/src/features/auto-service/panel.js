@@ -1,3 +1,5 @@
+import {createRecallAll} from './recall-all.js';
+import {sceneNodes} from '../gather-facility/runtime.js';
 import {createRadarTask} from './radar.js';
 import {createGuildHelp} from './guild-help.js';
 import {facilityLog} from '../gather-facility/odin.js';
@@ -118,7 +120,22 @@ export function servicePanel(rewardTask) {
 
     return {name,serviceName,task,toggle};
   });
-  const helpToggle=smallButton('guildHelpToggle');
+  const recall = createRecallAll(globalThis, sceneNodes, () => busy() || api.state().enabled ||
+      controls.some(c => c.task.state().enabled) || !!rewardTask?.state?.().enabled);
+    const recallButton = document.createElement('button');
+    recallButton.type = 'button';
+    recallButton.dataset.recallAll = '';
+    recallButton.style.cssText = button.style.cssText + ';margin-bottom:6px';
+    const recallStatus = document.createElement('div');
+    recallStatus.style.cssText = mapStatus.style.cssText;
+    recallStatus.setAttribute('role','status');
+    individual.append(recallButton, recallStatus);
+    recallButton.onclick = () => {
+      if (recall.state().running) recall.stop();
+      else recall.start();
+      refresh();
+    };
+    const helpToggle =smallButton('guildHelpToggle');
   let standaloneHelp=false, managedHelp=true;
   const helpEnabled=()=>api.state().enabled?managedHelp:standaloneHelp;
   helpToggle.onclick=()=>{
@@ -264,14 +281,19 @@ export function servicePanel(rewardTask) {
     const selected=states.findIndex(state=>state.enabled);
     const current=s.enabled ? controls.findIndex(c=>c.serviceName===s.active)
       : selected>=0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
-    const watching=helpEnabled();
+    const recallState = recall.state();
+      paint(recallButton, recallState.running ? '복귀 중지' : '모든 대열 복귀', recallState.running);
+      recallButton.disabled = !recallState.running && (s.enabled || selected >= 0);
+      recallStatus.hidden = !recallState.message;
+      if (recallStatus.textContent !== recallState.message) recallStatus.textContent = recallState.message;
+      const watching = helpEnabled();
     const helping=watching && (s.enabled ? !s.active && helpClicked===true : current<0);
     paint(helpToggle,'길드지원',helping);
     helpToggle.setAttribute('aria-pressed',String(watching));
     if(watching && !helping)helpToggle.title='길드지원 감시 중 · 클릭하여 중지';
-    button.disabled=!s.enabled && selected>=0;
+    button.disabled=recallState.running || !s.enabled && selected>=0;
     controls.forEach(({name,toggle},i)=>{
-      toggle.disabled=s.enabled || (selected>=0 && selected!==i);
+      toggle.disabled=recallState.running || s.enabled || (selected>=0 && selected!==i);
       paint(toggle,name,s.enabled ? current===i : selected===i);
       if(!s.enabled && selected===i && current!==i)toggle.title=name+' 대기 중 · 클릭하여 중지';
       toggle.style.opacity='1';
@@ -309,12 +331,12 @@ export function servicePanel(rewardTask) {
   };
   // Capture game input before the canvas can consume it.
   const remove = installUserInterruption(document.defaultView || document, {
-    active: () => standaloneHelp || api.state().enabled || runner.state().enabled ||
+    active: () => recall.state().running || standaloneHelp || api.state().enabled || runner.state().enabled ||
       controls.some(c=>c.task.state().enabled) || vein.state().enabled,
     stop: event => {
       if(button.contains(event.target) || event.target?.closest?.('#topwar-unified-control-panel-v26'))return;
         const standaloneMap = !api.state().enabled && tasks[0].state().enabled;
-        if (standaloneMap) {
+        if (standaloneMap || recall.state().running) {
           const canvas = globalThis.cc?.game?.canvas || document.querySelector?.('#GameCanvas');
           const hit = canvas ? event.target === canvas || event.composedPath?.().includes(canvas)
             : event.target?.tagName === 'CANVAS';
@@ -323,7 +345,8 @@ export function servicePanel(rewardTask) {
       const reason = standaloneMap ? (event.type === 'wheel' ? '게임 화면 휠로 중지' : '게임 화면 클릭으로 중지') : '게임 직접 조작 · 자동화 중지';
       standaloneHelp=false;
       managedHelp=false;
-      guildHelp.scan(false);
+      recall.stop();
+        guildHelp.scan(false);
       if(radarTask.state().enabled)radarTask.off(reason);
       if(facilities.state().running)facilities.stop(reason);
       if(api.state().enabled)api.stop(reason);
@@ -336,8 +359,8 @@ export function servicePanel(rewardTask) {
   });
   refresh();
   const id = setInterval(() => {
-    if (root.isConnected) { refresh(guildHelp.scan(helpEnabled())); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
-    else { clearInterval(id); clearInterval(watch); unlearn(); remove(); radarTask.off('패널 종료'); runner.stop('패널 종료'); api.stop('패널 종료'); }
+    if (root.isConnected) { refresh(guildHelp.scan(!recall.state().running && helpEnabled())); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
+    else { clearInterval(id); clearInterval(watch); recall.stop(); unlearn(); remove(); radarTask.off('패널 종료'); runner.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
   return root;
 }

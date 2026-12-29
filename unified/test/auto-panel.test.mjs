@@ -30,6 +30,14 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   assert.equal(individual.open,false);
   const buttons=individual.children[1].children;
   assert.deepEqual(buttons.map(b=>b.textContent),['지도','상자','광맥','채집','레이더','길드지원']);
+  const recall=individual.children[3];
+  assert.equal(recall.textContent,'모든 대열 복귀');
+  recall.onclick();
+  assert.equal(recall.textContent,'복귀 중지');
+  assert.equal(toggle.disabled,true);
+  assert.equal(buttons[0].disabled,true);
+  recall.onclick();
+  assert.equal(toggle.disabled,false);
   const help=buttons[5];
   idle=true;
   for(const btn of buttons.slice(0,2)){
