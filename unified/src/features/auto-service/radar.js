@@ -351,31 +351,31 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   check();
   if(findDeployment()!==panel)throw Error('출전 편성창 변경');
   snapshot(panel.node);
-  const slotHints=panel.presetMarchBtnList?.find(n=>Number(n.name)===6);
-  if(slotHints)state.diagnostic=('7번 · '+sceneNodes(env,slotHints).map(n=>n.name+' '+words(n).join(' ')).join(' / ').slice(0,350)+'\n'+state.diagnostic).slice(0,1750);
-  const preset=panel.presetMarchBtnList?.find(n=>Number(n.name)===6);
-  if(!preset)throw Error('7번 부대 버튼 미확인');
+  const choice=state.troop, directQuick=choice==='quick', index=directQuick?null:choice-1;
+  const preset=directQuick?null:unique((panel.presetMarchBtnList||[]).filter(n=>n?.name===String(index)));
+  if(!directQuick&&!preset)throw Error(choice+'번 부대 버튼 미확인');
+  if(preset)state.diagnostic=(choice+'번 · '+sceneNodes(env,preset).map(n=>n.name+' '+words(n).join(' ')).join(' / ').slice(0,350)+'\n'+state.diagnostic).slice(0,1750);
   const inUse=()=>sceneNodes(env,preset).some(n=>
     /^(inUse|using|used|marching|isMarch|inMarch|deployed)(Node|Icon|Tip|Flag)?$/i.test(n.name)||
     parts(n).some(c=>c.isMarching===true||c.inUse===true)||
     words(n).some(w=>/사용중|출정중|출전중|행군중|파견중|inuse|marching/i.test(w)));
-  const occupied=()=>inUse()||[...initial.ids.values()].some(m=>Number(m?._PresetMarchNum)===6);
+  const occupied=()=>directQuick||inUse()||[...initial.ids.values()].some(m=>m?._PresetMarchNum!=null&&m._PresetMarchNum!==''&&Number(m._PresetMarchNum)===index);
   const ready=()=>panel.getBattleParams?.()?.armyListNew?.some(u=>Number(u.armyNum)>0);
   const verify=()=>{
     check();
     if(findDeployment()!==panel)throw Error('출전 편성창 변경');
   };
   verify();
-  if(!occupied()&&Number(panel._PresetMarchNum)!==6){
+  if(!occupied()&&String(panel._PresetMarchNum)!==String(index)){
     const target=preset.getChildByName?.('normal');
-    if(!target?.activeInHierarchy||typeof panel.onPresetMarchBtnClick!=='function')throw Error('7번 부대 상태 미확인');
-    state.message=title+' · 7번 부대 선택';
+    if(!target?.activeInHierarchy||typeof panel.onPresetMarchBtnClick!=='function')throw Error(choice+'번 부대 상태 미확인');
+    state.message=title+' · '+choice+'번 부대 선택';
     panel.onPresetMarchBtnClick({target});
     await wait(1100);
     verify();
   }
   const quick=occupied();
-  if(!quick&&Number(panel._PresetMarchNum)!==6)throw Error('7번 부대 선택 미확인');
+  if(!quick&&String(panel._PresetMarchNum)!==String(index))throw Error(choice+'번 부대 선택 미확인');
   const baseline=radarMarchList(env)||initial;
   if(baseline.ids.size>=baseline.max)throw Error('출전 대열 부족');
   const fresh=()=>{
@@ -388,7 +388,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   story.add(title);
   let id;
   if(quick){
-    state.message=title+' · 7번 사용 중 · 빠른 출전';
+    state.message=title+(directQuick?' · 빠른 출전':' · '+choice+'번 사용 중 · 빠른 출전');
     const btn=unique(sceneNodes(env,panel.node).map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='quickArmyNode'&&x.handler==='onClick'));
     if(!btn)throw Error('빠른 출전 버튼 미확인');
     await paid(btn,()=>{verify();return !fresh()&&occupied();});
@@ -398,7 +398,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   if(!id&&findDeployment()===panel){
     verify();
     const fight=panel.fightNode?.activeInHierarchy && visibleButton(env,panel.fightNode);
-    if(!ready()||(!quick&&(Number(panel._PresetMarchNum)!==6||occupied()))||fight?.handler!=='StartFight')throw Error('편성 또는 출전 버튼 미확인');
+    if(!ready()||(!quick&&(String(panel._PresetMarchNum)!==String(index)||occupied()))||fight?.handler!=='StartFight')throw Error('편성 또는 출전 버튼 미확인');
     id=fresh();
     if(!id)await paid(fight,()=>{verify();return !fresh()&&ready();});
   }
@@ -643,7 +643,7 @@ async function recover(p,guard,wait,state,cost){
 
 export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),autoRefill=()=>false){
   let generation=0;
-  const state={enabled:false,message:'대기',count:0,potions:0,unconfirmed:0,diagnostic:''};
+  const state={troop:7,enabled:false,message:'대기',count:0,potions:0,unconfirmed:0,diagnostic:''};
   function off(reason='중지'){
     generation++;
     state.enabled=false;
@@ -908,5 +908,9 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
       off('점검 한도 도달');
     }catch(e){if(id===generation)off(e.message);}
   }
-  return {name:'레이더',on,off,diagnostic:()=>radarLiveDiagnostic(env,state.diagnostic),state:()=>({...state})};
+  function selectTroop(value){
+    if(value!=='quick'&&(!Number.isInteger(value)||value<1||value>8))throw Error('부대 선택 범위 오류');
+    state.troop=value;
+  }
+  return {name:'레이더',on,off,selectTroop,diagnostic:()=>radarLiveDiagnostic(env,state.diagnostic),state:()=>({...state})};
 }

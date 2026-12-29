@@ -623,3 +623,29 @@ test('unrecognized battle container, extra battle or confirmation prevents launc
     assert.equal(f.done(),false);
   }
 });
+
+test('radar maps troop buttons 1 through 8 to zero-based presets',async()=>{
+  for(let i=1;i<=8;i++){
+    const f=storyCase('암흑군단보루');
+    const p=f.battle._components[0];
+    p.presetMarchBtnList[0].name=String(i-1);
+    p._PresetMarchNum=null;
+    p.onPresetMarchBtnClick=()=>{p._PresetMarchNum=i-1;};
+    f.task.selectTroop(i);
+    await f.task.on();
+    assert.equal(f.done(),true,f.task.state().message);
+    assert.equal(f.clicks.includes('onClick'),false);
+  }
+});
+test('direct quick works without presets and busy selected troop falls back to quick',async()=>{
+  for(const value of ['quick',3]){
+    const f=storyCase('암흑군단보루','quick');
+    const p=f.battle._components[0];
+    if(value==='quick')p.presetMarchBtnList=[];
+    else p.presetMarchBtnList[0].name='2';
+    f.task.selectTroop(value);
+    await f.task.on();
+    assert.equal(f.done(),true,f.task.state().message);
+    assert.equal(f.clicks.filter(c=>c==='onClick').length,1);
+  }
+});

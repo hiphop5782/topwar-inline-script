@@ -76160,7 +76160,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.46", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.47", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -76523,31 +76523,31 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   check();
   if(findDeployment()!==panel)throw Error('출전 편성창 변경');
   snapshot(panel.node);
-  const slotHints=panel.presetMarchBtnList?.find(n=>Number(n.name)===6);
-  if(slotHints)state.diagnostic=('7번 · '+sceneNodes(env,slotHints).map(n=>n.name+' '+words(n).join(' ')).join(' / ').slice(0,350)+'\n'+state.diagnostic).slice(0,1750);
-  const preset=panel.presetMarchBtnList?.find(n=>Number(n.name)===6);
-  if(!preset)throw Error('7번 부대 버튼 미확인');
+  const choice=state.troop, directQuick=choice==='quick', index=directQuick?null:choice-1;
+  const preset=directQuick?null:unique((panel.presetMarchBtnList||[]).filter(n=>n?.name===String(index)));
+  if(!directQuick&&!preset)throw Error(choice+'번 부대 버튼 미확인');
+  if(preset)state.diagnostic=(choice+'번 · '+sceneNodes(env,preset).map(n=>n.name+' '+words(n).join(' ')).join(' / ').slice(0,350)+'\n'+state.diagnostic).slice(0,1750);
   const inUse=()=>sceneNodes(env,preset).some(n=>
     /^(inUse|using|used|marching|isMarch|inMarch|deployed)(Node|Icon|Tip|Flag)?$/i.test(n.name)||
     parts(n).some(c=>c.isMarching===true||c.inUse===true)||
     words(n).some(w=>/사용중|출정중|출전중|행군중|파견중|inuse|marching/i.test(w)));
-  const occupied=()=>inUse()||[...initial.ids.values()].some(m=>Number(m?._PresetMarchNum)===6);
+  const occupied=()=>directQuick||inUse()||[...initial.ids.values()].some(m=>m?._PresetMarchNum!=null&&m._PresetMarchNum!==''&&Number(m._PresetMarchNum)===index);
   const ready=()=>panel.getBattleParams?.()?.armyListNew?.some(u=>Number(u.armyNum)>0);
   const verify=()=>{
     check();
     if(findDeployment()!==panel)throw Error('출전 편성창 변경');
   };
   verify();
-  if(!occupied()&&Number(panel._PresetMarchNum)!==6){
+  if(!occupied()&&String(panel._PresetMarchNum)!==String(index)){
     const target=preset.getChildByName?.('normal');
-    if(!target?.activeInHierarchy||typeof panel.onPresetMarchBtnClick!=='function')throw Error('7번 부대 상태 미확인');
-    state.message=title+' · 7번 부대 선택';
+    if(!target?.activeInHierarchy||typeof panel.onPresetMarchBtnClick!=='function')throw Error(choice+'번 부대 상태 미확인');
+    state.message=title+' · '+choice+'번 부대 선택';
     panel.onPresetMarchBtnClick({target});
     await wait(1100);
     verify();
   }
   const quick=occupied();
-  if(!quick&&Number(panel._PresetMarchNum)!==6)throw Error('7번 부대 선택 미확인');
+  if(!quick&&String(panel._PresetMarchNum)!==String(index))throw Error(choice+'번 부대 선택 미확인');
   const baseline=radarMarchList(env)||initial;
   if(baseline.ids.size>=baseline.max)throw Error('출전 대열 부족');
   const fresh=()=>{
@@ -76560,7 +76560,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   story.add(title);
   let id;
   if(quick){
-    state.message=title+' · 7번 사용 중 · 빠른 출전';
+    state.message=title+(directQuick?' · 빠른 출전':' · '+choice+'번 사용 중 · 빠른 출전');
     const btn=unique(sceneNodes(env,panel.node).map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='quickArmyNode'&&x.handler==='onClick'));
     if(!btn)throw Error('빠른 출전 버튼 미확인');
     await paid(btn,()=>{verify();return !fresh()&&occupied();});
@@ -76570,7 +76570,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   if(!id&&findDeployment()===panel){
     verify();
     const fight=panel.fightNode?.activeInHierarchy && visibleButton(env,panel.fightNode);
-    if(!ready()||(!quick&&(Number(panel._PresetMarchNum)!==6||occupied()))||fight?.handler!=='StartFight')throw Error('편성 또는 출전 버튼 미확인');
+    if(!ready()||(!quick&&(String(panel._PresetMarchNum)!==String(index)||occupied()))||fight?.handler!=='StartFight')throw Error('편성 또는 출전 버튼 미확인');
     id=fresh();
     if(!id)await paid(fight,()=>{verify();return !fresh()&&ready();});
   }
@@ -76815,7 +76815,7 @@ async function recover(p,guard,wait,state,cost){
 
 function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),autoRefill=()=>false){
   let generation=0;
-  const state={enabled:false,message:'대기',count:0,potions:0,unconfirmed:0,diagnostic:''};
+  const state={troop:7,enabled:false,message:'대기',count:0,potions:0,unconfirmed:0,diagnostic:''};
   function off(reason='중지'){
     generation++;
     state.enabled=false;
@@ -77080,7 +77080,11 @@ function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),aut
       off('점검 한도 도달');
     }catch(e){if(id===generation)off(e.message);}
   }
-  return {name:'레이더',on,off,diagnostic:()=>radarLiveDiagnostic(env,state.diagnostic),state:()=>({...state})};
+  function selectTroop(value){
+    if(value!=='quick'&&(!Number.isInteger(value)||value<1||value>8))throw Error('부대 선택 범위 오류');
+    state.troop=value;
+  }
+  return {name:'레이더',on,off,selectTroop,diagnostic:()=>radarLiveDiagnostic(env,state.diagnostic),state:()=>({...state})};
 }
 
 return createRadarTask;
@@ -79318,7 +79322,35 @@ function servicePanel(rewardTask) {
     const recallStatus = document.createElement('div');
     recallStatus.style.cssText = mapStatus.style.cssText;
     recallStatus.setAttribute('role','status');
-    individual.append(recallButton, recallStatus, refillLabel);
+  const troopMenu=document.createElement('div');
+  troopMenu.dataset.radarTroops='';
+  const caption=document.createElement('div');
+  caption.style.cssText='font-size:12px;color:#cbd5e1;padding:2px 0 6px';
+  const choices=document.createElement('div');
+  choices.style.cssText='display:grid;grid-template-columns:repeat(8,minmax(0,1fr)) minmax(36px,1.6fr);gap:3px;padding-bottom:8px';
+  choices.setAttribute('role','group');
+  choices.setAttribute('aria-label','레이더 부대 설정');
+  const troopButtons=[1,2,3,4,5,6,7,8,'quick'].map(value=>{
+    const el=document.createElement('button');
+    el.type='button';
+    el.style.cssText='min-width:0;padding:7px 0;font-size:12px;font-weight:600;border:0;border-radius:5px;cursor:pointer;white-space:nowrap';
+    el.onclick=()=>{radarTask.selectTroop(value);renderTroop();};
+    choices.append(el);
+    return {el,value};
+  });
+  function renderTroop(){
+    const selected=radarTask.state().troop;
+    caption.textContent='레이더 부대 설정 · '+(selected==='quick'?'빠른 출전':selected+'번');
+    for(const {el,value} of troopButtons){
+      const name=value==='quick'?'빠른 출전':value+'번 부대';
+      paint(el,value==='quick'?'빠른':String(value),value===selected);
+      el.title=name;
+      el.setAttribute('aria-label',name);
+    }
+  }
+  renderTroop();
+  troopMenu.append(caption,choices);
+  individual.append(recallButton, recallStatus, refillLabel, troopMenu);
     recallButton.onclick = () => {
       if (recall.state().running) recall.stop();
       else recall.start();

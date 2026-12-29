@@ -146,7 +146,35 @@ export function servicePanel(rewardTask) {
     const recallStatus = document.createElement('div');
     recallStatus.style.cssText = mapStatus.style.cssText;
     recallStatus.setAttribute('role','status');
-    individual.append(recallButton, recallStatus, refillLabel);
+  const troopMenu=document.createElement('div');
+  troopMenu.dataset.radarTroops='';
+  const caption=document.createElement('div');
+  caption.style.cssText='font-size:12px;color:#cbd5e1;padding:2px 0 6px';
+  const choices=document.createElement('div');
+  choices.style.cssText='display:grid;grid-template-columns:repeat(8,minmax(0,1fr)) minmax(36px,1.6fr);gap:3px;padding-bottom:8px';
+  choices.setAttribute('role','group');
+  choices.setAttribute('aria-label','레이더 부대 설정');
+  const troopButtons=[1,2,3,4,5,6,7,8,'quick'].map(value=>{
+    const el=document.createElement('button');
+    el.type='button';
+    el.style.cssText='min-width:0;padding:7px 0;font-size:12px;font-weight:600;border:0;border-radius:5px;cursor:pointer;white-space:nowrap';
+    el.onclick=()=>{radarTask.selectTroop(value);renderTroop();};
+    choices.append(el);
+    return {el,value};
+  });
+  function renderTroop(){
+    const selected=radarTask.state().troop;
+    caption.textContent='레이더 부대 설정 · '+(selected==='quick'?'빠른 출전':selected+'번');
+    for(const {el,value} of troopButtons){
+      const name=value==='quick'?'빠른 출전':value+'번 부대';
+      paint(el,value==='quick'?'빠른':String(value),value===selected);
+      el.title=name;
+      el.setAttribute('aria-label',name);
+    }
+  }
+  renderTroop();
+  troopMenu.append(caption,choices);
+  individual.append(recallButton, recallStatus, refillLabel, troopMenu);
     recallButton.onclick = () => {
       if (recall.state().running) recall.stop();
       else recall.start();
