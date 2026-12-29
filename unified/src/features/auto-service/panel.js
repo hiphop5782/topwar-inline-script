@@ -68,30 +68,51 @@ export function servicePanel(rewardTask) {
   label.style.cssText=heading.style.cssText;
   label.textContent='개별 자동화';
   const grid=document.createElement('div');
-  grid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-bottom:10px';
+  grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(55px,1fr));gap:4px;padding-bottom:10px';
   individual.append(label,grid);
   root.append(button,individual,progress);
   const runner=createService([vein],()=>busy() || api.state().enabled ||
     tasks[0].state().enabled || tasks[1].state().enabled);
+  function paint(el,name,on){
+    el.textContent=name;
+    el.title=name+' '+(on?'ON':'OFF');
+    el.setAttribute('aria-label',name);
+    el.setAttribute('aria-pressed',String(on));
+    el.style.background=on?'#167344':'#a53030';
+    el.style.color='white';
+  }
+  function smallButton(key){
+    const el=document.createElement('button');
+    el.type='button';
+    el.dataset[key]='';
+    el.style.cssText=button.style.cssText+';padding:7px 2px;font-size:12px;white-space:nowrap';
+    grid.append(el);
+    return el;
+  }
   const controls=[
     ['지도',tasks[0],'titanMapToggle'],
     ['상자',tasks[1],'giftBoxToggle'],
     ['광맥',{state:runner.state,on:()=>runner.start([vein.name],{runOnce:true}),off:()=>runner.stop()},'veinToggle'],
     ['채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run']
   ].map(([name,task,key])=>{
-    const toggle=document.createElement('button');
-    toggle.type='button';
-    toggle.dataset[key]='';
-    toggle.style.cssText=button.style.cssText+';color:white';
+    const toggle=smallButton(key);
     toggle.onclick=()=>{
       if(api.state().enabled)return;
       if(task.state().enabled)task.off();
       else if(!controls.some(c=>c.task.state().enabled))task.on();
       refresh();
     };
-    grid.append(toggle);
+
     return {name,task,toggle};
   });
+  const helpToggle=smallButton('guildHelpToggle');
+  let standaloneHelp=false, managedHelp=true;
+  const helpEnabled=()=>api.state().enabled?managedHelp:standaloneHelp;
+  helpToggle.onclick=()=>{
+    if(api.state().enabled)managedHelp=!managedHelp;
+    else standaloneHelp=!standaloneHelp;
+    refresh();
+  };
   individual.ontoggle=refresh;
   const steps=tasks.map((task,i)=>{
     const row=document.createElement('div');
@@ -215,18 +236,14 @@ export function servicePanel(rewardTask) {
   const watch = setInterval(updateMonitor, 3000);
   function refresh() {
     const s = api.state();
-    button.textContent = '올인원 자동화 ' + (s.enabled ? 'ON' : 'OFF');
-    button.setAttribute('aria-pressed', String(s.enabled));
-    button.style.background = s.enabled ? '#a53030' : '#285b49';
-    button.style.color = 'white';
+    paint(button,'올인원 자동화',s.enabled);
+    paint(helpToggle,'길드지원',helpEnabled());
     const active=controls.map(c=>!!c.task.state().enabled);
     if(s.enabled)active[2]=!!vein.state().enabled;
     button.disabled=!s.enabled && active.some(Boolean);
     controls.forEach(({name,toggle},i)=>{
       toggle.disabled=s.enabled || (!active[i] && active.some(Boolean));
-      toggle.textContent=name+(active[i]?' ON':' OFF');
-      toggle.setAttribute('aria-pressed',String(active[i]));
-      toggle.style.background=active[i]?'#a53030':'#285b49';
+      paint(toggle,name,active[i]);
       toggle.style.opacity=toggle.disabled?'0.65':'1';
     });
     slotCopy.hidden=!facilities.state().slotReport;
@@ -245,7 +262,11 @@ export function servicePanel(rewardTask) {
   }
   button.onclick = () => {
     if (api.state().enabled) api.stop();
-    else api.start(tasks.map(task=>task.name));
+    else {
+      standaloneHelp=false;
+      managedHelp=true;
+      api.start(tasks.map(task=>task.name));
+    }
     refresh();
   };
   const remove = installUserInterruption(document, {
@@ -254,7 +275,7 @@ export function servicePanel(rewardTask) {
   });
   refresh();
   const id = setInterval(() => {
-    if (root.isConnected) { guildHelp.scan(api.state().enabled); refresh(); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
+    if (root.isConnected) { guildHelp.scan(helpEnabled()); refresh(); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
     else { clearInterval(id); clearInterval(watch); unlearn(); remove(); runner.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
   return root;
