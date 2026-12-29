@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.50
+// @version      0.3.51
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -76246,7 +76246,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.50", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.51", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -76281,7 +76281,8 @@ function visibleButton(env,n){
 const words=n=>parts(n).map(c=>compact(c.string)).filter(Boolean);
 const unique=list=>list.length===1?list[0]:null;
 function parentOf(node,test){
-  for(let n=node;n;n=n.parent)if(test(n))return n;
+  const seen=new Set();
+  for(let n=node;n&&!seen.has(n);n=n.parent){seen.add(n);if(test(n))return n;}
 }
 function radarEntrances(env,nodes,buttons){
   const exact=buttons.filter(x=>x.n.name==='btnradar'&&x.handler==='onClick'&&x.n.opacity!==0);
@@ -77044,22 +77045,32 @@ function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),aut
         }
         throw Error('채팅창 닫힘 미확인 · 레이더 중지');
       }
-      const windows=()=>sceneNodes(env).filter(n=>{
-        if(inWorld()&&/^(?:RadarMainPrefab(?:New)?\d*|RadarPanel|RadarTaskPrefab(?:New)?\d*)$/i.test(n.name))return false;
-        return parts(n).some(c=>c?.ownerDialogFrame&&c.enabledInHierarchy!==false)||
-          /^(?:BattlePanel|ConfirmPanel|BuyEnergyPanel|NWorldResourcePopup|NWorldMap(?:Enemy|AssemblyEnemyComponent)|prefabWorldUIRadarEnemy|RadarTaskPrefab|rewardOutPanel)$/i.test(n.name)||
-          /(?:Popup|Dialog|Panel|Prefab)(?:New)?\d*$/i.test(n.name)&&
-          !/MainUI|WorldUI|BaseUI|CityUI|MainHud|RadarMainPrefab/i.test(n.name)&&
-          sceneNodes(env,n).some(x=>/^(?:close|btnclose|closebtn|closeNode)$/i.test(x.name)&&!!visibleButton(env,x));
-      });
-      async function clearWindows(){
+      // sceneNodes visits parents before children. Propagate close buttons upwards once.
+      function topWindow(){
+        const all=sceneNodes(env), hasClose=new Set(), nested=new Set();
+        let world,top=null;
+        for(let i=all.length-1;i>=0;i--){
+          const n=all[i];
+          if(/^(?:close|btnclose|closebtn|closeNode)$/i.test(n.name)&&visibleButton(env,n)||
+             n.children?.some(child=>hasClose.has(child)))hasClose.add(n);
+          if(n.children?.some(child=>nested.has(child))){nested.add(n);continue;}
+          if(/^(?:RadarMainPrefab(?:New)?\d*|RadarPanel|RadarTaskPrefab(?:New)?\d*)$/i.test(n.name)){
+            world??=inWorld();
+            if(world)continue;
+          }
+          if(parts(n).some(c=>c?.ownerDialogFrame&&c.enabledInHierarchy!==false)||
+            /^(?:BattlePanel|ConfirmPanel|BuyEnergyPanel|NWorldResourcePopup|NWorldMap(?:Enemy|AssemblyEnemyComponent)|prefabWorldUIRadarEnemy|RadarTaskPrefab|rewardOutPanel)$/i.test(n.name)||
+            (hasClose.has(n)&&/(?:Popup|Dialog|Panel|Prefab)(?:New)?\d*$/i.test(n.name)&&
+             !/MainUI|WorldUI|BaseUI|CityUI|MainHud|RadarMainPrefab/i.test(n.name))){nested.add(n);top=n;}
+        }
+        return top;
+      }
+      async function clearWindows(first){
         for(let round=0;round<20;round++){
           guard();
           if(chatPanels().length){await closeChat();continue;}
-          const layers=windows();
-          if(!layers.length)return;
-          const top=layers.find(n=>!sceneNodes(env,n).some(x=>x!==n&&layers.includes(x)));
-          if(!top)throw Error('열린 창 순서 미확인');
+          const top=round===0?first:topWindow();
+          if(!top)return;
           const scope=sceneNodes(env,top);
           const close=unique(scope.map(n=>visibleButton(env,n)).filter(x=>x&&
             /^(?:close|btnclose|closebtn|closeNode|btn_back|backbtn|back)$/i.test(x.n.name)&&
@@ -77077,21 +77088,23 @@ function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),aut
         }
         throw Error('레이더 · 열린 창 정리 한도 도달');
       }
-      if(chatPanels().length||windows().length)await clearWindows();
+      const first=topWindow();
+      if(first||chatPanels().length)await clearWindows(first);
       guard();
       if(!inWorld()){
         state.message='레이더 · 월드맵 이동 중';
         const moved=await nav?.goto?.('WORLD',{timeout:15000});
         guard();
-        if(chatPanels().length||windows().length)await clearWindows();
+        if(chatPanels().length)await closeChat();
         guard();
         if(!moved?.ok&&!inWorld())throw Error('레이더 · 월드맵 이동 실패');
         for(let i=0;i<12&&!inWorld();i++)await wait(250);
         if(!inWorld())throw Error('레이더 · 월드맵 진입 미확인');
         await wait(500);
+        const afterMove=topWindow();
+        if(afterMove||chatPanels().length)await clearWindows(afterMove);
         if(!inWorld())throw Error('레이더 · 월드맵 이탈');
       }
-      if(chatPanels().length||windows().length)await clearWindows();
       guard();
       const initialRadar=inspectRadar(env);
       if(initialRadar.root&&initialRadar.blocked)await syncRadarRescue(env,initialRadar,wait,press,state,dismiss);

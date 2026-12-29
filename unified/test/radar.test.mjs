@@ -730,3 +730,28 @@ test('free scan uses normal canvas tap when a verified control has geometry',asy
  env.TOPWAR={clickCanvasRatio(x,y){clicks.push([x,y]);panel.children=[];return true;}};
  root.children=[panel];panel.children=[scan];await task.on();assert.deepEqual(clicks,[[0.5,0.9]]);
 });
+
+test('radar startup does not repeat world detection for each scene node',async()=>{
+  for(const size of [100,5000]){
+    const {env,root,clicks}=fixture();
+    let probes=0;
+    env.TOPWAR_NAV.detect=()=>{probes++;return {state:'WORLD'};};
+    const group={name:'outerPanel',activeInHierarchy:true,children:[]};
+    root.children.push(group);
+    for(let i=0;i<size;i++)group.children.push({name:'tile',activeInHierarchy:true});
+    const task=createRadarTask(env,()=>false,async()=>task.off('stop'));
+    await task.on();
+    assert.deepEqual(clicks,['onRadarClick']);
+    assert.ok(probes<=4,'unexpected world detection count '+probes);
+  }
+});
+test('nested popup is closed before its parent and HUD entry',async()=>{
+  const {root,button,clicks,task}=fixture();
+  const outer={name:'OuterPanel',activeInHierarchy:true,children:[]};
+  const inner={name:'InnerPopup',activeInHierarchy:true,children:[]};
+  inner.children=[button('close','close','',()=>outer.children.pop())];
+  outer.children=[button('btnClose','onCloseClick','',()=>root.children.pop()),inner];
+  root.children.push(outer);
+  await task.on();
+  assert.deepEqual(clicks,['close','onCloseClick','onRadarClick']);
+});
