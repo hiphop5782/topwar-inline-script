@@ -448,3 +448,24 @@ test('manual stop during support wait never claims or resends',async()=>{
   });
   await task.on();assert.equal(task.state().message,'사용자 중지');assert.deepEqual(clicks,[]);
 });
+
+test('world rescue uses only the verified 10 stamina rescue action and returns to radar',async()=>{
+  for(const mode of ['split','joined','wrongTitle','attack','duplicate','wrongData']){
+    const f=fixture(),{root,panel,button,clicks,task}=f;
+    const node=(name,children=[],string='')=>({name,children,activeInHierarchy:true,_components:[{string}]});
+    const open=button('btnRadar','onRadarClick','레이더',()=>{
+      root.children=[panel];
+      panel.children=[button('btnreward','onClickGetAllReward','일괄수령',()=>panel.children=[])];
+    });
+    const btn=button('Btn','attackClick',mode==='joined'?'10 구조하기':'10',()=>root.children=[open]);
+    if(mode!=='joined')btn.children=[node('caption',[],mode==='attack'?'공격':'구조하기')];
+    const e=btn.getComponent().clickEvents[0];e.customEventData=mode==='wrongData'?'1':'0';
+    btn.getComponent=()=>({clickEvents:[e]});
+    const enemy=node('prefabWorldUIRadarEnemy',[btn,button('PropItem','Click_ShowDeatil','10')],mode==='wrongTitle'?'보루':'구조 임무');
+    if(mode==='duplicate')enemy.children.push({...btn});
+    const detail=node('RadarTaskPrefab',[button('BtnBuild','taskClick','이동',()=>root.children=[enemy])],'구조 임무');
+    root.children=[panel,detail];
+    await task.on();
+    assert.deepEqual(clicks,['split','joined'].includes(mode)?['taskClick','attackClick','onRadarClick','onClickGetAllReward']:['taskClick'],mode);
+  }
+});

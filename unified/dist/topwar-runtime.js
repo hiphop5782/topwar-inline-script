@@ -76420,6 +76420,25 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
       const all=nodes();
       if(all.includes(dialog))return;
       if(title==='암흑군단보루')return findRadarFortAttack(env,all,before,state);
+      if(rescue){
+        const panels=all.filter(n=>n.name==='prefabWorldUIRadarEnemy'||
+          parts(n).some(c=>env.cc.js?.getClassName?.(c)==='prefabWorldUIRadarEnemy'));
+        if(panels.length){
+          const panel=unique(panels);
+          snapshot(panel);
+          if(!panel)return;
+          const scope=sceneNodes(env,panel);
+          if(!scope.flatMap(words).includes('구조임무'))return;
+          const matches=scope.filter(n=>n.name==='Btn'&&(!before.has(n)||!before.has(panel)))
+            .map(n=>visibleButton(env,n)).filter(x=>{
+              if(x?.handler!=='attackClick')return false;
+              const event=x.b.clickEvents.find(e=>e.handler===x.handler);
+              return String(event?.customEventData)==='0'&&/^(10구조하기|구조하기10)$/.test(x.labels.join(''));
+            });
+          state.diagnostic='구조하기 버튼 '+matches.length+'개\n'+state.diagnostic;
+          return unique(matches);
+        }
+      }
       const added=all.filter(n=>!before.has(n));
       const owners=added.filter(n=>/^(NWorldMapEnemy|NWorldMapAssemblyEnemyComponent|NWorldMap.*(?:Fort|Rescue|Stronghold))/.test(n.name) ||
         parts(n).some(c=>c.ownerDialogFrame||['NWorldMapEnemy','NWorldMapAssemblyEnemyComponent'].includes(env.cc.js?.getClassName?.(c))));
