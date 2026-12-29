@@ -75,6 +75,32 @@ function tapRadar(env,n){
   if(top&&top!==canvas)throw Error('레이더 아이콘이 다른 창에 가려짐');
   if(!env.TOPWAR.clickCanvasRatio(x,y))throw Error('레이더 아이콘 클릭 미확인');
 }
+function radarScreenNodes(env){
+  const nodes=sceneNodes(env);
+  const bosses=nodes.filter(n=>/PrefabBossRadar|WorldRadarEnemyNode/i.test(identity(env,n)));
+  if(!bosses.length)return nodes;
+  const excluded=new Set(bosses.flatMap(n=>sceneNodes(env,n)));
+  return nodes.filter(n=>!excluded.has(n));
+}
+
+async function waitRadarContents(view,read,wait,state){
+  let last='';
+  for(let i=0;i<=40;i++){
+    if(view.reward||view.energy||view.energyPrompt)return view;
+    if(view.root){
+      const key=[view.seconds!==null,view.empty,view.items.map(x=>x.id).join(','),
+        view.actions.map(x=>x.kind).join(',')].join('/');
+      if((view.items.length||view.actions.length||view.seconds!==null||view.empty)&&last===key)return view;
+      last=key;
+    }else last='';
+    if(i===40)break;
+    state.message='레이더 임무 목록 불러오는 중';
+    await wait(250);
+    view=read();
+  }
+  return view;
+}
+
 function radarMissionInfo(env,root,buttons,labels) {
   const clock=labels.join('').match(/(?:신규임무|5성임무시작까지)[:：]?(\d{1,3}):([0-5]\d):([0-5]\d)/);
   const seconds=clock ? +clock[1]*3600 + +clock[2]*60 + +clock[3] : null;
@@ -99,7 +125,7 @@ function radarMissionInfo(env,root,buttons,labels) {
     const evidence=[...hints].join(' ');
     const yellow=/yellow|노란|노랑|黄色|黃色|(?:color|quality|rarity)=#?ff(?:d700|ff00)\b/i.test(evidence)
       && !/purple|blue|green|red[_-]?dot|회색|보라/i.test(evidence);
-    const candidate=hints.has('radarevent_monster_old')||hints.has('radar_ring_task_1_old')||/radar.*(?:rescue|save|stronghold|fort)/i.test(evidence);
+    const candidate=hints.has('radarevent_monster_old')||[...hints].some(h=>/^radar_ring_task_\d+_old$/.test(h))||/radar.*(?:rescue|save|stronghold|fort)/i.test(evidence);
     items.push({...x,candidate,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
   }
   return {seconds,items,clockName:clock?.[0].startsWith('5성')?'5성 임무 시작':'신규 임무'};
@@ -374,7 +400,7 @@ async function runYellowRadar(env,item,wait,press,dismiss,state,main,story){
 }
 
 export function inspectRadar(env){
-  const nodes=sceneNodes(env);
+  const nodes=radarScreenNodes(env);
   const textNodes=nodes.filter(n=>words(n).length);
   const label=re=>textNodes.find(n=>words(n).some(s=>re.test(s)));
   const energyNode=nodes.find(n=>n.getComponent?.('BuyEnergyPanel')?.ItemList);
@@ -558,6 +584,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
       for(let step=0;step<40;step++){
         await wait(550);
         view=read();
+        view=await waitRadarContents(view,read,wait,state);
         if(view.reward){await dismiss(view);continue;}
         if(!view.root)throw Error('레이더 화면 미확인');
         if(view.energy||view.energyPrompt)throw Error('체력 회복 창 확인 필요');
@@ -592,7 +619,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
             step--;
             continue;
           }
-          if(!view.actions.length&&!view.empty&&!state.count)return off('일괄 버튼 미확인 · 진단 확인 필요');
+          if(!view.actions.length&&!view.empty&&!state.count)return off('레이더 임무 목록 10초간 미확인 · 진단 확인 필요');
           return off('처리 가능한 임무 없음 · 신규 임무 시간 미확인');
         }
         const action=unique(view.actions.filter(x=>x.kind===kind));

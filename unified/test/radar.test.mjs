@@ -335,3 +335,41 @@ test('stop while waiting for return prevents further clicks',async()=>{
   await task.on();assert.equal(task.state().message,'수동 중지');
   assert.equal(f.clicks.at(-1),'StartFight');
 });
+
+test('late radar buttons and timer load after main frame, no premature exit',async()=>{
+ const {env,root,button,panel,clicks}=fixture();
+ panel.name='RadarMainPrefabNew2';
+ let elapsed=0;
+ const task=createRadarTask(env,()=>false,async ms=>{
+   if(!root.children.includes(panel))return;
+   elapsed+=ms;
+   if(elapsed>=3100)panel.children=[button('timer','noop','5성임무시작까지:00:32:24'),
+     button('empty','noop','임무0개완료가능,체력0소모'),button('btnhelp','onStartAllClick','일괄지원')];
+   if(ms===5000){assert.match(task.state().message,/00:32:24/);task.off('timer reached');}
+ });
+ await task.on();assert.equal(task.state().message,'timer reached');assert.deepEqual(clicks,['onRadarClick']);
+});
+test('world boss is not a radar window or entrance; state 1 ring 3 opens for completion',async()=>{
+ const {root,panel,button,task,clicks}=fixture();
+ const boss=button('PrefabBossRadar','onRadarClick','');
+ boss._components.push({type:'WorldRadarEnemyNode'});
+ root.children.push(boss);
+ const item=button('3147','itemClick','',()=>{
+   root.children.push({name:'RadarTaskPrefab',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],
+     children:[button('title','noop','암흑군단잔재'),button('BtnBuild','taskClick','완료',()=>{
+       root.children=[panel];panel.children=[];
+     })]});
+ });
+ item._components.push({_data:{state:1},spriteFrame:{name:'radar_ring_task_3_old'}});
+ panel.children=[item];await task.on();
+ assert.deepEqual(clicks,['onRadarClick','itemClick','taskClick']);
+});
+test('stop while waiting for radar contents prevents a late click',async()=>{
+ const {env,panel,root,clicks,button}=fixture();root.children=[panel];
+ let elapsed=0;
+ const task=createRadarTask(env,()=>false,async ms=>{
+   elapsed+=ms;
+   if(elapsed>=1000){task.off('직접 중지');panel.children=[button('claim','onGetReward','일괄수령')];}
+ });
+ await task.on();assert.deepEqual(clicks,[]);assert.equal(task.state().message,'직접 중지');
+});
