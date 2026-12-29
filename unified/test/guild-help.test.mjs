@@ -20,7 +20,7 @@ test('visible guild help only once per appearance while ON',()=>{
   const help=add('btn_alliance_help','onAllianceHelpClick');
   add('guild','openGuild');add('mail','onMailClick');add('gift','onGiftClick');
   task.scan(false,0);assert.equal(clicks.length,0);
-  task.scan(true,1);task.scan(true,2000);
+  assert.equal(task.scan(true,1),true);assert.equal(task.scan(true,2000),undefined);
   assert.deepEqual(clicks,[help.name]);
   help.activeInHierarchy=false;task.scan(true,4000);
   help.activeInHierarchy=true;task.scan(true,6000);

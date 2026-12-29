@@ -235,20 +235,27 @@ export function servicePanel(rewardTask) {
   }
   root.onTabShow = updateMonitor;
   const watch = setInterval(updateMonitor, 3000);
-  function refresh() {
+  function refresh(helpClicked=false) {
     const s = api.state();
     paint(button,masterLabel,s.enabled);
-    paint(helpToggle,'길드지원',helpEnabled());
-    const active=controls.map(c=>s.enabled ? s.active===c.serviceName : !!c.task.state().enabled);
-    button.disabled=!s.enabled && active.some(Boolean);
+    const states=controls.map(c=>c.task.state());
+    const selected=states.findIndex(state=>state.enabled);
+    const current=s.enabled ? controls.findIndex(c=>c.serviceName===s.active)
+      : selected>=0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
+    const watching=helpEnabled();
+    const helping=watching && helpClicked===true && !(s.enabled?s.active:current>=0);
+    paint(helpToggle,'길드지원',helping);
+    if(watching && !helping)helpToggle.title='길드지원 감시 중 · 클릭하여 중지';
+    button.disabled=!s.enabled && selected>=0;
     controls.forEach(({name,toggle},i)=>{
-      toggle.disabled=s.enabled || (!active[i] && active.some(Boolean));
-      paint(toggle,name,active[i]);
-      toggle.style.opacity=toggle.disabled && !active[i]?'0.65':'1';
+      toggle.disabled=s.enabled || (selected>=0 && selected!==i);
+      paint(toggle,name,current===i);
+      if(!s.enabled && selected===i && current!==i)toggle.title=name+' 대기 중 · 클릭하여 중지';
+      toggle.style.opacity='1';
     });
     slotCopy.hidden=!facilities.state().slotReport;
     if (!progress.open) return;
-    helpStatus.textContent=guildHelp.status();
+    helpStatus.textContent=watching?guildHelp.status():'길드 지원 · OFF';
     const message = s.message.includes('AuthorBtn') && monitor.marchSnapshot()
       ? '대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지' : s.message;
     if(status.textContent!==message)status.textContent=message;
@@ -275,7 +282,7 @@ export function servicePanel(rewardTask) {
   });
   refresh();
   const id = setInterval(() => {
-    if (root.isConnected) { guildHelp.scan(helpEnabled()); refresh(); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
+    if (root.isConnected) { refresh(guildHelp.scan(helpEnabled())); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
     else { clearInterval(id); clearInterval(watch); unlearn(); remove(); runner.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
   return root;

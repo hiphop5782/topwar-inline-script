@@ -76095,7 +76095,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.35", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.36", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -76166,6 +76166,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         env.cc.Component.EventHandler.emitEvents(b.clickEvents, { target: node, currentTarget: node });
         count++;
         message = "클릭 전송";
+        return true;
       } catch {
         message = "버튼 확인 실패";
       }
@@ -78288,26 +78289,32 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     root.onTabShow = updateMonitor;
     const watch = setInterval(updateMonitor, 3e3);
-    function refresh() {
+    function refresh(helpClicked = false) {
       const s = api.state();
       paint(button2, masterLabel, s.enabled);
-      paint(helpToggle, "길드지원", helpEnabled());
-      const active2 = controls.map((c) => s.enabled ? s.active === c.serviceName : !!c.task.state().enabled);
-      button2.disabled = !s.enabled && active2.some(Boolean);
+      const states = controls.map((c) => c.task.state());
+      const selected = states.findIndex((state) => state.enabled);
+      const current = s.enabled ? controls.findIndex((c) => c.serviceName === s.active) : selected >= 0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
+      const watching = helpEnabled();
+      const helping = watching && helpClicked === true && !(s.enabled ? s.active : current >= 0);
+      paint(helpToggle, "길드지원", helping);
+      if (watching && !helping) helpToggle.title = "길드지원 감시 중 · 클릭하여 중지";
+      button2.disabled = !s.enabled && selected >= 0;
       controls.forEach(({ name, toggle }, i) => {
-        toggle.disabled = s.enabled || !active2[i] && active2.some(Boolean);
-        paint(toggle, name, active2[i]);
-        toggle.style.opacity = toggle.disabled && !active2[i] ? "0.65" : "1";
+        toggle.disabled = s.enabled || selected >= 0 && selected !== i;
+        paint(toggle, name, current === i);
+        if (!s.enabled && selected === i && current !== i) toggle.title = name + " 대기 중 · 클릭하여 중지";
+        toggle.style.opacity = "1";
       });
       slotCopy.hidden = !facilities.state().slotReport;
       if (!progress.open) return;
-      helpStatus.textContent = guildHelp.status();
+      helpStatus.textContent = watching ? guildHelp.status() : "길드 지원 · OFF";
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
       if (status.textContent !== message) status.textContent = message;
       for (const { task, name, info } of steps) {
-        const result = s.results[task.name], active3 = s.active === task.name && s.enabled;
-        const phase = active3 ? "진행 중" : result ? "최근 결과" : s.enabled ? "대기" : "미실행";
-        name.style.color = active3 ? "#72e8bc" : "#e2e8f0";
+        const result = s.results[task.name], active2 = s.active === task.name && s.enabled;
+        const phase = active2 ? "진행 중" : result ? "최근 결과" : s.enabled ? "대기" : "미실행";
+        name.style.color = active2 ? "#72e8bc" : "#e2e8f0";
         const line = result ? phase + " · " + result.status + (task.inspection ? "" : " · 확인 " + result.confirmed + "건 · 미확인 " + result.unconfirmed + "건") : phase;
         if (info.textContent !== line) info.textContent = line;
       }
@@ -78334,8 +78341,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     refresh();
     const id = setInterval(() => {
       if (root.isConnected) {
-        guildHelp.scan(helpEnabled());
-        refresh();
+        refresh(guildHelp.scan(helpEnabled()));
         if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot();
       } else {
         clearInterval(id);

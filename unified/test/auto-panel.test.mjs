@@ -31,7 +31,8 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   const help=buttons[4];
   assert.equal(help.style.background,'#a53030');
   help.onclick();
-  assert.equal(help.style.background,'#167344');
+  assert.equal(help.style.background,'#a53030');
+  assert.match(help.title,/감시 중/);
   assert.equal(toggle.disabled,false);
   buttons[0].onclick();
   assert.equal(buttons[0].style.background,'#167344');
@@ -50,6 +51,8 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   for(const stage of [...selected,null]){
     current=stage;
     individual.ontoggle();
+    assert.equal(help.style.background,'#a53030');
+    assert.equal(buttons.filter(b=>b.style.background==='#167344').length,selected.slice(0,4).includes(stage)?1:0);
     buttons.slice(0,4).forEach((btn,index)=>{
       const live=stage===selected[index];
       assert.equal(btn.style.background,live?'#167344':'#a53030');
@@ -57,7 +60,7 @@ test('one switch starts ordered checks before city rewards; expanding status lea
     });
   }
   current=selected[0];
-  assert.equal(help.title,'길드지원 ON');
+  assert.match(help.title,/감시 중/);
   help.onclick();
   assert.equal(help.title,'길드지원 OFF');
   assert.equal(enabled,true);

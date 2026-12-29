@@ -56,6 +56,7 @@ export function createGuildHelp(env){
       env.cc.Component.EventHandler.emitEvents(b.clickEvents,{target:node,currentTarget:node});
       count++;
       message='클릭 전송';
+      return true;
     }catch{message='버튼 확인 실패';}
   }
   return {scan,status:()=> '길드 지원 · 클릭 '+count+'회 · '+message};
