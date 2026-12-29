@@ -81,7 +81,13 @@ export function servicePanel(rewardTask) {
   grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(55px,1fr));gap:4px;padding-bottom:10px';
   const mapStatus = document.createElement('div');
     mapStatus.style.cssText='font-size:12px;color:#cbd5e1;padding-bottom:8px;overflow-wrap:anywhere';
-    individual.append(label, grid, mapStatus);
+    const refill=document.createElement('input');
+  refill.type='checkbox';refill.checked=false;refill.dataset.radarRefill='';
+  const refillLabel=document.createElement('label');
+  refillLabel.style.cssText='display:flex;align-items:center;gap:6px;color:#fff;font-size:12px;padding-bottom:8px;cursor:pointer';
+  const refillText=document.createElement('span');refillText.textContent='레이더 체력 자동보충';
+  refillLabel.append(refill,refillText);
+  individual.append(label, grid, mapStatus);
   root.append(button,individual,progress);
   const world = createWorldQueue(tasks.slice(0,3),()=>busy() || api.state().enabled || !!rewardTask?.state?.().enabled);
   const historyLog = createAutomationLog();
@@ -102,7 +108,7 @@ export function servicePanel(rewardTask) {
     return el;
   }
   const radarTask=createRadarTask(globalThis,()=>busy() || api.state().enabled ||
-    world.enabled() || tasks.slice(0,3).some(t=>t.state().enabled) || rewardTask?.state?.().enabled);
+    world.enabled() || tasks.slice(0,3).some(t=>t.state().enabled) || rewardTask?.state?.().enabled,undefined,()=>refill.checked);
   const masterLabel='올인원 자동화 ('+facilities.state().version+')';
   const controls=[
     ['지도',tasks[0].name,world.controls[0],'titanMapToggle'],
@@ -140,7 +146,7 @@ export function servicePanel(rewardTask) {
     const recallStatus = document.createElement('div');
     recallStatus.style.cssText = mapStatus.style.cssText;
     recallStatus.setAttribute('role','status');
-    individual.append(recallButton, recallStatus);
+    individual.append(recallButton, recallStatus, refillLabel);
     recallButton.onclick = () => {
       if (recall.state().running) recall.stop();
       else recall.start();

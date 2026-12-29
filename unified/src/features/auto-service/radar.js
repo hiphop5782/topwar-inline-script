@@ -123,10 +123,12 @@ function radarMissionInfo(env,root,buttons,labels) {
       }
     }
     const evidence=[...hints].join(' ');
+    const red=!!(x.n.color?.r>=220&&x.n.color.g<105&&x.n.color.b<105)||[...hints].some(h=>/^(?:(?:color|quality|rarity)=|radar_)(?:red|#?ff0000)$/i.test(h));
+    const ring=unique([...hints].filter(h=>/^radar_ring_task_[123]_old$/.test(h)));
     const yellow=/yellow|노란|노랑|黄色|黃色|(?:color|quality|rarity)=#?ff(?:d700|ff00)\b/i.test(evidence)
       && !/purple|blue|green|red[_-]?dot|회색|보라/i.test(evidence);
     const candidate=hints.has('radarevent_monster_old')||[...hints].some(h=>/^radar_ring_task_\d+_old$/.test(h))||/radar.*(?:rescue|save|stronghold|fort)/i.test(evidence);
-    items.push({...x,candidate,yellow,id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
+    items.push({...x,red,ring,candidate,yellow:!red&&(yellow||!!ring),id:x.n.name,summary:x.n.name+' '+(yellow?'노란색 ':'')+evidence.slice(0,155)});
   }
   return {seconds,items,clockName:clock?.[0].startsWith('5성')?'5성 임무 시작':'신규 임무'};
 }
@@ -135,12 +137,12 @@ function radarStoryAction(env,dialog){
   if(!dialog || !/^RadarTaskPrefab(?:New)?\d*$/.test(dialog.name))return null;
   const list=sceneNodes(env,dialog), labels=list.flatMap(words);
   const title=unique(['구조임무','암흑군단잔재','암흑군단보루'].filter(t=>labels.includes(t)));
-  if(!title||labels.some(t=>/^(잠김|미개방|해금필요|진행중|구조중|출정중)$/.test(t)))return null;
+  if(!title||labels.some(t=>/^(잠김|미개방|해금필요|구조중|출정중)$/.test(t)))return null;
   const actions=list.map(n=>visibleButton(env,n)).filter(x=>x && (x.handler==='taskClick'||(/^(구조|보상수령|수령|완료)$/.test(x.labels.join(''))&&/rescue|save|complete|claim|reward/i.test(x.handler))) &&
     !/buy|purchase|pay|advert|speedup|gem|diamond|구매|광고|즉시|가속/i.test(x.key));
   const action=unique(actions.filter(x=>/^(이동|완료|수령|임무완료|보상수령)$/.test(x.labels.join('')) ||
     (title==='구조임무'&&x.labels.join('')==='구조')));
-  return action && {...action,title};
+  return action && {...action,title,running:labels.includes('진행중')&&!/완료|수령/.test(action.labels.join(''))};
 }
 
 function radarMarchList(env){
@@ -206,6 +208,27 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
     if(nodes().some(n=>/^(BuyEnergyPanel|ConfirmPanel|BattlePanel|TLChatMainPrefab)$/.test(n.name) ||
        n.getComponent?.('BuyEnergyPanel')?.ItemList))throw Error(title+' · 추가 확인 창 감지');
   };
+  async function paid(button,valid=()=>true){
+    for(;;){
+      check();
+      if(!nodes().includes(button.n)||!valid()||visibleButton(env,button.n)?.handler!==button.handler)throw Error(title+' · 실행 대상 변경');
+      press(button);
+      let p;
+      for(let i=0;i<10;i++){
+        await wait(150);
+        p=inspectRadar(env).energy;
+        if(p)break;
+        if(!nodes().includes(button.n)&&i>=3)return;
+      }
+      if(!p)return;
+      await recover(p,press.guard,wait,state,10);
+      for(let i=0;i<20&&inspectRadar(env).energy;i++)await wait(150);
+      const live=visibleButton(env,button.n);
+      if(!live||live.handler!==button.handler||live.key!==button.key||!nodes().includes(button.n))
+        throw Error(title+' · 보충 후 대상 재확인 필요');
+      button=live;
+    }
+  }
   async function poll(read,n,ms,reason){
     for(let i=0;i<n;i++){
       await wait(ms);
@@ -293,7 +316,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   if(rescue){
     story.add(title);
     state.message='구조임무 · 이벤트 대열 상태 확인';
-    if(command)press(command);
+    if(command)await paid(command);
     await poll(()=>{
       const v=inspectRadar(env);
       return v.reward || (!nodes().includes(dialog) && (!command||!nodes().includes(command.n)));
@@ -312,7 +335,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
     command=live;
   }
   state.message=title+' · 일반 공격';
-  press(command);
+  await paid(command);
   const panel=await poll(findDeployment,40,250,'출전 편성창 미확인');
   await wait(550);
   check();
@@ -357,7 +380,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
     state.message=title+' · 7번 사용 중 · 빠른 출전';
     const btn=unique(sceneNodes(env,panel.node).map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='quickArmyNode'&&x.handler==='onClick'));
     if(!btn)throw Error('빠른 출전 버튼 미확인');
-    press(btn);
+    await paid(btn,()=>{verify();return !fresh()&&occupied();});
     await wait(1100);
     id=fresh();
   }
@@ -366,7 +389,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
     const fight=panel.fightNode?.activeInHierarchy && visibleButton(env,panel.fightNode);
     if(!ready()||(!quick&&(Number(panel._PresetMarchNum)!==6||occupied()))||fight?.handler!=='StartFight')throw Error('편성 또는 출전 버튼 미확인');
     id=fresh();
-    if(!id)press(fight);
+    if(!id)await paid(fight,()=>{verify();return !fresh()&&ready();});
   }
   state.message=title+' · 출전 대열 확인';
   id ||= await poll(fresh,80,250,'출전 미확인 · 재출전 방지');
@@ -462,7 +485,20 @@ async function runYellowRadar(env,item,wait,press,dismiss,state,main,story){
     if(clicked||dialogs.length!==1)continue;
     const dialog=dialogs[0], list=sceneNodes(env,dialog);
     if(!/radar|레이더/i.test(identity(env,dialog)+' '+list.flatMap(words).join(' ')))continue;
-    const move=radarStoryAction(env,dialog);
+    const live=sceneNodes(env,main).includes(item.n)&&item.id===item.n.name&&
+      radarMissionInfo(env,main,[item],[]).items[0];
+    const move=live&&!live.red&&radarStoryAction(env,dialog);
+    if(move?.title==='암흑군단보루'&&(!live.yellow||!item.yellow||live.ring!==item.ring||live.ring&&live.ring!=='radar_ring_task_3_old')){
+      state.diagnostic=item.summary+' · 보루 연계 임무 미확인';
+      const close=unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
+      if(!close)throw Error('보루 구분 불가 · 공격 제외');
+      press(close);await wait(500);return;
+    }
+    if(move&&(move.running||story.has(move.title)&&!/완료|수령/.test(move.labels.join('')))){
+      const close=unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
+      if(!close)throw Error(move.title+' · 진행 중 상세 창 닫기 미확인');
+      press(close);await wait(500);return move.title;
+    }
     if(move){
       await runRadarStory(env,dialog,move,wait,press,state,dismiss,story);
       return move.title;
@@ -551,23 +587,29 @@ export function inspectRadar(env){
 // Follow the existing BuyEnergyPanel protocol, restricted to owned small potions.
 async function recover(p,guard,wait,state,cost){
   const id=c=>Number(c?.ItemId??c?._ItemId);
-  const item=()=>p.ItemList.find(c=>id(c)===600001);
+  const allowed=[600001,700003,700004,600002];
+  if(!guard.refill())throw Error('체력 부족 · 자동보충 꺼짐 · 중지');
+  if(state.potions>=3||!Number.isFinite(cost)||cost<=0)throw Error('체력 자동보충 한도 또는 소모량 확인 필요');
+  const item=()=>p.ItemList.find(c=>id(c)===chosen&&c.getShopItemType?.()===0);
   const count=c=>Number(c?.PropItem?._itemCount);
-  const owned=c=>id(c)===600001&&c.node?.activeInHierarchy!==false&&c.getShopItemType?.()===0&&count(c)>0;
+  const available=c=>!!c&&c.node?.activeInHierarchy!==false&&c.getShopItemType?.()===0&&count(c)>0;
   const energy=()=>String(p.LabEnergy?.string||'').replace(/,/g,'').match(/(\d+)\s*\/\s*(\d+)/);
   for(let i=0;i<20 && p._energyUpdate===false;i++)await wait(150);
   guard();
   p.SecondUpdate?.();
+  const chosen=allowed.find(key=>p.ItemList.some(c=>id(c)===key&&available(c)));
+  const owned=c=>available(c)&&id(c)===chosen;
   const before=energy(),c=item(),qty=count(c);
-  if(!before||p._energyUpdate===false||p._useItemLock||!owned(c)||!Number.isInteger(qty)||
+  if(!chosen||!before||p._energyUpdate===false||p._useItemLock||!owned(c)||!Number.isInteger(qty)||
      +before[1]>=+before[2]||+before[1]>=cost||typeof p.OnCloseClick!=='function'||
      typeof p.OnUserItemClick!=='function'||typeof p.UseItem!=='function')
-    throw Error('체력 또는 보유 소형 포션 확인 필요');
-  p.OnUserItemClick(600001);
+    throw Error('체력 또는 보유 회복 아이템 확인 필요');
+  if(!guard.refill())throw Error('체력 자동보충 해제');
+  p.OnUserItemClick(chosen);
   guard();
   const selected=p.ItemList[p.CurrItemIndex];
-  if(!owned(selected)||count(selected)!==qty||p.BtnUse?.active!==true||p._useItemLock)
-    throw Error('체력 포션(소) 선택 미확인');
+  if(!guard.refill()||!selected||!owned(selected)||count(selected)!==qty||p.BtnUse?.active!==true||p._useItemLock)
+    throw Error('체력 회복 아이템 선택 미확인');
   p.UseItem();
   state.potions++;
   for(let i=0;i<50;i++){
@@ -583,7 +625,7 @@ async function recover(p,guard,wait,state,cost){
   throw Error('포션 수량 감소·체력 증가 미확인 · 추가 사용 중지');
 }
 
-export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms))){
+export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,ms)),autoRefill=()=>false){
   let generation=0;
   const state={enabled:false,message:'대기',count:0,potions:0,unconfirmed:0,diagnostic:''};
   function off(reason='중지'){
@@ -599,6 +641,8 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
       if(id!==generation)throw Error('중지');
       if(busy())throw Error('다른 자동화 실행 중');
     };
+    guard.refill=autoRefill;
+    press.guard=guard;
     async function wait(ms){await pause(ms);guard();}
     function read(){
       guard();
@@ -669,7 +713,12 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
       const detail=unique(opened);
       const story=new Set();
       const go=radarStoryAction(env,detail);
-      if(go)await runRadarStory(env,detail,go,wait,press,state,dismiss,story);
+      if(detail&&/^RadarTaskPrefab/.test(detail.name)&&initialRadar.items.length){
+        const close=unique(sceneNodes(env,detail).map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
+        if(!close)throw Error('기존 상세 창 닫기 미확인');
+        press(close);for(let i=0;i<20&&sceneNodes(env).includes(detail);i++)await wait(200);
+      }else if(go?.title==='암흑군단보루')throw Error('보루 원본 아이콘 미확인');
+      else if(go&&!go.running)await runRadarStory(env,detail,go,wait,press,state,dismiss,story);
       let view=read(),boosted=false;
       if(view.reward&&!view.root)throw Error('기존 보상 창 확인 필요');
       
@@ -718,7 +767,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
           if(pendingStory){
             const original=view.items.find(x=>x.id===pendingStory.id);
             if(original && (original.summary===pendingStory.summary || (pendingStory.title==='구조임무' && /구조중|진행중/.test(original.key)))){
-              if(++pendingStory.checks>120)throw Error(pendingStory.title+' · 임무 갱신 미확인');
+              if(++pendingStory.checks%5===0){attempted.delete(original.id);pendingStory=null;step--;continue;}
               state.message=pendingStory.title+' · '+(pendingStory.title==='구조임무'?'이벤트 대열 결과':'완료 상태')+' 확인 중';
               await wait(2000);
               step--;
@@ -727,7 +776,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
             attempted.clear();
             pendingStory=null;
           }
-          const yellow=view.items.find(x=>x.yellow&&!attempted.has(x.id)) || view.items.find(x=>x.candidate&&!attempted.has(x.id));
+          const yellow=view.items.find(x=>x.ring&&!x.red&&!attempted.has(x.id)) || view.items.find(x=>x.yellow&&!attempted.has(x.id)) || view.items.find(x=>x.candidate&&!x.red&&!attempted.has(x.id));
           if(yellow){
             attempted.add(yellow.id);
             const completed=await runYellowRadar(env,yellow,wait,press,dismiss,state,view.root,story);
@@ -760,8 +809,8 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
           if(next.energy||next.energyPrompt){
             if(kind!=='일괄 지원'||!next.energy||!next.root||next.root!==view.root)
               throw Error('체력 회복 창 연결 미확인');
-            if(state.potions>=3)throw Error('소형 포션 3개 사용 · 체력 부족');
-            state.message='체력 포션(소) 사용 확인 중';
+            if(state.potions>=3)throw Error('회복 아이템 3개 사용 · 체력 부족');
+            state.message='체력 회복 아이템 사용 확인 중';
             await recover(next.energy,guard,wait,state,view.cost);
             for(let j=0;j<15;j++){await wait(200);if(!read().energy)break;}
             confirmed=true;

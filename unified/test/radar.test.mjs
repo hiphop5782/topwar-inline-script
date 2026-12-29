@@ -63,19 +63,19 @@ test('ambiguous entrances cause no click',async()=>{
   root.children.push(button('radar','onRadarClick','레이더'));
   await task.on();assert.deepEqual(clicks,[]);
 });
-function recovery(cost,mode){
+function recovery(cost,mode,enabled=true){
   const f=fixture(),{panel,root,button}=f;
   let stamina=1,uses=0;
-  const small={ItemId:600001,PropItem:{_itemCount:8},getShopItemType:()=>0};
+  const small={ItemId:mode==='flower'?700003:600001,PropItem:{_itemCount:8},getShopItemType:()=>mode==='shop'?1:0};
   const p={ItemList:[{ItemId:600002},small],LabEnergy:{string:'1/331'},BtnUse:{active:true},
-    OnUserItemClick(id){assert.equal(id,600001);p.CurrItemIndex=mode==='wrong'?0:1;},
-    UseItem(){uses++;stamina+=10;p.LabEnergy.string=stamina+'/331';if(mode!=='stale')small.PropItem._itemCount--;},
+    OnUserItemClick(id){assert.equal(id,small.ItemId);p.CurrItemIndex=mode==='wrong'?0:1;},
+    UseItem(){uses++;stamina+=mode==='flower'?30:10;p.LabEnergy.string=stamina+'/331';if(mode!=='stale')small.PropItem._itemCount--;},
     OnCloseClick(){root.children=[panel];}};
   const dialog={name:'BuyEnergyPanel',activeInHierarchy:true,getComponent:key=>key==='BuyEnergyPanel'?p:null};
   const claim=button('claim','onGetReward','일괄 수령',()=>panel.children=[]);
   panel.children=[{name:'cost',activeInHierarchy:true,_components:[{string:'임무 4개 완료 가능, 체력 '+cost+' 소모'}]},
     button('help','onAssist','일괄 지원',()=>{if(stamina<cost)root.children.push(dialog);else panel.children=[claim];})];
-  return {...f,uses:()=>uses};
+  return {...f,task:createRadarTask(f.env,()=>false,async()=>{},()=>enabled),uses:()=>uses};
 }
 for(const [cost,mode,expected] of [[20,'ok',2],[50,'ok',3],[20,'wrong',0],[20,'stale',1]]){
   test('owned small potions only: '+cost+' '+mode,async()=>{
@@ -291,8 +291,8 @@ function storyCase(title,mode='preset',f=fixture(),afterClaim=()=>{}){
     button('BtnBuild','taskClick',title==='구조임무'?'구조':'이동',()=>{
       root.children=title==='구조임무'?[reopen]:[enemy,hud];
     })],[{ownerDialogFrame:{}}]);
-  const item=button('1099006','itemClick','',()=>root.children.push(detail));
-  item._components.push({_data:{state:0},spriteFrame:{name:'radarevent_monster_old'}});
+  const item=button(fort?'3147':'1099006','itemClick','',()=>root.children.push(detail));
+  item._components.push({_data:{state:0},spriteFrame:{name:fort?'radar_ring_task_3_old':'radarevent_monster_old'}});
   panel.children=[item];root.children=[panel,hud];
   const task=createRadarTask(env,()=>false,async ms=>{
     if(ms===1000&&queue.cells.length&&++away===3){
@@ -499,4 +499,57 @@ test('resume active rescue beneath reward overlay without moving again',async()=
   await task.on();
   assert.deepEqual(clicks,['onMaskCloseClick','close','onClickGetAllReward']);
   assert.equal(cycles,3);
+});
+
+test('unchecked refill stops without using stamina items',async()=>{
+  const f=recovery(20,'ok',false);
+  await f.task.on();
+  assert.equal(f.uses(),0);assert.match(f.task.state().message,/자동보충 꺼짐/);
+});
+test('red fortress is not opened',async()=>{
+  const f=storyCase('암흑군단보루');
+  f.panel.children[0]._components.push({color:'red'});
+  await f.task.on();assert.deepEqual(f.clicks,[]);
+});
+
+test('stamina recovery skips purchases and falls back to an owned flower',async()=>{
+  for(const mode of ['shop','flower']){
+    const f=recovery(20,mode);await f.task.on();
+    assert.equal(f.uses(),mode==='shop'?0:1);
+  }
+});
+test('resume at an ongoing fortress and claim when ready without a second attack',async()=>{
+  const {root,panel,button,clicks,task}=fixture();
+  let opens=0;
+  const item=button('3147','itemClick','',()=>{
+    const waiting=++opens===1;
+    root.children.push({name:'RadarTaskPrefab',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],
+      children:[button('title','noop','암흑군단보루'),button('status','noop',waiting?'진행 중':''),
+        button('close','close','',()=>root.children=[panel]),
+        button('BtnBuild','taskClick',waiting?'이동':'완료',()=>{root.children=[panel];panel.children=[];})]});
+  });
+  item._components.push({_data:{state:1},spriteFrame:{name:'radar_ring_task_3_old'}});
+  panel.children=[item];root.children=[panel];await task.on();
+  assert.deepEqual(clicks,['itemClick','close','itemClick','taskClick']);
+});
+
+test('fortress energy prompt retries only normal attack after verified refill',async()=>{
+  for(const enabled of [false,true]){
+    const f=storyCase('암흑군단보루');
+    const attack=f.enemy.children[1].getComponent().clickEvents[0],enter=attack.run;
+    const row={ItemId:600001,PropItem:{_itemCount:1},getShopItemType:()=>0};
+    const energy={ItemList:[row],LabEnergy:{string:'0/331'},BtnUse:{active:true},
+      OnUserItemClick(){this.CurrItemIndex=0;},
+      UseItem(){row.PropItem._itemCount--;this.LabEnergy.string='10/331';},
+      OnCloseClick(){f.root.children.pop();}};
+    attack.run=()=>row.PropItem._itemCount===0?enter():f.root.children.push({
+      name:'BuyEnergyPanel',activeInHierarchy:true,getComponent:key=>key==='BuyEnergyPanel'?energy:null});
+    const task=createRadarTask(f.env,()=>false,async ms=>{
+      if(ms===1000){f.queue.cells=[];f.queue.myMarchLabel.string='0/5';}
+    },()=>enabled);
+    await task.on();
+    assert.equal(task.state().potions,Number(enabled),task.state().message);
+    assert.equal(f.done(),enabled,task.state().message);
+    assert.equal(f.clicks.includes('onBtnClickAtack'),false);
+  }
 });
