@@ -521,7 +521,7 @@ test('stamina recovery skips purchases and falls back to an owned flower',async(
 test('resume at an ongoing fortress and claim when ready without a second attack',async()=>{
   const {root,panel,button,clicks,task}=fixture();
   let opens=0;
-  const item=button('3147','itemClick','',()=>{
+  const item=button('9999','itemClick','',()=>{
     const waiting=++opens===1;
     root.children.push({name:'RadarTaskPrefab',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],
       children:[button('title','noop','암흑군단보루'),button('status','noop',waiting?'진행 중':''),
@@ -552,4 +552,48 @@ test('fortress energy prompt retries only normal attack after verified refill',a
     assert.equal(f.done(),enabled,task.state().message);
     assert.equal(f.clicks.includes('onBtnClickAtack'),false);
   }
+});
+
+test('radar closes chat before checking WORLD, including chat over an existing world',async()=>{
+  for(const start of ['BASE','WORLD_MINIMAP','WORLD']){
+    const {env,root,clicks}=fixture();
+    let screen=start,closing=false;
+    const chat={name:'overlay',activeInHierarchy:true,children:[],_components:[
+      {type:'TLChatMainPrefab',closeClick(){closing=true;clicks.push('close');}}]};
+    root.children.push(chat);
+    env.cc.js={getClassName:c=>c.type};
+    env.TOPWAR_NAV={detect:()=>({state:screen}),goto:async target=>{
+      assert.ok(!root.children.includes(chat));clicks.push(target);screen=target;return {ok:true};
+    }};
+    const task=createRadarTask(env,()=>false,async()=>{if(closing)root.children=root.children.filter(n=>n!==chat);});
+    await task.on();
+    assert.deepEqual(clicks,['close',...(start==='WORLD'?[]:['WORLD']),'onRadarClick']);
+  }
+});
+test('stuck chat or stop while closing prevents navigation and radar input',async()=>{
+  for(const stop of [true,false]){
+    const {env,root,clicks}=fixture();
+    root.children.push({name:'TLChatMainPrefab',activeInHierarchy:true,children:[],
+      _components:[{closeClick(){clicks.push('close');}}]});
+    env.TOPWAR_NAV={detect:()=>({state:'BASE'}),goto:async()=>clicks.push('goto')};
+    const task=createRadarTask(env,()=>false,async()=>{if(stop)task.off('직접 중지');});
+    await task.on();
+    assert.deepEqual(clicks,['close']);
+    assert.match(task.state().message,stop?/직접 중지/:/채팅창 닫힘 미확인/);
+  }
+});
+
+test('yellow 3147 state=1 with Move is a spawned fortress, not proof of dispatch',async()=>{
+  const f=storyCase('암흑군단보루','quick');
+  const item=f.panel.children[0];
+  item._components[1]._data.state=1;
+  const event=item.getComponent().clickEvents[0],open=event.run;
+  event.run=()=>{
+    open();f.root.children.at(-1).children.push(f.button('status','noop','진행 중'));
+  };
+  item.getComponent=()=>({clickEvents:[event]});
+  await f.task.on();
+  assert.equal(f.done(),true,f.task.state().message);
+  assert.equal(f.clicks.filter(x=>x==='onAttackNormalMonster').length,1);
+  assert.equal(f.clicks.includes('onBtnClickAtack'),false);
 });

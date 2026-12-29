@@ -393,6 +393,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   }
   state.message=title+' · 출전 대열 확인';
   id ||= await poll(fresh,80,250,'출전 미확인 · 재출전 방지');
+  if(title==='암흑군단보루')state.fortMarch=id;
   state.message=title+' · 출전 대열 귀환 대기';
   let absent=0;
   await poll(()=>{
@@ -494,7 +495,11 @@ async function runYellowRadar(env,item,wait,press,dismiss,state,main,story){
       if(!close)throw Error('보루 구분 불가 · 공격 제외');
       press(close);await wait(500);return;
     }
-    if(move&&(move.running||story.has(move.title)&&!/완료|수령/.test(move.labels.join('')))){
+    // 3147 is marked in progress as soon as the fortress appears on the map.
+    const spawnedFort=move?.title==='암흑군단보루'&&live.id==='3147'&&
+      live.ring==='radar_ring_task_3_old'&&move.n.name==='BtnBuild'&&move.handler==='taskClick'&&
+      move.labels.join('')==='이동';
+    if(move&&((move.running&&!spawnedFort)||story.has(move.title)&&!/완료|수령/.test(move.labels.join('')))){
       const close=unique(list.map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
       if(!close)throw Error(move.title+' · 진행 중 상세 창 닫기 미확인');
       press(close);await wait(500);return move.title;
@@ -696,11 +701,37 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
       guard();
       const nav=env.TOPWAR_NAV;
       const inWorld=()=>nav?.detect?.()?.state==='WORLD';
+      const chatPanels=()=>sceneNodes(env).flatMap(n=>{
+        const matches=parts(n).filter(c=>env.cc.js?.getClassName?.(c)==='TLChatMainPrefab');
+        if(matches.length||n.name!=='TLChatMainPrefab')return matches;
+        return [unique(parts(n).filter(c=>typeof c.closeClick==='function'))];
+      });
+      async function closeChat(){
+        const panels=chatPanels();
+        if(!panels.length)return;
+        state.message='레이더 · 채팅창 닫는 중';
+        const chat=unique(panels);
+        if(typeof chat?.closeClick!=='function')throw Error('채팅창 닫기 기능 미확인');
+        guard();
+        chat.closeClick();
+        for(let i=0;i<25;i++){
+          await wait(200);
+          if(!chatPanels().length){
+            await wait(300);
+            if(!chatPanels().length)return;
+          }
+        }
+        throw Error('채팅창 닫힘 미확인 · 레이더 중지');
+      }
+      if(chatPanels().length)await closeChat();
+      guard();
       if(!inWorld()){
         state.message='레이더 · 월드맵 이동 중';
         const moved=await nav?.goto?.('WORLD',{timeout:15000});
         guard();
-        if(!moved?.ok)throw Error('레이더 · 월드맵 이동 실패');
+        if(chatPanels().length)await closeChat();
+        guard();
+        if(!moved?.ok&&!inWorld())throw Error('레이더 · 월드맵 이동 실패');
         for(let i=0;i<12&&!inWorld();i++)await wait(250);
         if(!inWorld())throw Error('레이더 · 월드맵 진입 미확인');
         await wait(500);
@@ -712,6 +743,7 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
         .filter(n=>!/^RadarMainPrefab/.test(n.name));
       const detail=unique(opened);
       const story=new Set();
+      if(state.fortMarch)story.add('암흑군단보루');
       const go=radarStoryAction(env,detail);
       if(detail&&/^RadarTaskPrefab/.test(detail.name)&&initialRadar.items.length){
         const close=unique(sceneNodes(env,detail).map(n=>visibleButton(env,n)).filter(x=>x?.n.name==='close'&&x.handler==='close'));
@@ -743,6 +775,10 @@ export function createRadarTask(env,busy,pause=ms=>new Promise(r=>setTimeout(r,m
         await wait(550);
         view=read();
         view=await waitRadarContents(view,read,wait,state);
+        if(state.fortMarch&&view.root&&!view.reward&&view.items.some(x=>x.ring&&x.id!=='3147')&&!view.items.some(x=>x.id==='3147')){
+          state.fortMarch=null;
+          story.delete('암흑군단보루');
+        }
         if(view.supporting&&!view.actions.some(x=>x.kind==='일괄 수령')){
           state.message='일괄 지원 중 · 수령 버튼 대기';
           for(let poll=0;poll<180;poll++){
