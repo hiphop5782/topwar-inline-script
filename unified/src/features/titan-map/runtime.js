@@ -40,8 +40,14 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() ||
     env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() ||
     env.TOPWAR_TRUCK_SCANNER?.state?.().running);
+  let retryAt = 0;
+  function retry(reason) {
+    if (sequential) return off(reason);
+    retryAt = now() + 5000;
+    message = reason.replace(/( · |으로 | )중지/g, '') + ' · 5초 뒤 재확인';
+  }
   function off(reason = '꺼짐') {
-    enabled = false; message = reason; pending = null; generation++; navigation = null;
+    retryAt = 0; enabled = false; message = reason; pending = null; generation++; navigation = null;
     if (timer !== null) env.clearInterval(timer);
     timer = null;
   }
@@ -59,7 +65,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
   }
   function tick() {
     idle = false;
-    if (!enabled) return;
+    if (!enabled || now() < retryAt) return;
     try {
       if (busy()) {
         if (pending) off('다른 조사 실행으로 중지');
@@ -80,7 +86,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
       }
       if (navigation) return;
       if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== 'WORLD') {
-        off('월드 화면에서 ON을 눌러주세요'); return;
+        retry('월드 화면에서 ON을 눌러주세요'); return;
       }
       const navState = env.TOPWAR_NAV?.detect?.()?.state;
       const hasSceneContext = sceneName !== undefined || !!env.TOPWAR_NAV;
@@ -88,9 +94,9 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
           !cleanup.step({ panels, closers, frames, popups }, worldPrepared ? panel : null)) {
         message = '열린 창 닫고 월드맵 준비 중'; return;
       }
-      if (panels.length > 1) return off('수령창이 여러 개여서 중지');
+      if (panels.length > 1) return retry('수령창이 여러 개여서 중지');
       if (hasSceneContext && (!worldPrepared || (navState ? navState !== 'WORLD' : sceneName !== 'NWorldMap'))) {
-        if (typeof env.TOPWAR_NAV?.goto !== 'function') return off('월드맵 이동 도구 준비 전');
+        if (typeof env.TOPWAR_NAV?.goto !== 'function') return retry('월드맵 이동 도구 준비 전');
         const run = generation;
         message = '월드맵으로 이동 중'; pending = null;
         const job = Promise.resolve().then(() => {
@@ -99,9 +105,9 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         }).then(result => {
           if (!enabled || generation !== run) return;
           const arrived = env.TOPWAR_NAV?.detect?.()?.state;
-          if (!result?.ok || (arrived && arrived !== 'WORLD')) off('월드맵 이동 실패 · 실제 월드 화면 확인 필요');
+          if (!result?.ok || (arrived && arrived !== 'WORLD')) retry('월드맵 이동 실패 · 실제 월드 화면 확인 필요');
           else { worldPrepared = true; message = '월드맵 진입 완료 · 지도 탐색 시작'; }
-        }).catch(error => { if (enabled && generation === run) off(`월드맵 이동 실패: ${error.message}`); })
+        }).catch(error => { if (enabled && generation === run) retry(`월드맵 이동 실패: ${error.message}`); })
           .finally(() => { if (navigation === job) navigation = null; });
         navigation = job;
         return;
@@ -114,11 +120,11 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         // Never interact through a second, unrelated dialog.
         if (popups.length > 1) { message = '다른 창을 닫으면 계속합니다'; return; }
         const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
-        if (!ext?.uuid || !extra) return off('지도 정보 확인 실패');
+        if (!ext?.uuid || !extra) return retry('지도 정보 확인 실패');
         if (pending?.source === 'icon' && Number(panel._activityCfg.id) !== pending.activityId)
-          return off('찾은 지도와 수령창 이벤트가 달라 중지');
+          return retry('찾은 지도와 수령창 이벤트가 달라 중지');
         if (pending && pending.source !== 'icon' && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
-          return off('이동한 지도와 수령창 위치가 달라 중지');
+          return retry('이동한 지도와 수령창 위치가 달라 중지');
         const uuid = String(ext.uuid);
         const inFlight = receipts.get(uuid);
         if (inFlight && now() < inFlight.closeAfter) return;
@@ -141,7 +147,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
           panel.close(); pending = null; nextSearchAt = now();
           return;
         }
-        if (!(Number(extra.left) > 0)) return off('이벤트 수령 가능 횟수가 없어 중지');
+        if (!(Number(extra.left) > 0)) return retry('이벤트 수령 가능 횟수가 없어 중지');
         if (!(Number(ext.receive_max) > Number(ext.receive_cnt))) {
           remember(uuid); message = '소진된 지도 · 다음 지도 대기';
           panel.close(); pending = null; nextSearchAt = now();
@@ -154,7 +160,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
           nextSearchAt=now()+5000; message='만료된 지도 건너뜀'; return;
         }
         if (!visible(panel.btnReward) || typeof panel.onGetRewardClick !== 'function')
-          return off('수령 버튼을 확인하지 못했습니다');
+          return retry('수령 버튼을 확인하지 못했습니다');
         remember(uuid);
         emptySince=null;
         receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15000 });
@@ -178,7 +184,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         if (pending.source === 'icon' && now() >= pending.clickAt && pending.clicks < 20) {
           // The game's find-box response performs the move. Only select after a Titan map is loaded.
           if (!units.some(c => visible(c.mainNode))) { message = '지도 찾기 응답·지도 표시 대기'; return; }
-          if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return off('지도 클릭 도구 준비 전');
+          if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return retry('지도 클릭 도구 준비 전');
           pending.clicks++; pending.clickAt = now() + 400;
           pending.stage = 'popup'; message = '지도 선택 · 수령창 대기';
           env.TOPWAR.clickCanvasCenter();
@@ -186,7 +192,7 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
           if (!units.some(c => visible(c.mainNode) &&
             Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
           // Existing map-navigation helper centers the target; validate popup coordinates before claiming.
-          if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return off('지도 클릭 도구 준비 전');
+          if (typeof env.TOPWAR?.clickCanvasCenter !== 'function') return retry('지도 클릭 도구 준비 전');
           pending.stage = 'popup'; message = '지도 선택 · 수령창 대기';
           env.TOPWAR.clickCanvasCenter();
         }
@@ -211,14 +217,14 @@ export function createTitanMapAutomation(env = globalThis, inspect = () => inspe
         visible(v.c.mainNode) && v.c._data && (!sequential || !visited.has('tip:'+Number(v.c._data.x)+':'+Number(v.c._data.y)+':'+v.c._data.endTime)) && typeof v.c.onJumpToClick === 'function')?.c;
       if (!tip) { empty(); message = '보물 지도 아이콘 대기'; return; }
       const d = tip._data, x = Number(d.x), y = Number(d.y);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return off('지도 좌표 확인 실패');
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return retry('지도 좌표 확인 실패');
       const key = `tip:${x}:${y}:${d.endTime}`;
       if (visited.has(key)) { empty(); message = '다음 지도 아이콘 대기'; return; }
       emptySince=null;remember(key);
       pending = { stage: 'move', x, y, clickAt: now() + 400, deadline: now() + 12000 };
       message = '보물 지도 위치로 이동 중';
       tip.onJumpToClick();
-    } catch (error) { off(`오류로 중지: ${error.message}`); }
+    } catch (error) { retry(`오류로 중지: ${error.message}`); }
   }
   return {
     on(options = {}) { if (enabled) return;
@@ -237,7 +243,7 @@ export function installTitanMapAutomation(env = globalThis) {
     active: () => api.state().enabled,
     stop: event => {
       // Let the toggle's click handler turn OFF itself, avoiding OFF -> ON on the same click.
-      if (event.target?.closest?.('[data-service-toggle]') || event.target?.closest?.('[data-titan-map-toggle]')) return;
+      if (event.target?.closest?.('#topwar-unified-control-panel-v26, [data-service-toggle]') || event.target?.closest?.('[data-titan-map-toggle]')) return;
       // Panel folding/edge-handle movement does not manipulate the game.
       if (event.target?.closest?.('#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]')) return;
       api.off('사용자 조작으로 OFF');

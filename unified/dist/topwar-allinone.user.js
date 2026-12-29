@@ -77834,8 +77834,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const visited = /* @__PURE__ */ new Set(), queue = /* @__PURE__ */ new Map(), retries = /* @__PURE__ */ new Map(), cooldowns = /* @__PURE__ */ new Map();
     const now = () => env.Date?.now?.() ?? Date.now();
     const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled);
+    let retryAt = 0;
+    function retry(reason) {
+      if (sequential) return off(reason);
+      retryAt = now() + 5000;
+      message = reason.replace(/( · |으로 | )중지/g, '') + ' · 5초 뒤 재확인';
+    }
     function off(reason = "꺼짐") {
-      enabled = false;
+      retryAt = 0; enabled = false;
       generation++;
       pending = null;
       task = null;
@@ -77869,10 +77875,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }).then((result) => {
         if (!enabled || gen !== generation) return;
         if (busy()) return off("다른 조사 실행으로 중지");
-        if (!result?.ok) return off("지도 이동 확인 실패");
+        if (!result?.ok) return retry("지도 이동 확인 실패");
         done();
       }).catch((error) => {
-        if (enabled && gen === generation) off(`오류로 중지: ${error.message}`);
+        if (enabled && gen === generation) retry(`오류로 중지: ${error.message}`);
       }).finally(() => {
         if (task === job) task = null;
       });
@@ -77882,7 +77888,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     let idle = false, sequential = false, yielding = false, closing = false;
     function tick() {
       idle = false;
-      if (!enabled) return;
+      if (!enabled || now() < retryAt) return;
       try {
         if (busy()) return off("다른 조사 실행으로 중지");
         const { sceneName, boxes, panels, frames = [], closers = [] } = inspect();
@@ -77911,20 +77917,20 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         if (!worldPrepared || !inWorld) {
           pending = null;
           if (!env.TOPWAR_NAV?.goto) {
-            if (!inWorld) return off("월드맵 이동 기능 준비 전");
+            if (!inWorld) return retry("월드맵 이동 기능 준비 전");
             worldPrepared = true;
           } else {
             message = "월드맵으로 이동 중";
             run(() => env.TOPWAR_NAV.goto("WORLD", { timeout: 15e3 }), () => {
               const arrived = env.TOPWAR_NAV?.detect?.()?.state;
-              if (arrived ? arrived !== "WORLD" : inspect().sceneName !== "NWorldMap") return off("월드맵 진입 확인 실패");
+              if (arrived ? arrived !== "WORLD" : inspect().sceneName !== "NWorldMap") return retry("월드맵 진입 확인 실패");
               worldPrepared = true;
               message = "월드맵 진입 완료 · 상자 대기";
             });
             return;
           }
         }
-        if (panels.length > 1) return off("상자 창이 여러 개여서 중지");
+        if (panels.length > 1) return retry("상자 창이 여러 개여서 중지");
         for (const c of boxes) {
           const tile = c._tileInfo, key = giftKey(tile);
           if (!key || visited.has(key) || expired(c)) continue;
@@ -77947,11 +77953,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           return;
         }
         if (panel) {
-          if (!isRobotGift(panel)) return off("다른 종류의 상자 창 · 중지");
+          if (!isRobotGift(panel)) return retry("다른 종류의 상자 창 · 중지");
           const key = giftKey(panel._tileInfo), limit = panel.getInfoLimit?.();
-          if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return off("상자 수령 정보 확인 실패");
+          if (!key || !limit || !Number.isFinite(Number(limit.lastCount))) return retry("상자 수령 정보 확인 실패");
           if (pending && (pending.key !== key || pending.x !== Number(panel._tileInfo.tileX) || pending.y !== Number(panel._tileInfo.tileY)))
-            return off("이동한 상자와 수령창이 달라 중지");
+            return retry("이동한 상자와 수령창이 달라 중지");
           if (sequential && Number(limit.lastCount) <= 0) {
             if (!closing) {
               closing = true;
@@ -77962,8 +77968,8 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             }
             return;
           }
-          if (Number(limit.lastCount) <= 0) return off("일일 수령 가능 횟수 소진");
-          if (typeof panel.close !== "function") return off("상자 창 닫기 기능 확인 실패");
+          if (Number(limit.lastCount) <= 0) return retry("일일 수령 가능 횟수 소진");
+          if (typeof panel.close !== "function") return retry("상자 창 닫기 기능 확인 실패");
           if (limit.isHadReviced || visited.has(key) || panel.getBtn?.interactable === false || expired(panel)) {
             remember(key);
             pending = null;
@@ -77983,7 +77989,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             return;
           }
           if (!visible4(panel.getBtn?.node) || panel.getBtn.interactable !== true || typeof panel.onClickGetReward !== "function")
-            return off("상자 수령 버튼 확인 실패");
+            return retry("상자 수령 버튼 확인 실패");
           remember(key);
           retries.delete(key);
           cooldowns.delete(key);
@@ -78004,7 +78010,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             message = "대상 상자 로딩 대기";
             return;
           }
-          if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 선택 기능 준비 전");
+          if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return retry("지도 선택 기능 준비 전");
           pending.clickAt = now() + 700;
           env.TOPWAR.clickCanvasCenter();
           message = "상자 선택 · 수령창 대기";
@@ -78017,7 +78023,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           message = receipts.size ? "부대 도착·상자 획득 확인 중 · 새 상자 계속 탐색" : "다음 상자 대기 · 약 30초 간격으로 등장";
           return;
         }
-        if (!env.TOPWAR?.moveMapToStableUnified) return off("지도 이동 기능 준비 전");
+        if (!env.TOPWAR?.moveMapToStableUnified) return retry("지도 이동 기능 준비 전");
         message = "상자 위치로 이동 중";
         run(() => env.TOPWAR.moveMapToStableUnified(target.x, target.y, {
           serverId: target.serverId,
@@ -78028,7 +78034,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           pending = { ...target, clickAt: now() + 400, deadline: now() + 15e3 };
         });
       } catch (error) {
-        off(`오류로 중지: ${error.message}`);
+        retry(`오류로 중지: ${error.message}`);
       }
     }
     return {
@@ -78058,7 +78064,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (env.document?.addEventListener) installUserInterruption(env.document, {
       active: () => api.state().enabled,
       stop: (event) => {
-        if (event.target?.closest?.("[data-service-toggle]") || event.target?.closest?.("[data-gift-box-toggle]")) return;
+        if (event.target?.closest?.("#topwar-unified-control-panel-v26, [data-service-toggle]") || event.target?.closest?.("[data-gift-box-toggle]")) return;
         api.off("사용자 조작으로 OFF");
       }
     });
@@ -78098,8 +78104,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const visited = /* @__PURE__ */ new Set();
     const now = () => env.Date?.now?.() ?? Date.now();
     const busy = () => !!(env.TOPWAR_RECOVERY?.hasActiveAutomation?.() || env.TOPWAR_QUICK_REWARD_DISPATCH?.busy?.() || env.TOPWAR_FULL_SCAN_DISPATCH?.busy?.() || env.TOPWAR_TRUCK_SCANNER?.state?.().running);
+    let retryAt = 0;
+    function retry(reason) {
+      if (sequential) return off(reason);
+      retryAt = now() + 5000;
+      message = reason.replace(/( · |으로 | )중지/g, '') + ' · 5초 뒤 재확인';
+    }
     function off(reason = "꺼짐") {
-      enabled = false;
+      retryAt = 0; enabled = false;
       message = reason;
       pending = null;
       generation++;
@@ -78124,7 +78136,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     }
     function tick() {
       idle = false;
-      if (!enabled) return;
+      if (!enabled || now() < retryAt) return;
       try {
         if (busy()) {
           if (pending) off("다른 조사 실행으로 중지");
@@ -78150,7 +78162,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         }
         if (navigation) return;
         if (env.titanMapWorldOnly && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
-          off("월드 화면에서 ON을 눌러주세요");
+          retry("월드 화면에서 ON을 눌러주세요");
           return;
         }
         const navState = env.TOPWAR_NAV?.detect?.()?.state;
@@ -78159,9 +78171,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           message = "열린 창 닫고 월드맵 준비 중";
           return;
         }
-        if (panels.length > 1) return off("수령창이 여러 개여서 중지");
+        if (panels.length > 1) return retry("수령창이 여러 개여서 중지");
         if (hasSceneContext && (!worldPrepared || (navState ? navState !== "WORLD" : sceneName !== "NWorldMap"))) {
-          if (typeof env.TOPWAR_NAV?.goto !== "function") return off("월드맵 이동 도구 준비 전");
+          if (typeof env.TOPWAR_NAV?.goto !== "function") return retry("월드맵 이동 도구 준비 전");
           const run = generation;
           message = "월드맵으로 이동 중";
           pending = null;
@@ -78171,13 +78183,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }).then((result) => {
             if (!enabled || generation !== run) return;
             const arrived = env.TOPWAR_NAV?.detect?.()?.state;
-            if (!result?.ok || arrived && arrived !== "WORLD") off("월드맵 이동 실패 · 실제 월드 화면 확인 필요");
+            if (!result?.ok || arrived && arrived !== "WORLD") retry("월드맵 이동 실패 · 실제 월드 화면 확인 필요");
             else {
               worldPrepared = true;
               message = "월드맵 진입 완료 · 지도 탐색 시작";
             }
           }).catch((error) => {
-            if (enabled && generation === run) off(`월드맵 이동 실패: ${error.message}`);
+            if (enabled && generation === run) retry(`월드맵 이동 실패: ${error.message}`);
           }).finally(() => {
             if (navigation === job) navigation = null;
           });
@@ -78194,11 +78206,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             return;
           }
           const tile = panel._tileInfo, ext = tile?.extData, extra = panel._activityCfg?.extra;
-          if (!ext?.uuid || !extra) return off("지도 정보 확인 실패");
+          if (!ext?.uuid || !extra) return retry("지도 정보 확인 실패");
           if (pending?.source === "icon" && Number(panel._activityCfg.id) !== pending.activityId)
-            return off("찾은 지도와 수령창 이벤트가 달라 중지");
+            return retry("찾은 지도와 수령창 이벤트가 달라 중지");
           if (pending && pending.source !== "icon" && (Number(tile.tileX) !== pending.x || Number(tile.tileY) !== pending.y))
-            return off("이동한 지도와 수령창 위치가 달라 중지");
+            return retry("이동한 지도와 수령창 위치가 달라 중지");
           const uuid = String(ext.uuid);
           const inFlight = receipts.get(uuid);
           if (inFlight && now() < inFlight.closeAfter) return;
@@ -78223,7 +78235,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             nextSearchAt = now();
             return;
           }
-          if (!(Number(extra.left) > 0)) return off("이벤트 수령 가능 횟수가 없어 중지");
+          if (!(Number(extra.left) > 0)) return retry("이벤트 수령 가능 횟수가 없어 중지");
           if (!(Number(ext.receive_max) > Number(ext.receive_cnt))) {
             remember(uuid);
             message = "소진된 지도 · 다음 지도 대기";
@@ -78242,7 +78254,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             return;
           }
           if (!visible5(panel.btnReward) || typeof panel.onGetRewardClick !== "function")
-            return off("수령 버튼을 확인하지 못했습니다");
+            return retry("수령 버튼을 확인하지 못했습니다");
           remember(uuid);
           emptySince = null;
           receipts.set(uuid, { panel, closeAfter: now() + 600, deadline: now() + 15e3 });
@@ -78279,7 +78291,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
               message = "지도 찾기 응답·지도 표시 대기";
               return;
             }
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
+            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return retry("지도 클릭 도구 준비 전");
             pending.clicks++;
             pending.clickAt = now() + 400;
             pending.stage = "popup";
@@ -78287,7 +78299,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             env.TOPWAR.clickCanvasCenter();
           } else if (pending.source !== "icon" && pending.stage === "move" && now() >= pending.clickAt) {
             if (!units.some((c) => visible5(c.mainNode) && Number(c._tileEntity?.tileX) === pending.x && Number(c._tileEntity?.tileY) === pending.y)) return;
-            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return off("지도 클릭 도구 준비 전");
+            if (typeof env.TOPWAR?.clickCanvasCenter !== "function") return retry("지도 클릭 도구 준비 전");
             pending.stage = "popup";
             message = "지도 선택 · 수령창 대기";
             env.TOPWAR.clickCanvasCenter();
@@ -78321,7 +78333,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           return;
         }
         const d = tip._data, x = Number(d.x), y = Number(d.y);
-        if (!Number.isFinite(x) || !Number.isFinite(y)) return off("지도 좌표 확인 실패");
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return retry("지도 좌표 확인 실패");
         const key = `tip:${x}:${y}:${d.endTime}`;
         if (visited.has(key)) {
           empty();
@@ -78334,7 +78346,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = "보물 지도 위치로 이동 중";
         tip.onJumpToClick();
       } catch (error) {
-        off(`오류로 중지: ${error.message}`);
+        retry(`오류로 중지: ${error.message}`);
       }
     }
     return {
@@ -78377,7 +78389,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     if (target?.addEventListener) installUserInterruption(target, {
       active: () => api.state().enabled,
       stop: (event) => {
-        if (event.target?.closest?.("[data-service-toggle]") || event.target?.closest?.("[data-titan-map-toggle]")) return;
+        if (event.target?.closest?.("#topwar-unified-control-panel-v26, [data-service-toggle]") || event.target?.closest?.("[data-titan-map-toggle]")) return;
         if (event.target?.closest?.("#tw26-header, #tw26-slide-toggle, #tw-all-edge-handle, [data-titan-map-fold]")) return;
         api.off("사용자 조작으로 OFF");
       }
