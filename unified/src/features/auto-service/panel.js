@@ -225,7 +225,7 @@ export function veinMapPanel(){
   };
   toggle.onclick=()=>{
     if(runner.state().enabled)runner.stop();
-    else if(!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled)runner.start([task.name]);
+    else if(!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled)runner.start([task.name],{runOnce:true});
     render();
   };
   root.append(toggle,info);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.30
+// @version      0.3.31
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -76181,7 +76181,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         cancelled = true;
         message = reason;
       },
-      state: () => ({ version: "0.3.30", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.31", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -76609,7 +76609,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
             v = await until((x) => x.used != null, 6) || read3();
           }
           state.used = v.used;
-          if (v.used === 6 || v.full) return finish("영역 보물찾기 6/6 · 빈 대열 대기");
+          if (v.used === 6 || v.full) return finish("영역 보물찾기 6/6 · 파견 한도 도달");
           if (!v.panel) {
             const matched = v.icons.filter((c) => learned && iconKey(c) === learned);
             const direct = v.icons.filter((c) => !c.key && mineIcon.test(iconKey(c)));
@@ -76655,13 +76655,13 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           if (list?.full || list?.used === 6) {
             state.used = 6;
             await close2(list.panel);
-            return finish("영역 보물찾기 6/6 · 빈 대열 대기");
+            return finish("영역 보물찾기 6/6 · 파견 한도 도달");
           }
           const available = list?.rows.filter((r) => !skipped.has(r.key)) || [];
           const row = available[0];
           if (!row) {
             await close2(v.panel);
-            return finish("채굴 가능한 광맥 대기");
+            return finish("채굴 가능한 광맥 없음");
           }
           state.message = "월드 광맥 이동 · " + row.seconds + "초 남음";
           guard();
@@ -76695,11 +76695,11 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
           }
           if (result.popup) await close2(result.popup);
           if (result.short && !await until((x) => !x.short, 24)) throw Error("시간 부족 안내 종료 미확인");
-          if (result.full || result.used === 6) return finish("영역 보물찾기 6/6 · 빈 대열 대기");
-          if (available.length === 1) return finish("목록 처리 완료 · 다음 광맥 대기");
+          if (result.full || result.used === 6) return finish("영역 보물찾기 6/6 · 파견 한도 도달");
+          if (available.length === 1) return finish("광맥 목록 처리 완료");
           await pause3(450);
         }
-        finish("다음 광맥 점검 대기");
+        finish("광맥 점검 횟수 한도 도달");
       } catch (e) {
         if (id === generation) off(e.message);
       }
@@ -77211,7 +77211,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
 
   // src/features/auto-service/service.js
   function createService(tasks, busy, clock = globalThis, survey) {
-    let controller, pending, ready;
+    let controller, pending, ready, once;
     let timer2 = null, current, index, due, started, baseline, selected;
     let message = "대기", results = {};
     function stop(reason = "직접 중지") {
@@ -77281,6 +77281,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         current.off(result.status);
         current = null;
         index = (index + 1) % selected.length;
+        if (once && index === 0) return stop(result.status);
         due = now + (index ? 500 : 3e4);
         message = index ? "다음 작업 준비" : "점검 완료";
       } catch (error) {
@@ -77288,8 +77289,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
     }
     return {
-      start(names = []) {
+      start(names = [], { runOnce = false } = {}) {
         if (timer2 !== null) return;
+        once = runOnce;
         selected = tasks.filter((t) => names.includes(t.name));
         ready = !survey;
         controller = new AbortController();
@@ -78296,7 +78298,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     };
     toggle.onclick = () => {
       if (runner.state().enabled) runner.stop();
-      else if (!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled) runner.start([task.name]);
+      else if (!globalThis.TOPWAR_AUTO_SERVICE?.state().enabled) runner.start([task.name], { runOnce: true });
       render();
     };
     root.append(toggle, info);

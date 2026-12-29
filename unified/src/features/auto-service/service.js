@@ -1,5 +1,5 @@
 export function createService(tasks, busy, clock = globalThis, survey) {
-  let controller, pending, ready;
+  let controller, pending, ready, once;
   let timer = null, current, index, due, started, baseline, selected;
   let message = '대기', results = {};
   function stop(reason = '직접 중지') {
@@ -60,13 +60,15 @@ export function createService(tasks, busy, clock = globalThis, survey) {
       current.off(result.status);
       current = null;
       index = (index + 1) % selected.length;
+      if (once && index === 0) return stop(result.status);
       due = now + (index ? 500 : 30000);
       message = index ? '다음 작업 준비' : '점검 완료';
     } catch (error) { stop('오류 · ' + error.message); }
   }
   return {
-    start(names = []) {
+    start(names = [], {runOnce = false} = {}) {
       if (timer !== null) return;
+      once = runOnce;
       selected = tasks.filter(t => names.includes(t.name));
       ready = !survey;
       controller = new AbortController();

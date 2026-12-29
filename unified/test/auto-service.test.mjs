@@ -98,3 +98,25 @@ test('priority follows configured order, never overlaps, repeats after 30 second
   assert.deepEqual(calls,order);
   time+=30000;tick();assert.equal(calls[4],order[0]);service.stop();
 });
+
+test('single run turns OFF after last confirmation and does not restart after 30s',()=>{
+  const {api,tasks,step}=setup();
+  const s=tasks[0].s;
+  s.waiting=1;
+  api.start(['a'],{runOnce:true});
+  assert.equal(api.state().enabled,true);
+  s.waiting=0;
+  s.count++;
+  s.message='done';
+  step(250);
+  assert.equal(api.state().enabled,false);
+  assert.equal(s.enabled,false);
+  assert.equal(api.state().results.a.confirmed,1);
+  step(31000);
+  assert.equal(api.state().enabled,false);
+  assert.equal(s.enabled,false);
+  api.start(['a','b']);
+  step(500);
+  assert.ok(api.state().results.b);
+  assert.equal(api.state().enabled,true);
+});

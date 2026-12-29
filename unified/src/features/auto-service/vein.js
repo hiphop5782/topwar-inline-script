@@ -164,7 +164,7 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
           v=await until(x=>x.used!=null,6) || read();
         }
         state.used=v.used;
-        if(v.used===6||v.full)return finish('영역 보물찾기 6/6 · 빈 대열 대기');
+        if(v.used===6||v.full)return finish('영역 보물찾기 6/6 · 파견 한도 도달');
         if(!v.panel){
           const matched=v.icons.filter(c=>learned && iconKey(c)===learned);
           const direct=v.icons.filter(c=>!c.key && mineIcon.test(iconKey(c)));
@@ -203,11 +203,11 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
         if(list?.full || list?.used===6){
           state.used=6;
           await close(list.panel);
-          return finish('영역 보물찾기 6/6 · 빈 대열 대기');
+          return finish('영역 보물찾기 6/6 · 파견 한도 도달');
         }
         const available=list?.rows.filter(r=>!skipped.has(r.key))||[];
         const row=available[0];
-        if(!row){await close(v.panel);return finish('채굴 가능한 광맥 대기');}
+        if(!row){await close(v.panel);return finish('채굴 가능한 광맥 없음');}
         state.message='월드 광맥 이동 · '+row.seconds+'초 남음';
         guard();press(env,row.go);
         const target=await until(x=>x.dig&&!x.panel&&!x.short,55);
@@ -226,11 +226,11 @@ export function createVeinTask(env,busy,read=()=>observeVein(env),pause=sleep){
         else if(!result.full){state.count++;state.used=result.used;state.message='채굴 파견 확인';}
         if(result.popup)await close(result.popup);
         if(result.short && !await until(x=>!x.short,24))throw Error('시간 부족 안내 종료 미확인');
-        if(result.full||result.used===6)return finish('영역 보물찾기 6/6 · 빈 대열 대기');
-        if(available.length===1)return finish('목록 처리 완료 · 다음 광맥 대기');
+        if(result.full||result.used===6)return finish('영역 보물찾기 6/6 · 파견 한도 도달');
+        if(available.length===1)return finish('광맥 목록 처리 완료');
         await pause(450);
       }
-      finish('다음 광맥 점검 대기');
+      finish('광맥 점검 횟수 한도 도달');
     }catch(e){if(id===generation)off(e.message);}
   }
   return {name:'초능력 광맥',state:()=>({...state}),off,on(){
