@@ -28,8 +28,8 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   const label=toggle.textContent;
   assert.equal(individual.open,false);
   const buttons=individual.children[1].children;
-  assert.deepEqual(buttons.map(b=>b.textContent),['지도','상자','광맥','채집','길드지원']);
-  const help=buttons[4];
+  assert.deepEqual(buttons.map(b=>b.textContent),['지도','상자','광맥','채집','레이더','길드지원']);
+  const help=buttons[5];
   assert.equal(help.style.background,'#a53030');
   help.onclick();
   individual.ontoggle();

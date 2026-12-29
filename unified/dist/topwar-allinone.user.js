@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.39
+// @version      0.3.40
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -76196,13 +76196,152 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.39", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.40", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
     if (env.TOPWAR_GATHER_FACILITY) return env.TOPWAR_GATHER_FACILITY;
     const api = createGatherFacility(env);
     return env.TOPWAR_GATHER_FACILITY = api;
+  }
+
+  // src/features/auto-service/radar.js
+  var radar = /radar|레이더|雷达|雷達|レーダー/i;
+  var risky = /instant|quickfinish|autoFinish|energy|stamina|currency|price|pay|consume|advert|watchad|buy|purchase|shop|paid|gem|diamond|spend|refresh|reset|speedup|attack|march|dispatch|battle|fight|cost|vip|광고|다이아|보석|구매|즉시|가속|소모|출정|출격|공격|체력|갱신|유료/i;
+  var compact = (s) => String(s || "").replace(/<[^>]+>|\s/g, "");
+  var parts = (n) => n?._components || [];
+  function identity(env, n) {
+    return [n.name, ...parts(n).map((c) => env.cc.js?.getClassName?.(c))].filter(Boolean).join(" ");
+  }
+  function visibleButton(env, n) {
+    const b = n.getComponent?.(env.cc.Button);
+    if (!b || b.enabled === false || b.enabledInHierarchy === false || b.interactable === false) return null;
+    const events = b.clickEvents?.filter((e) => e.handler !== "playSound");
+    if (events?.length !== 1 || !events[0].handler) return null;
+    const handler = events[0].handler;
+    const children = sceneNodes(env, n);
+    const labels4 = children.flatMap(parts).map((c) => compact(c.string)).filter(Boolean);
+    const icons = children.flatMap(parts).map((c) => c.spriteFrame?.name).filter(Boolean);
+    const key = [n.name, handler, ...labels4, ...icons].join(" ");
+    const info = n.name + "/" + handler + " " + labels4.join(" ").slice(0, 50);
+    return { n, b, handler, labels: labels4, key, info };
+  }
+  function inspectRadar(env) {
+    const nodes2 = sceneNodes(env);
+    const roots = nodes2.filter((n) => {
+      const name = identity(env, n);
+      return radar.test(name) && /panel|popup|dialog|view|window|prefab|layer/i.test(name) && !/btn|button|item|cell|icon/i.test(name);
+    });
+    const title2 = nodes2.find((n) => parts(n).some((c) => /^(레이더|레이더미션|레이더임무|radar|radarmissions)$/i.test(compact(c.string))));
+    if (!roots.length && title2) {
+      for (let n = title2.parent; n; n = n.parent) {
+        if (parts(n).some((c) => c.ownerDialogFrame)) {
+          roots.push(n);
+          break;
+        }
+      }
+    }
+    const modal = nodes2.filter((n) => parts(n).some((c) => c.ownerDialogFrame) || /^(BattlePanel|ConfirmPanel|TLChatMainPrefab)$/.test(n.name));
+    const root = roots.find((n) => /detail|info|popup|dialog/i.test(identity(env, n))) || roots[0];
+    const scope = root ? sceneNodes(env, root) : nodes2;
+    const buttons = scope.map((n) => visibleButton(env, n)).filter(Boolean);
+    const hints = buttons.filter((x) => root || radar.test(x.key) || /mission|task|leida/i.test(x.key));
+    if (!hints.length) hints.push(...buttons.slice(0, 30).map((x) => ({ info: x.n.name + "/" + x.handler })));
+    const diagnostic = [
+      ...roots.map((n) => identity(env, n)),
+      ...modal.map((n) => identity(env, n)),
+      ...hints.map((x) => x.info),
+      ...scope.filter((n) => /radar|mission|task/i.test(n.name)).map((n) => identity(env, n))
+    ].join("\n").slice(0, 1800);
+    const blocked = modal.some((n) => !roots.includes(n)) || root && roots.some((n) => n !== root && !scope.includes(n) && !sceneNodes(env, n).includes(root));
+    const actions = [];
+    for (const x of buttons) {
+      if (risky.test(x.key) || x.labels.some((s) => /^[0-9,]+$/.test(s))) continue;
+      if (!root) {
+        if (radar.test(x.key) && /click|open|show|enter|radar/i.test(x.handler) && !/upgrade|level|close|help|reward|claim|detail/i.test(x.key))
+          actions.push({ ...x, kind: "입장" });
+        continue;
+      }
+      if (x.labels.some((s) => /^(일괄수령|모두수령|수령|보상수령|받기|모두받기|claim|claimall|领取|一键领取)$/i.test(s)) || /(?:claim|receive)(?:all|reward)|getreward/i.test(x.handler))
+        actions.push({ ...x, kind: "수령" });
+      else if (x.labels.some((s) => /^(완료|미션완료|임무완료|complete|完成)$/i.test(s)) && /finish|complete|submit/i.test(x.handler))
+        actions.push({ ...x, kind: "완료" });
+      else if (/(?:mission|task|radar).*(?:item|point|detail)|(?:point|item).*radar/i.test(x.key) && /click|detail|select/i.test(x.handler)) actions.push({ ...x, kind: "상세" });
+    }
+    return { root, blocked, diagnostic, actions };
+  }
+  function createRadarTask(env, busy, pause3 = (ms) => new Promise((r) => setTimeout(r, ms))) {
+    let generation = 0;
+    const state = { enabled: false, message: "대기", count: 0, unconfirmed: 0, diagnostic: "" };
+    function off(reason = "중지") {
+      generation++;
+      state.enabled = false;
+      state.message = reason;
+    }
+    async function on() {
+      if (state.enabled) return;
+      const id = ++generation;
+      Object.assign(state, { enabled: true, count: 0, unconfirmed: 0, message: "버튼 확인 중", diagnostic: "" });
+      const guard = () => {
+        if (id !== generation) throw Error("중지");
+        if (busy()) throw Error("다른 자동화 실행 중");
+      };
+      function read3() {
+        guard();
+        const view = inspectRadar(env);
+        if (view.diagnostic) state.diagnostic = view.diagnostic;
+        else if (!state.diagnostic) state.diagnostic = "화면 " + (env.TOPWAR_NAV?.detect?.()?.state || "미확인") + " · 버튼 정보 없음";
+        if (view.blocked) throw Error("다른 창 열림 · 중지");
+        return view;
+      }
+      const seen = /* @__PURE__ */ new Set();
+      try {
+        let view = read3();
+        if (!view.root && !view.actions.length && env.TOPWAR_NAV?.detect?.()?.state !== "WORLD") {
+          state.message = "월드 이동 중";
+          const result = await env.TOPWAR_NAV?.goto?.("WORLD", { timeout: 15e3 });
+          guard();
+          if (!result?.ok) throw Error("월드 이동 미확인");
+          await pause3(500);
+          view = read3();
+        }
+        for (let step = 0; step < 40; step++) {
+          guard();
+          if (!view.root && (step || view.actions.length !== 1))
+            throw Error(step ? "레이더 화면 닫힘" : "레이더 입구 " + view.actions.length + "개 · 직접 열고 다시 실행");
+          const action = ["입장", "수령", "완료", "상세"].map((kind2) => view.actions.find((x) => x.kind === kind2 && (kind2 !== "상세" || !seen.has(x.n)))).find(Boolean);
+          if (!action) return off(state.count ? "추가 처리 대상 미확인" : "자동 처리 가능한 미션 미확인");
+          if (action.kind === "상세") seen.add(action.n);
+          const receipt = ["수령", "완료"].includes(action.kind);
+          state.message = action.kind + " 확인 중";
+          guard();
+          env.cc.Component.EventHandler.emitEvents(action.b.clickEvents, { target: action.n, currentTarget: action.n });
+          let changed = false;
+          for (let i = 0; i < 16; i++) {
+            await pause3(i === 0 ? 450 : 200);
+            const next = read3();
+            if (!next.root) continue;
+            if (action.kind === "입장" || (action.kind === "상세" ? next.root !== view.root || next.actions.some((x) => x.kind === "수령" || x.kind === "완료") : !next.actions.some((x) => x.n === action.n && x.kind === action.kind))) {
+              await pause3(300);
+              const stable = read3();
+              if (!stable.root || receipt && stable.actions.some((x) => x.n === action.n && x.kind === action.kind)) continue;
+              view = stable;
+              changed = true;
+              break;
+            }
+          }
+          if (!changed) {
+            if (receipt) state.unconfirmed++;
+            throw Error(action.kind + " 결과 미확인 · 반복 중지");
+          }
+          if (receipt) state.count++;
+        }
+        off("점검 한도 도달");
+      } catch (e) {
+        if (id === generation) off(e.message);
+      }
+    }
+    return { name: "레이더", on, off, state: () => ({ ...state }) };
   }
 
   // src/features/auto-service/guild-help.js
@@ -77031,7 +77170,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function marchSummaryParts(snapshot) {
     if (!snapshot) return [];
     const header = "대열 진단 " + snapshot.at + " · 출정 " + snapshot.used + "/" + snapshot.capacity + " · 내부 정보 미확인 " + snapshot.missing;
-    const parts = [];
+    const parts2 = [];
     let page = "";
     const clean2 = (value) => String(value).replace(/(?:uid|pid|닉네임|계정|서버)\s*[:=]?\s*\S+|\d{15,}/gi, "[숨김]").slice(0, 80);
     for (const [i, row] of snapshot.rows.entries()) {
@@ -77048,19 +77187,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (!seen.size) lines2.push("내부 필드 미확인");
       const size = lines2.reduce((n, l) => n + l.length + 1, 0);
       if (page && page.length + size > 5500) {
-        parts.push(page);
+        parts2.push(page);
         page = "";
       }
       for (const line of lines2) {
         if (page.length + line.length + 1 > 5500) {
-          parts.push(page);
+          parts2.push(page);
           page = title2 + " (계속)\n";
         }
         page += line + "\n";
       }
     }
-    if (page || !parts.length) parts.push(page);
-    return parts.map((body, i) => header + " [" + (i + 1) + "/" + parts.length + "]\n" + body);
+    if (page || !parts2.length) parts2.push(page);
+    return parts2.map((body, i) => header + " [" + (i + 1) + "/" + parts2.length + "]\n" + body);
   }
 
   // src/features/auto-service/profile.js
@@ -77095,12 +77234,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
   function labels2(env, root) {
     const rows = [];
     for (const node of sceneNodes(env, root)) {
-      const parts = [];
-      for (let n = node; n && parts.length < 40; n = n.parent) {
-        parts.unshift(n.name);
+      const parts2 = [];
+      for (let n = node; n && parts2.length < 40; n = n.parent) {
+        parts2.unshift(n.name);
         if (n === root) break;
       }
-      const path = "/" + parts.join("/");
+      const path = "/" + parts2.join("/");
       for (const c of node._components || []) {
         if (typeof c?.string === "string") rows.push({ path, text: c.string });
       }
@@ -78219,12 +78358,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       grid.append(el);
       return el;
     }
+    const radarTask = createRadarTask(globalThis, () => busy() || api.state().enabled || runner.state().enabled || tasks.slice(0, 3).some((t) => t.state().enabled) || rewardTask?.state?.().enabled);
     const masterLabel = "올인원 자동화 (" + facilities.state().version + ")";
     const controls = [
       ["지도", tasks[0].name, tasks[0], "titanMapToggle"],
       ["상자", tasks[1].name, tasks[1], "giftBoxToggle"],
       ["광맥", vein.name, { state: runner.state, on: () => runner.start([vein.name], { runOnce: true }), off: () => runner.stop() }, "veinToggle"],
-      ["채집", "채집", { state: () => ({ enabled: facilities.state().running }), on: () => facilities.start(), off: () => facilities.stop() }, "run"]
+      ["채집", "채집", { state: () => ({ enabled: facilities.state().running }), on: () => facilities.start(), off: () => facilities.stop() }, "run"],
+      ["레이더", radarTask.name, radarTask, "radarToggle"]
     ].map(([name, serviceName, task, key]) => {
       const toggle = smallButton(key);
       toggle.onclick = () => {
@@ -78278,19 +78419,19 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     fallback.hidden = true;
     fallback.setAttribute("aria-label", "직접 복사할 대열 진단 요약");
     fallback.style.cssText = "width:100%;height:90px;user-select:text";
-    let parts = [], stamp;
+    let parts2 = [], stamp;
     select.onchange = () => {
       fallback.hidden = true;
       note.textContent = "선택한 구간을 복사하세요";
     };
     copy.onclick = async () => {
       showSnapshot();
-      const index = select.selectedIndex, value = parts[index], captured = stamp;
+      const index = select.selectedIndex, value = parts2[index], captured = stamp;
       if (!value) return;
       fallback.hidden = true;
       try {
         await navigator.clipboard.writeText(value);
-        if (captured === stamp) note.textContent = index + 1 + "/" + parts.length + " 복사 완료 · 채팅에 붙여넣으세요";
+        if (captured === stamp) note.textContent = index + 1 + "/" + parts2.length + " 복사 완료 · 채팅에 붙여넣으세요";
       } catch {
         if (captured !== stamp) return;
         fallback.value = value;
@@ -78341,7 +78482,25 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     const guildHelp = createGuildHelp(globalThis);
     const helpStatus = document.createElement("div");
     helpStatus.style.cssText = "padding:7px 0;font-size:12px;overflow-wrap:anywhere";
-    progress.append(heading, status, helpStatus, ...steps.map((step) => step.row), character);
+    const radarStatus = document.createElement("div"), radarCopy = document.createElement("button");
+    radarStatus.style.cssText = helpStatus.style.cssText;
+    radarCopy.type = "button";
+    radarCopy.style.cssText = copy.style.cssText;
+    radarCopy.textContent = "레이더 진단 복사";
+    radarCopy.onclick = async () => {
+      const r = radarTask.state(), value = (r.message + "\n" + r.diagnostic).slice(0, 2e3);
+      try {
+        await navigator.clipboard.writeText(value);
+        radarCopy.textContent = "복사 완료";
+      } catch {
+        character.open = true;
+        fallback.value = value;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+      }
+    };
+    progress.append(heading, status, helpStatus, ...steps.map((step) => step.row), radarStatus, radarCopy, character);
     progress.ontoggle = () => {
       if (progress.open) {
         refresh();
@@ -78355,12 +78514,12 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       const snapshot = monitor.marchSnapshot();
       if (stamp !== snapshot?.at || !snapshot) {
         stamp = snapshot?.at;
-        parts = marchSummaryParts(snapshot);
-        select.replaceChildren(...parts.map((_, i) => new Option("복사 구간 " + (i + 1) + " / " + parts.length, i)));
-        select.hidden = parts.length < 2;
-        copy.disabled = !parts.length;
+        parts2 = marchSummaryParts(snapshot);
+        select.replaceChildren(...parts2.map((_, i) => new Option("복사 구간 " + (i + 1) + " / " + parts2.length, i)));
+        select.hidden = parts2.length < 2;
+        copy.disabled = !parts2.length;
         fallback.hidden = true;
-        note.textContent = !parts.length ? "ON으로 대열을 먼저 조사하세요" : parts.length > 1 ? "구간별로 복사해서 전달하세요" : "행군 ID와 프로필 정보 제외";
+        note.textContent = !parts2.length ? "ON으로 대열을 먼저 조사하세요" : parts2.length > 1 ? "구간별로 복사해서 전달하세요" : "행군 ID와 프로필 정보 제외";
       }
       if (!details.open) return;
       const value = diagnosticText(snapshot);
@@ -78408,6 +78567,10 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       });
       slotCopy.hidden = !facilities.state().slotReport;
       if (!progress.open) return;
+      const radar2 = radarTask.state();
+      radarStatus.textContent = "레이더 · 버튼 처리 " + radar2.count + "건 · " + radar2.message;
+      radarCopy.hidden = !radar2.diagnostic;
+      if (radar2.enabled) radarCopy.textContent = "레이더 진단 복사";
       helpStatus.textContent = watching ? guildHelp.status() : "길드 지원 · OFF";
       const message = s.message.includes("AuthorBtn") && monitor.marchSnapshot() ? "대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지" : s.message;
       if (status.textContent !== message) status.textContent = message;
@@ -78436,6 +78599,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         standaloneHelp = false;
         managedHelp = false;
         guildHelp.scan(false);
+        if (radarTask.state().enabled) radarTask.off(reason);
         if (facilities.state().running) facilities.stop(reason);
         if (api.state().enabled) api.stop(reason);
         if (runner.state().enabled) runner.stop(reason);
@@ -78455,6 +78619,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
         clearInterval(watch);
         unlearn();
         remove();
+        radarTask.off("패널 종료");
         runner.stop("패널 종료");
         api.stop("패널 종료");
       }
@@ -79109,14 +79274,14 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
     return nodes2;
   }
   function nodePath(node, stop = null) {
-    const parts = [];
+    const parts2 = [];
     let current = node;
     for (let depth = 0; current && depth < 18; depth++) {
-      parts.unshift(String(current.name || "<unnamed>"));
+      parts2.unshift(String(current.name || "<unnamed>"));
       if (current === stop) break;
       current = current.parent;
     }
-    return parts.join("/");
+    return parts2.join("/");
   }
   function ownTexts(node) {
     const values = [];
@@ -81256,13 +81421,13 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       if (snapshot.currentServerId != null)
         caption.textContent += ` · S${snapshot.currentServerId} ${snapshot.running ? "조사 중" : "에서 중지"}`;
       else if (snapshot.phase === "cycleWaiting") caption.textContent += " · 다음 회차 대기";
-      const parts = [];
-      if (snapshot.totalMoves) parts.push(`현재 서버 지도 ${snapshot.moves}/${snapshot.totalMoves}`);
+      const parts2 = [];
+      if (snapshot.totalMoves) parts2.push(`현재 서버 지도 ${snapshot.moves}/${snapshot.totalMoves}`);
       if (snapshot.running && snapshot.currentServerId != null && snapshot.totalMoves && snapshot.moves === snapshot.totalMoves)
-        parts.push("최종 확인·업로드 중");
-      parts.push(`정상 ${snapshot.successful} · 실패 ${snapshot.failed}`);
-      if (snapshot.resumed) parts.push(`복구 진도 ${snapshot.resumed}개 포함`);
-      detail.textContent = parts.join(" · ");
+        parts2.push("최종 확인·업로드 중");
+      parts2.push(`정상 ${snapshot.successful} · 실패 ${snapshot.failed}`);
+      if (snapshot.resumed) parts2.push(`복구 진도 ${snapshot.resumed}개 포함`);
+      detail.textContent = parts2.join(" · ");
     };
     const dispose = () => {
       clearInterval(timer2);
@@ -82310,7 +82475,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
       if (!richRoot || !richRoot.activeInHierarchy) {
         return null;
       }
-      const parts = [];
+      const parts2 = [];
       const languageParts = [];
       const renderNodes = [];
       function walk2(node) {
@@ -82319,7 +82484,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         if (node.name === "RICHTEXT_CHILD") {
           const text3 = getLabelText(node);
           if (text3) {
-            parts.push(text3);
+            parts2.push(text3);
             renderNodes.push(node);
             if (!text3.trim().startsWith("@")) {
               languageParts.push(text3);
@@ -82331,7 +82496,7 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
         }
       }
       walk2(richRoot);
-      const text2 = parts.join(" ").replace(/\s+/g, " ").trim();
+      const text2 = parts2.join(" ").replace(/\s+/g, " ").trim();
       if (!text2) return null;
       return {
         type: "RICH",

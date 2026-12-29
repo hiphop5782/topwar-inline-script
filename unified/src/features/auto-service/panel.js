@@ -1,3 +1,4 @@
+import {createRadarTask} from './radar.js';
 import {createGuildHelp} from './guild-help.js';
 import {facilityLog} from '../gather-facility/odin.js';
 import {installGatherFacility} from '../gather-facility/runtime.js';
@@ -89,12 +90,15 @@ export function servicePanel(rewardTask) {
     grid.append(el);
     return el;
   }
+  const radarTask=createRadarTask(globalThis,()=>busy() || api.state().enabled ||
+    runner.state().enabled || tasks.slice(0,3).some(t=>t.state().enabled) || rewardTask?.state?.().enabled);
   const masterLabel='올인원 자동화 ('+facilities.state().version+')';
   const controls=[
     ['지도',tasks[0].name,tasks[0],'titanMapToggle'],
     ['상자',tasks[1].name,tasks[1],'giftBoxToggle'],
     ['광맥',vein.name,{state:runner.state,on:()=>runner.start([vein.name],{runOnce:true}),off:()=>runner.stop()},'veinToggle'],
-    ['채집','채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run']
+    ['채집','채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run'],
+    ['레이더',radarTask.name,radarTask,'radarToggle']
   ].map(([name,serviceName,task,key])=>{
     const toggle=smallButton(key);
     toggle.onclick=()=>{
@@ -194,7 +198,17 @@ export function servicePanel(rewardTask) {
   const guildHelp=createGuildHelp(globalThis);
   const helpStatus=document.createElement('div');
   helpStatus.style.cssText='padding:7px 0;font-size:12px;overflow-wrap:anywhere';
-  progress.append(heading,status,helpStatus,...steps.map(step=>step.row),character);
+  const radarStatus=document.createElement('div'), radarCopy=document.createElement('button');
+  radarStatus.style.cssText=helpStatus.style.cssText;
+  radarCopy.type='button';
+  radarCopy.style.cssText=copy.style.cssText;
+  radarCopy.textContent='레이더 진단 복사';
+  radarCopy.onclick=async()=>{
+    const r=radarTask.state(), value=(r.message+'\n'+r.diagnostic).slice(0,2000);
+    try{await navigator.clipboard.writeText(value);radarCopy.textContent='복사 완료';}
+    catch{character.open=true;fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();}
+  };
+  progress.append(heading,status,helpStatus,...steps.map(step=>step.row),radarStatus,radarCopy,character);
   progress.ontoggle=()=>{if(progress.open){refresh();if(character.open)updateMonitor();}};
   character.ontoggle=()=>{if(character.open)updateMonitor();};
   function showSnapshot(){
@@ -256,6 +270,10 @@ export function servicePanel(rewardTask) {
     });
     slotCopy.hidden=!facilities.state().slotReport;
     if (!progress.open) return;
+    const radar=radarTask.state();
+    radarStatus.textContent='레이더 · 버튼 처리 '+radar.count+'건 · '+radar.message;
+    radarCopy.hidden=!radar.diagnostic;
+    if(radar.enabled)radarCopy.textContent='레이더 진단 복사';
     helpStatus.textContent=watching?guildHelp.status():'길드 지원 · OFF';
     const message = s.message.includes('AuthorBtn') && monitor.marchSnapshot()
       ? '대열 기록 완료 · 프로필 버튼 미확인으로 자동화 중지' : s.message;
@@ -287,6 +305,7 @@ export function servicePanel(rewardTask) {
       standaloneHelp=false;
       managedHelp=false;
       guildHelp.scan(false);
+      if(radarTask.state().enabled)radarTask.off(reason);
       if(facilities.state().running)facilities.stop(reason);
       if(api.state().enabled)api.stop(reason);
       if(runner.state().enabled)runner.stop(reason);
@@ -299,7 +318,7 @@ export function servicePanel(rewardTask) {
   refresh();
   const id = setInterval(() => {
     if (root.isConnected) { refresh(guildHelp.scan(helpEnabled())); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
-    else { clearInterval(id); clearInterval(watch); unlearn(); remove(); runner.stop('패널 종료'); api.stop('패널 종료'); }
+    else { clearInterval(id); clearInterval(watch); unlearn(); remove(); radarTask.off('패널 종료'); runner.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
   return root;
 }
