@@ -277,9 +277,24 @@ export function servicePanel(rewardTask) {
     }
     refresh();
   };
-  const remove = installUserInterruption(document, {
-    active: () => api.state().enabled || runner.state().enabled,
-    stop: e => { if (!button.contains(e.target)) { if(runner.state().enabled)runner.stop('사용자 조작'); else api.stop('사용자 조작'); refresh(); } }
+  // Capture game input before the canvas can consume it.
+  const remove = installUserInterruption(document.defaultView || document, {
+    active: () => standaloneHelp || api.state().enabled || runner.state().enabled ||
+      controls.some(c=>c.task.state().enabled) || vein.state().enabled,
+    stop: event => {
+      if(button.contains(event.target) || event.target?.closest?.('#topwar-unified-control-panel-v26'))return;
+      const reason='게임 직접 조작 · 자동화 중지';
+      standaloneHelp=false;
+      managedHelp=false;
+      guildHelp.scan(false);
+      if(facilities.state().running)facilities.stop(reason);
+      if(api.state().enabled)api.stop(reason);
+      if(runner.state().enabled)runner.stop(reason);
+      for(const task of tasks.slice(0,3)){
+        if(task.state().enabled)task.off(reason);
+      }
+      refresh();
+    }
   });
   refresh();
   const id = setInterval(() => {

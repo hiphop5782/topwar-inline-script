@@ -115,7 +115,18 @@ export function createGatherFacility(env = globalThis) {
     env.TOPWAR_TRUCK_SCANNER?.state?.().running || env.TOPWAR_TITAN_MAP_AUTO?.state?.().enabled ||
     env.TOPWAR_MARCH_LIVE_TEST?.running);
   const safe = () => { managed?.signal.throwIfAborted(); if (cancelled) throw Error('사용자 중지'); if (busy()) throw Error('다른 자동화 대기 중'); };
-  const wait = ms => new Promise(resolve => env.setTimeout(resolve, ms));
+  let interruptWait=null;
+  const wait = async (ms,retry=false) => {
+    if(!cancelled)await new Promise(resolve=>{
+      const timer=env.setTimeout(resolve,ms);
+      interruptWait=()=>{env.clearTimeout?.(timer);resolve();};
+    });
+    interruptWait=null;
+    if(!retry){
+      managed?.signal.throwIfAborted();
+      if(cancelled)throw Error('사용자 중지');
+    }
+  };
   async function until(check, reason, timeout = 10000, retry = null) {
     let nextNotice = now() + timeout;
     for (;;) {
@@ -1418,14 +1429,14 @@ export function createGatherFacility(env = globalThis) {
             if (cancelled) return;
             if(error.facilityBlocked){if(!message.startsWith('슬롯 위치 학습'))message=error.message;return;}
             message = error.message + ' · 재확인 대기 중';
-            await wait(3000);
+            await wait(3000,true);
           }
         }
       })().finally(() => { running = false; });
       return job;
     },
-    stop(reason = '사용자 중지') { cancelled = true; message = reason; },
-    state: () => ({ version:"0.3.37", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
+    state: () => ({ version:"0.3.38", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

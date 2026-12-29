@@ -422,3 +422,19 @@ test('scroll to top and prefer highest visual row over newer 901 entries',async(
  await f.api.fillOdin(new AbortController().signal,()=>{});
  assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105]);
 });
+
+test('manual input cancels a pending gathering retry without waiting for timeout',async()=>{
+  let armed,cleared=false;
+  const pending=new Promise(resolve=>{armed=resolve});
+  const api=createGatherFacility({
+    setTimeout(){armed();return 41;},
+    clearTimeout(id){cleared=id===41;}
+  });
+  const done=api.start();
+  await pending;
+  api.stop('manual');
+  await done;
+  assert.equal(cleared,true);
+  assert.equal(api.state().running,false);
+  assert.equal(api.state().message,'manual');
+});

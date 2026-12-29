@@ -14,7 +14,8 @@ test('one switch starts ordered checks before city rewards; expanding status lea
     let running=false;
     return {state:()=>({enabled:running}),on(){running=true},off(){running=false}};
   }
-  const env={document:fake,setInterval:()=>0,TOPWAR_AUTO_SERVICE:service,
+  const gather=mockTask();
+  const env={TOPWAR_GATHER_FACILITY:{state:()=>({running:gather.state().enabled,version:'0.3.38'}),start:gather.on,stop:gather.off},document:fake,setInterval:()=>0,TOPWAR_AUTO_SERVICE:service,
     TOPWAR_VEIN_AUTO:{...mockTask(),name:'초능력 광맥'},TOPWAR_CHARACTER_STATUS:{register(){}},
     TOPWAR_GIFT_BOX_AUTO:mockTask(),TOPWAR_TITAN_MAP_AUTO:mockTask()};
   for(const [key,value] of Object.entries(env)){
@@ -79,5 +80,23 @@ test('one switch starts ordered checks before city rewards; expanding status lea
   assert.equal(details.children[3].children[1].textContent,'진행 중');
   toggle.onclick();assert.equal(enabled,false);
   assert.equal(toggle.style.background,'#a53030');
+  assert.equal(help.title,'길드지원 OFF');
+  const input=(isTrusted=true)=>listeners.forEach(fn=>fn({type:'pointerdown',isTrusted,target:{closest:()=>null}}));
+  for(const i of [0,1,2,3]){
+    help.onclick();
+    buttons[i].onclick();
+    input(false);
+    assert.equal(buttons[i].style.background,'#167344');
+    input();
+    assert.equal(help.title,'길드지원 OFF');
+    assert.equal(env.TOPWAR_VEIN_AUTO.state().enabled,false);
+    assert.equal(buttons[i].style.background,'#a53030');
+  }
+  help.onclick();
+  input();
+  assert.equal(help.title,'길드지원 OFF');
+  toggle.onclick();
+  input();
+  assert.equal(enabled,false);
   assert.equal(help.title,'길드지원 OFF');
 });

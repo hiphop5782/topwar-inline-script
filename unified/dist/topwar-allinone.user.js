@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.37
+// @version      0.3.38
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -74677,7 +74677,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       if (cancelled) throw Error("사용자 중지");
       if (busy()) throw Error("다른 자동화 대기 중");
     };
-    const wait2 = (ms) => new Promise((resolve) => env.setTimeout(resolve, ms));
+    let interruptWait = null;
+    const wait2 = async (ms, retry = false) => {
+      if (!cancelled) await new Promise((resolve) => {
+        const timer2 = env.setTimeout(resolve, ms);
+        interruptWait = () => {
+          env.clearTimeout?.(timer2);
+          resolve();
+        };
+      });
+      interruptWait = null;
+      if (!retry) {
+        managed?.signal.throwIfAborted();
+        if (cancelled) throw Error("사용자 중지");
+      }
+    };
     async function until(check, reason, timeout = 1e4, retry = null) {
       let nextNotice = now() + timeout;
       for (; ; ) {
@@ -76169,7 +76183,7 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
                 return;
               }
               message = error.message + " · 재확인 대기 중";
-              await wait2(3e3);
+              await wait2(3e3, true);
             }
           }
         })().finally(() => {
@@ -76180,8 +76194,9 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       stop(reason = "사용자 중지") {
         cancelled = true;
         message = reason;
+        interruptWait?.();
       },
-      state: () => ({ version: "0.3.37", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.38", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -78415,14 +78430,21 @@ window.CQ25_NEUTRAL_CITY_RANK_PROMISE = (async () => {
       }
       refresh();
     };
-    const remove = installUserInterruption(document, {
-      active: () => api.state().enabled || runner.state().enabled,
-      stop: (e) => {
-        if (!button2.contains(e.target)) {
-          if (runner.state().enabled) runner.stop("사용자 조작");
-          else api.stop("사용자 조작");
-          refresh();
+    const remove = installUserInterruption(document.defaultView || document, {
+      active: () => standaloneHelp || api.state().enabled || runner.state().enabled || controls.some((c) => c.task.state().enabled) || vein.state().enabled,
+      stop: (event) => {
+        if (button2.contains(event.target) || event.target?.closest?.("#topwar-unified-control-panel-v26")) return;
+        const reason = "게임 직접 조작 · 자동화 중지";
+        standaloneHelp = false;
+        managedHelp = false;
+        guildHelp.scan(false);
+        if (facilities.state().running) facilities.stop(reason);
+        if (api.state().enabled) api.stop(reason);
+        if (runner.state().enabled) runner.stop(reason);
+        for (const task of tasks.slice(0, 3)) {
+          if (task.state().enabled) task.off(reason);
         }
+        refresh();
       }
     });
     refresh();
