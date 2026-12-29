@@ -2,7 +2,7 @@ import {createRadarTask} from './radar.js';
 import {createGuildHelp} from './guild-help.js';
 import {facilityLog} from '../gather-facility/odin.js';
 import {installGatherFacility} from '../gather-facility/runtime.js';
-import {checkTask,gathering,shop} from './checks.js';
+import {checkTask,shop} from './checks.js';
 import {createVeinTask,learnVeinIcon} from './vein.js';
 import { diagnosticText, marchSummaryParts } from './march-diagnostic.js';
 import { createMonitor } from './monitor.js';
@@ -19,14 +19,14 @@ export function servicePanel(rewardTask) {
   const vein=globalThis.TOPWAR_VEIN_AUTO ??= createVeinTask(globalThis,()=>busy()||
     globalThis.TOPWAR_GIFT_BOX_AUTO?.state().enabled || globalThis.TOPWAR_TITAN_MAP_AUTO?.state().enabled);
   const unlearn=learnVeinIcon(globalThis);
+  let sessionRole=null;
   const tasks = [
     { name: '지도먹기', ...installTitanMapAutomation() },
     { name: '상자먹기', ...installGiftBoxAutomation(), timeout:150000 },
     vein,
-    {...checkTask('채집',async(signal,report)=>{
-      const summary=await gathering(globalThis,monitor,signal);
-      if(!summary.startsWith('출정'))return summary;
-      return await facilities.fillOdin(signal,report);
+    {...checkTask('채집',(signal,report)=>{
+      signal.throwIfAborted();
+      return facilities.runManaged(signal,report,sessionRole ?? {role:'UNKNOWN',label:'직업 미확인 · 오딘 채집 적용'});
     }),timeout:360000},
     checkTask('상점 미수령',async (signal,report)=>{
       const result=await shop(globalThis,signal,report);
@@ -43,9 +43,15 @@ export function servicePanel(rewardTask) {
     return [v.message,'영역 보물찾기 '+(v.used??'?')+'/6 · 파견 '+v.count+' · 시간 부족 '+v.skipped+' · 미확인 '+v.unconfirmed,
       v.message.includes('아이콘 확인 대기')?'아이콘을 직접 한 번 눌러 목록을 열면 기억합니다.':''].filter(Boolean).join('\n');
   });
+  monitor.register('직업',()=>sessionRole?.label||'미확인');
   monitor.register('채집시설 901 진단',()=>log.summary());
   const api = globalThis.TOPWAR_AUTO_SERVICE ??= createService(tasks,
     busy, globalThis, async (signal, report) => {
+      sessionRole=null;
+      signal.addEventListener('abort',()=>{sessionRole=null;},{once:true});
+      const role=await facilities.beginSession(signal,report);
+      signal.throwIfAborted();
+      sessionRole=role;
       try { await monitor.survey(signal, report, true); }
       finally { if (root.isConnected) showSnapshot(); }
       signal.throwIfAborted();

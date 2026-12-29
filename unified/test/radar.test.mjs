@@ -13,7 +13,7 @@ function fixture(){
   const env={TOPWAR_NAV:{detect:()=>({state:'WORLD'})},cc:{Button:'Button',director:{getScene:()=>root},
     Component:{EventHandler:{emitEvents([e]){clicks.push(e.handler);e.run();}}}}};
   const task=createRadarTask(env,()=>false,async()=>{});
-  return {root,panel,button,clicks,task};
+  return {root,panel,button,clicks,task,env};
 }
 test('batch support, collect, dismiss reward, free boost, and repeat without manual missions',async()=>{
   const {task,root,panel,button,clicks}=fixture();
@@ -102,4 +102,51 @@ test('initial collection then support then collection before stopping',async()=>
   panel.children=[button('claim','onClaim','일괄 수령',()=>panel.children=[help])];
   await task.on();
   assert.deepEqual(clicks,['onClaim','onHelp','onClaim']);
+});
+
+test('rewardOutPanel arrives before continue text and radar updates after closing',async()=>{
+  const {root,panel,button,clicks,env}=fixture();
+  panel.name='RadarMainPrefabNew2';
+  panel._components=[{ownerDialogFrame:{}}];
+  const last=button('btnreward','onClickGetAllReward','일괄수령',()=>panel.children=[]);
+  const support=button('btnreward','onSupport','일괄지원',()=>panel.children=[last]);
+  let delay=0;
+  const popup={name:'rewardOutPanel',activeInHierarchy:true,children:[],_components:[
+    {ownerDialogFrame:{},close(){root.children=[panel];delay=6;clicks.push('close');}}]};
+  root.children=[panel];
+  panel.children=[button('btnreward','onClickGetAllReward','일괄수령',()=>root.children.push(popup)),
+    button('scanBtn','scanClick','10 신호증강')];
+  const task=createRadarTask(env,()=>false,async()=>{
+    if(delay&&!--delay)panel.children=[support];
+  });
+  await task.on();
+  assert.deepEqual(clicks,['onClickGetAllReward','close','onSupport','onClickGetAllReward'],task.state().message);
+});
+test('reward prompt without text title can be tapped on the real panel',async()=>{
+  const {root,panel,button,clicks,env,task}=fixture();
+  const popup={name:'rewardOutPanel',activeInHierarchy:true,_components:[{ownerDialogFrame:{}}],children:[
+    {name:'prompt',activeInHierarchy:true,_components:[{string:'클릭하여 계속 진행'}],
+      getBoundingBoxToWorld:()=>({x:20,y:5,width:60,height:10})}]};
+  env.cc.view={getVisibleSize:()=>({width:100,height:100})};
+  env.TOPWAR={clickCanvasRatio(x,y){clicks.push([x,y]);root.children=[panel];panel.children=[];return true;}};
+  root.children=[panel];
+  panel.children=[button('btnreward','onClickGetAllReward','일괄수령',()=>root.children.push(popup))];
+  await task.on();
+  assert.deepEqual(clicks,['onClickGetAllReward',[0.5,0.9]]);
+});
+test('unrelated dialog is not closed',async()=>{
+  const {root,panel,clicks,task}=fixture();
+  root.children=[panel,{name:'other',activeInHierarchy:true,_components:[{ownerDialogFrame:{},close(){clicks.push('bad');}}]}];
+  await task.on();
+  assert.deepEqual(clicks,[]);
+  assert.match(task.state().message,/다른 창/);
+});
+test('touch-only radar icon uses its current location',async()=>{
+  const {root,panel,clicks,env,task}=fixture();
+  root.children=[{name:'icon',activeInHierarchy:true,_touchListener:{},_components:[{spriteFrame:{_name:'btn_radar'}}],
+    getBoundingBoxToWorld:()=>({x:10,y:10,width:20,height:20})}];
+  env.cc.view={getVisibleSize:()=>({width:100,height:100})};
+  env.TOPWAR={clickCanvasRatio(x,y){clicks.push([x,y]);root.children=[panel];return true;}};
+  await task.on();
+  assert.deepEqual(clicks,[[0.2,0.8]]);
 });

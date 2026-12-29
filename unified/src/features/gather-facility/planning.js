@@ -3,9 +3,9 @@ export const FACILITY_LIFETIME_SECONDS = 10 * 60 * 60;
 // Confirmed by ProfessionTalentMainNew.updateUI and cell1.titleLabel.
 export function readProfessionCell(cell) {
   const label = String(cell?.titleLabel?.string || '').replace(/<[^>]*>/g, '').trim();
-  if (label === '기계 전문가' || /^Mechanic Master$/i.test(label))
+  if (/^기계\s*전문가$/.test(label) || /^Mechanic Master$/i.test(label))
     return { role: 'MM', careerId: 72002, label };
-  if (label === '전투 정예' || /^Combat Elite$/i.test(label))
+  if (/^전투\s*정예$/.test(label) || /^Combat Elite$/i.test(label))
     return { role: 'CE', careerId: 72001, label };
   return null;
 }

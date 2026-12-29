@@ -67,12 +67,12 @@ for (const scenario of [
   const node = (name, components = [], children = []) => ({ name, _components: components,
     children, activeInHierarchy: true, getComponent(type) { return this._components.find(c => c.type === type); } });
   const data = { model: { myMarch: {} }, marches: {} };
-  const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/4' }, cells: [] };
+  const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: '0/5' }, cells: [] };
   const root = node('root', [], [node('marches', [ui])]);
   let target, popupNode, battleNode, panel, calls = [], refreshes = 0, listOpens = 0, listCloses = 0;
   if (scenario.activeRace === 'swap') {
     ui.cells.push({ _marchId: 'old' });
-    ui.myMarchLabel.string = '1/4';
+    ui.myMarchLabel.string = '1/5';
   }
   const built = new Set(scenario.existing);
   let api; const started = Date.now(); let clock = started; const scheduled = [], openedTypes = [], openedPositions = [];
@@ -154,13 +154,13 @@ for (const scenario of [
           ui.cells.push({ _marchId: id, getMarchInfo: () => data.marches[id], checkMarchGathering: () => losesRace && scenario.activeRace === 'gathering' });
           if (losesRace && scenario.activeRace === 'tower') root.children.push(node('foreignTower', [{ type: 'NWorldModelTower',
             _tileInfo: { type: 24, tileX: 101, tileY: 100, serverId: 123, extData: { id: 'foreign-facility', pid: 'other-player', st: 3 } } }]));
-          ui.myMarchLabel.string = `${ui.cells.filter(c => c.node?.active !== false).length}/4`; remove(battleNode);
+          ui.myMarchLabel.string = `${ui.cells.filter(c => c.node?.active !== false).length}/5`; remove(battleNode);
           if (losesRace && ['return', 'swap'].includes(scenario.activeRace)) data.marches[id].returnStartTime = clock / 1000;
           if (losesRace && scenario.activeRace === 'hidden') {
             const cell = ui.cells.at(-1);
-            later(() => { cell.node = { active: false }; ui.myMarchLabel.string = (ui.cells.length - 1) + '/4'; });
+            later(() => { cell.node = { active: false }; ui.myMarchLabel.string = (ui.cells.length - 1) + '/5'; });
           }
-          if (losesRace && !scenario.activeRace) later(() => { ui.cells = ui.cells.filter(c => String(c._marchId) !== id); ui.myMarchLabel.string = `${ui.cells.length}/4`; });
+          if (losesRace && !scenario.activeRace) later(() => { ui.cells = ui.cells.filter(c => String(c._marchId) !== id); ui.myMarchLabel.string = `${ui.cells.length}/5`; });
           };
           if (scenario.delayed) later(recordMarch); else recordMarch();
         }
@@ -190,7 +190,24 @@ for (const scenario of [
     }
   };
   api = createGatherFacility(env);
-  await api.start(home);
+  if(noNew901 && requireConfirm && scenario.name==='all exist'){
+    ui.cells=Array.from({length:4},(_,i)=>({_marchId:'old'+i}));
+    ui.myMarchLabel.string='4/5';
+  }
+  if(noNew901 && scenario.name==='empty'){
+    const role=await api.beginSession(new AbortController().signal,()=>{});
+    assert.equal(role.role,'MM');
+    if(requireConfirm){
+      ui.cells=Array.from({length:4},(_,i)=>({_marchId:'old'+i}));
+      ui.myMarchLabel.string='4/5';
+      const held=await api.runManaged(new AbortController().signal,()=>{},role);
+      assert.match(held,/기계전문가.*1개 확보/);
+      assert.deepEqual(openedPositions,[]);
+      return;
+    }
+    const status=await api.runManaged(new AbortController().signal,()=>{},role);
+    assert.match(status,/기계전문가 · 건설/);
+  }else await api.start(home);
   assert.equal(api.state().results.length, 3, api.state().message);
   assert.deepEqual(api.state().results.slice().sort((a,b)=>a.type-b.type).map(r => r.name), ['석유', '식량', '오딘']);
   assert.equal(openedTypes.includes(1), false, 'gold is filtered before any click');

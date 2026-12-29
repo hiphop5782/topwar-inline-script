@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
   let skipped=own==='march'?1:0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
@@ -12,15 +12,15 @@ function fixture({ own=false, scroll=false, dated=false, lateShort=false,preview
   const label = text => node('label', [{ type: 'cc.Label', string: text }]);
   const button = (name, handler, text = '') => node(name,
     [{ type: 'Button', interactable: true, clickEvents: [{ handler, customEventData: '' }] }], text ? [label(text)] : []);
-  const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: full ? '1/1' : '0/4' },
+  const ui = { type: 'NWorldMapUIMyMarchComponent', myMarchLabel: { string: full ? '1/1' : '0/5' },
     cells: full ? [{ _marchId: 'old', getMarchInfo: () => ({ target_tx: 1, target_ty: 1 }) }] : [] };
   for(let i=0;i<occupied;i++)ui.cells.push({_marchId:'existing'+i,getMarchInfo:()=>own==='march'&&i===0?{target_tx:104,target_ty:105}:{target_tx:i+1,target_ty:2}});
-  if(occupied)ui.myMarchLabel.string=occupied+'/4';
+  if(occupied)ui.myMarchLabel.string=occupied+'/5';
   const root = node('root', [], [node('marches', [ui])]);
   const remove = n => { n.activeInHierarchy = false; root.children = root.children.filter(c => c !== n); };
-  const building = { type: 'BuildingItem', GroupId: 7700, ProfessionTalentNewClick() {
+  const building = { type: 'BuildingItem', GroupId: title===null?0:7700, ProfessionTalentNewClick() {
     const academy = { type: 'ProfessionTalentMainNew',
-      contentNode: { getChildByName: () => node('cell1', [{ type: 'ProfessionTalentMainItem', titleLabel: { string: '전투 정예' } }]) },
+      contentNode: { getChildByName: () => node('cell1', [{ type: 'ProfessionTalentMainItem', titleLabel: { string: title } }]) },
       close() { remove(academy.node); } };
     academy.node = node('academy', [academy]); root.children.push(academy.node);
   } };
@@ -155,7 +155,7 @@ function fixture({ own=false, scroll=false, dated=false, lateShort=false,preview
         else if (handler === 'StartFight'||(instant&&handler==='onClick')) {
           dispatched++;
           ui.cells.push({ _marchId: (managed||multiple)?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: (managed||multiple)?103+skipped+dispatched:104, target_ty: 105 }) });
-          ui.myMarchLabel.string = (occupied+dispatched)+'/4'; remove(panel.node);
+          ui.myMarchLabel.string = (occupied+dispatched)+'/5'; remove(panel.node);
         } else throw Error('Unexpected action: ' + handler);
       } } } },
     TOPWAR_NAV: { goto: async state => { actions.push(state); return { ok: true }; } },
@@ -227,10 +227,10 @@ test('CE does not open chat or recall a march when the queue is full', async () 
   const f = fixture({ full: true }); await f.api.start();
   assert.equal(f.dispatched(), 0);
   assert.equal(f.actions.includes('onOpenChat'), false);
-  assert.match(f.api.state().message, /사용자 중지/);
+  assert.match(f.api.state().message, /빈 대열 없음/);
 });
 
-test('integrated gathering fills all free slots with verified Odin marches only',async()=>{
+test('integrated gathering reserves one of five slots and fills four with verified Odin marches only',async()=>{
   const f=fixture({managed:true});
   await f.api.fillOdin(new AbortController().signal,()=>{});
   assert.equal(f.dispatched(),4);
@@ -437,4 +437,42 @@ test('manual input cancels a pending gathering retry without waiting for timeout
   assert.equal(cleared,true);
   assert.equal(api.state().running,false);
   assert.equal(api.state().message,'manual');
+});
+
+test('survey CE once per session and leave the last free march alone',async()=>{
+  const f=fixture({occupied:4,managed:true});
+  const session=new AbortController();
+  const role=await f.api.beginSession(session.signal,()=>{});
+  assert.equal(role.role,'CE');
+  for(let i=0;i<2;i++){
+    const status=await f.api.runManaged(new AbortController().signal,()=>{},role);
+    assert.match(status,/전투정예.*1개 확보/);
+  }
+  assert.deepEqual(f.actions,['BASE','WORLD','WORLD']);
+  assert.equal(f.dispatched(),0);
+  session.abort();
+  await f.api.beginSession(new AbortController().signal,()=>{});
+  assert.equal(f.actions.filter(a=>a==='BASE').length,2);
+});
+
+for(const title of ['직업 선택','',null])test('unknown profession uses CE without retrying academy: '+title,async()=>{
+  const f=fixture({title,occupied:3,managed:true,mode:'defense'});
+  const session=new AbortController();
+  const role=await f.api.beginSession(session.signal,()=>{});
+  assert.equal(role.role,'UNKNOWN');
+  for(let i=0;i<2;i++){
+    const status=await f.api.runManaged(new AbortController().signal,()=>{},role);
+    assert.match(status,/직업 미확인/);
+  }
+  assert.equal(f.dispatched(),1);
+  assert.equal(f.actions.filter(a=>a==='BASE').length,1);
+});
+test('abort during profession check never starts gathering',async()=>{
+  const f=fixture({title:'',managed:true});
+  const controller=new AbortController();
+  const pending=f.api.beginSession(controller.signal,()=>{});
+  controller.abort();
+  await assert.rejects(pending);
+  assert.equal(f.dispatched(),0);
+  assert.equal(f.api.state().running,false);
 });
