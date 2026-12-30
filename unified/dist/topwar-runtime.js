@@ -75996,7 +75996,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.59", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.60", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79272,7 +79272,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     if(!root&&(direct[name]||name==='VIP 상자')&&nodes(env).some(n=>n.name==='MainGiftCenterPanel')){
       const dismiss=single(buttons().filter(x=>key(x)==='MainGiftCenterPanel/BtnBack/onCloseClick'));
       if(dismiss){click(dismiss);await wait();}
-      else await env.TOPWAR_NAV.closeSalePanelByName('MainGiftCenterPanel',{timeout:3000});
+      else throw Error('시작 팝업 닫기 버튼 미확인');
       guard();
       if(nodes(env).some(n=>n.name==='MainGiftCenterPanel'))throw Error('시작 팝업 닫기 실패');
     }
@@ -79404,8 +79404,26 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         try{
           const closeName={'한정 이벤트':'prefabActivityNew','정기 이벤트':'prefabActivityNew','패키지 상점':'prefabGiftShop','금융센터':'prefabGiftShop','VIP 상자':'VipMainPanel','일일 보상':'prefabQuestPanel'}[name];
         if(closeName&&nodes(env).some(n=>n.name===closeName)){
-          await env.TOPWAR_NAV.closeSalePanelByName(closeName,{timeout:3000});
-          if(nodes(env).some(n=>n.name===closeName))throw Error(s.message+' · 창 닫기 미확인');
+          const active=()=>nodes(env).some(n=>n.name===closeName);
+          const frameName=closeName==='prefabActivityNew'?'UIFrameScreenNoMask':closeName;
+          const frame=single(nodes(env).filter(n=>n.name===frameName&&n.parent?.name==='PopLayer'&&nodes(env,n).some(v=>v.name===closeName)));
+          const close=frame&&single(nodes(env,frame).filter(n=>n.name==='CLOSE'&&n.parent===frame));
+          const b=close?.getComponent?.(env.cc.Button);
+          if(b?.interactable!==false&&b?.clickEvents?.some(e=>e.handler==='close')&&b.clickEvents.every(e=>/^(close|closeBtnClick|closeBtnActiveClick)$/.test(e.handler))){
+            env.cc.Component.EventHandler.emitEvents(b.clickEvents,{target:close,currentTarget:close});
+            await new Promise(r=>setTimeout(r,600));
+            signal.throwIfAborted();
+          }
+          if(active()){
+            const nav=[env.TOPWAR_NAV,env.TOPWAR_CHARACTER_NAV].find(v=>typeof v?.closeSalePanelByName==='function');
+            if(nav)await nav.closeSalePanelByName(closeName,{timeout:2500});
+            signal.throwIfAborted();
+          }
+          if(active()){
+            await env.TOPWAR_NAV.goto('WORLD',{timeout:15000});
+            signal.throwIfAborted();
+          }
+          if(active())throw Error(s.message+' · 창 닫기 미확인');
           signal.throwIfAborted();
         }
         if(!closeName&&!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
