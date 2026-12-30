@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.61
+// @version      0.3.62
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -76082,7 +76082,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.61", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.62", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -76270,18 +76270,36 @@ function remnantAttack(env,all,before,state){
   return target&&{...target,owner};
 }
 
+function slowestRadarGather(marches,now){
+  if(!marches||marches.ids.size!==marches.max||!marches.max)return null;
+  let best=null;
+  for(const [id,m] of marches.ids){
+    const cell=marches.cells.get(id);
+    if(!m||!cell||String(cell._marchId)!==id)return null;
+    if([cell,m].some(v=>v.isEventMarch||v.isActivityMarch||v.isSpecialMarch)||+m.autoHunt===1)continue;
+    if(+m.marchType!==26||+m.marchState!==5||!(m.gatherStartTime>0&&m.gatherStartTime<=now&&m.returnStartTime>now))continue;
+    const speed=Number(m.gatherSpeed);
+    if(!Number.isFinite(speed)||speed<=0)return null;
+    if(!best||speed<best.speed)best={id,cell,speed};
+  }
+  return best;
+}
+
 function radarMarchList(env){
-  const ui=sceneNodes(env).flatMap(parts).find(c=>c?.myMarchLabel && Array.isArray(c.cells));
-  const m=String(ui?.myMarchLabel?.string||'').match(/(\d+)\s*\/\s*(\d+)/);
+  const ui=unique(sceneNodes(env).flatMap(parts).filter(c=>c?.myMarchLabel && Array.isArray(c.cells)&&
+    env.cc.js?.getClassName?.(c)==='NWorldMapUIMyMarchComponent'));
+  const m=String(ui?.myMarchLabel?.string||'').replace(/<[^>]*>/g,'').match(/(\d+)\s*\/\s*(\d+)/);
   if(!m || !+m[2])return null;
-  const ids=new Map();
+  const ids=new Map(),cells=new Map();
   for(const c of ui.cells){
     if(!c?.node?.activeInHierarchy||!c._marchId)continue;
     let info;
     try{info=c.getMarchInfo?.(c._marchId);}catch{}
+    if(String(c._marchId)==='0'||/event|activity|special|radarCell/i.test(c.node.name+' '+env.cc.js?.getClassName?.(c)))continue;
+    cells.set(String(c._marchId),c);
     ids.set(String(c._marchId),info);
   }
-  return ids.size===+m[1]?{ids,max:+m[2]}:null;
+  return ids.size===+m[1]?{ids,cells,max:+m[2]}:null;
 }
 
 function radarStorySnapshot(env,title,focus){
@@ -76461,10 +76479,33 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
   }
   if(!command)throw Error('공격 대상 미확인');
   let initial=await poll(()=>radarMarchList(env),12,250,'일반 행군 수 미확인');
+  let recallStatus='귀환 대기';
+  if(initial.ids.size===initial.max&&!story.has('radarGatherRecall')){
+    const candidate=slowestRadarGather(initial,Date.now()/1000);
+    recallStatus='채집 속도 비교 대상 없음 · 자연 귀환 대기';
+    if(candidate){
+      await wait(350);
+      check();
+      initial=await poll(()=>radarMarchList(env),8,250,'복귀 전 행군 재확인 실패');
+      const live=slowestRadarGather(initial,Date.now()/1000);
+      if(live&&live.id===candidate.id&&live.cell===candidate.cell&&typeof live.cell.sendRecallMarchToServer==='function'){
+        const all=nodes();
+        if(!all.includes(command.n)||findDeployment()||visibleButton(env,command.n)?.key!==command.key)throw Error('복귀 전 공격 대상 변경');
+        story.add('radarGatherRecall');
+        recallStatus='채집 속도 '+live.speed+' · 대열 '+live.id+' 복귀 요청';
+        state.message=recallStatus;
+        state.diagnostic=recallStatus+'\n'+state.diagnostic;
+        const sent=await live.cell.sendRecallMarchToServer();
+        await wait(200);
+        if(sent===false)throw Error('채집 대열 복귀 요청 실패');
+        recallStatus+=' · 빈자리 확인 중';
+      }
+    }
+  }
   for(let attempt=0;initial.ids.size>=initial.max;attempt++){
     const status=title+' · 일반 행군 '+initial.ids.size+'/'+initial.max;
     if(attempt>=90)throw Error(status+' · 3분 내 빈 대열 없음 · 공격 보류');
-    state.message=status+' · 귀환 대기';
+    state.message=status+' · '+recallStatus;
     await wait(2000);
     check();
     if(!nodes().includes(command.n))throw Error(title+' · 귀환 대기 중 대상 변경');
