@@ -1507,7 +1507,7 @@ export function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.54", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.55", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

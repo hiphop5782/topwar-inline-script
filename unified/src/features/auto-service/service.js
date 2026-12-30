@@ -36,15 +36,21 @@ export function createService(tasks, busy, clock = globalThis, survey) {
         }).finally(() => { pending = null; });
         return;
       }
-      if (!selected.length) return;
+      if (!selected.length) {message='다음 점검 대기';return;}
       if (!current) {
         if (now < due) { message = '다음 점검 대기'; return; }
+        let skipped=0;
+        while(selected[index].needed?.()===false){
+          index=(index+1)%selected.length;
+          if(once&&!index)return stop('점검 완료');
+          if(++skipped===selected.length||!index){due=now+30000;message='다음 점검 대기';return;}
+        }
         if(selected[index].state().loading){message='보상 목록 조회 종료 대기';return;}
         current = selected[index];
         baseline = current.state();
         delete results[current.name];
         started = now;
-        current.on({sequential:selected.length>1 || current.name==='지도먹기'});
+        current.on({sequential:true});
       }
       const s = current.state();
       message = current.name + ' · ' + s.message;

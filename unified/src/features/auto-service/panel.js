@@ -1,3 +1,4 @@
+import {installDaily} from './daily.js';
 import {createWorldQueue,createAutomationLog} from './world-queue.js';
 import {createRecallAll} from './recall-all.js';
 import {sceneNodes} from '../gather-facility/runtime.js';
@@ -107,15 +108,16 @@ export function servicePanel(rewardTask) {
     grid.append(el);
     return el;
   }
-  const radarTask=createRadarTask(globalThis,()=>busy() || api.state().enabled ||
+  const radarTask=createRadarTask(globalThis,()=>busy() || (api.state().enabled && api.state().active!==radarTask.name) ||
     world.enabled() || tasks.slice(0,3).some(t=>t.state().enabled) || rewardTask?.state?.().enabled,undefined,()=>refill.checked);
   const masterLabel='올인원 자동화 ('+facilities.state().version+')';
-  const controls=[
+  const daily=installDaily(globalThis,sceneNodes,tasks,radarTask,rewardTask,individual);
+    const controls=[
     ['지도',tasks[0].name,world.controls[0],'titanMapToggle'],
     ['상자',tasks[1].name,world.controls[1],'giftBoxToggle'],
     ['광맥',vein.name,world.controls[2],'veinToggle'],
     ['채집','채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run'],
-    ['레이더',radarTask.name,radarTask,'radarToggle']
+    ['레이더',radarTask.name,radarTask,'radarToggle'],...daily.rows
   ].map(([name,serviceName,task,key])=>{
     const toggle=smallButton(key);
     toggle.onclick=()=>{
@@ -314,6 +316,7 @@ export function servicePanel(rewardTask) {
     if(!recall.state().running)world.tick();
     const s = api.state();
     paint(button,masterLabel,s.enabled);
+    if(!s.enabled && rewardTask.state().enabled && rewardTask.state().idle)rewardTask.off();
     const states=controls.map(c=>c.task.state());
     const selected=states.findIndex(state=>state.enabled);
     const current=s.enabled ? controls.findIndex(c=>c.serviceName===s.active)
@@ -328,7 +331,7 @@ export function servicePanel(rewardTask) {
     paint(helpToggle,'길드지원',helping);
     helpToggle.setAttribute('aria-pressed',String(watching));
     if(watching && !helping)helpToggle.title='길드지원 감시 중 · 클릭하여 중지';
-    button.disabled=recallState.running || !s.enabled && selected>=0;
+    button.disabled=recallState.running || !s.enabled && selected>=3;
     controls.forEach(({name,toggle},i)=>{
       toggle.disabled=recallState.running || s.enabled || (selected>=3 && selected!==i);
       paint(toggle,name,s.enabled ? current===i : states[i].enabled);
@@ -368,8 +371,9 @@ export function servicePanel(rewardTask) {
     if (api.state().enabled) api.stop();
     else {
       standaloneHelp=false;
-      managedHelp=true;
-      api.start(tasks.map(task=>task.name));
+      managedHelp=daily.selected('길드지원');
+        world.stop('전체 자동화 시작');
+        api.start(tasks.filter(t=>daily.selected(t.name)).map(t=>t.name));
     }
     refresh();
   };
@@ -394,8 +398,8 @@ export function servicePanel(rewardTask) {
       if(radarTask.state().enabled)radarTask.off(reason);
       if(facilities.state().running)facilities.stop(reason);
       if(api.state().enabled)api.stop(reason);
-      world.stop(reason);
-      for(const task of tasks.slice(0,3)){
+      world.stop(reason); daily.stop(reason);
+        for(const task of tasks.slice(0,3)){
         if(task.state().enabled)task.off(reason);
       }
       refresh();
@@ -403,8 +407,8 @@ export function servicePanel(rewardTask) {
   });
   refresh();
   const id = setInterval(() => {
-    if (root.isConnected) { refresh(guildHelp.scan(!recall.state().running && helpEnabled())); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
-    else { clearInterval(id); clearInterval(watch); recall.stop(); unlearn(); remove(); radarTask.off('패널 종료'); world.stop('패널 종료'); api.stop('패널 종료'); }
+    if (root.isConnected) { refresh(guildHelp.scan(!recall.state().running && helpEnabled() && (api.state().enabled ? !api.state().active && api.state().message==='다음 점검 대기' : !controls.slice(3).some(c=>c.task.state().enabled)))); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
+    else { clearInterval(id); clearInterval(watch); recall.stop(); unlearn();daily.stop('패널 종료'); remove(); radarTask.off('패널 종료'); world.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
   return root;
 }
