@@ -1,4 +1,4 @@
-import {fitPreset,timer,labeledTime} from './odin.js';
+import {bestFit,fitPreset,timer,labeledTime} from './odin.js';
 import { readProfessionCell } from './planning.js';
 
 export const RESOURCE_TYPES = [{ type: 5, name: '석유' }, { type: 7, name: '식량' }, { type: 20, name: '오딘' }];
@@ -654,6 +654,8 @@ export function createGatherFacility(env = globalThis) {
     const quick=quickIds.length?quickIds:named;
     if(quick.length!==1)fail('빠른 채집 버튼 '+quick.length+'개 · '+buttons.map(b=>b.n.name).join(', ').slice(0,160));
     if(left()<=5||!availableMarches(marches()))fail('시설 시간 또는 빈 대열 부족');
+    // Some quick actions dispatch immediately, before a second timer read is possible.
+    if(quickIds.length&&!bestFit([timing()],left()))fail('빠른 출정 전 채집 시간 부족 또는 미확인');
     report('방어 · 여유 '+free+'명 · 빠른 채집 편성');
     requireSlot();
     press(quick[0]);
@@ -661,16 +663,18 @@ export function createGatherFacility(env = globalThis) {
     let fitted={};
     if(read('BattleEmPanel')===panel&&!newMarch(before,target)){
       check();
-      const cap=Math.min(150,free);
+      const cap=free;
       let steps=0;
       for(;;){
         check();
         const troops=count(), {travel,collect}=timing();
         if(!Number.isInteger(troops)||troops<=0)fail('빠른 채집 편성 병력 미확인');
         if(travel==null||!collect)fail('주둔 채집 시간 미확인 · '+troops+'명 · '+labels(panel.node).join(' ').slice(0,180));
-        const goal=Math.min(36000,left()-travel);
-        if(goal<=5)fail('도착 전 시설 종료');
-        const minimum=Math.ceil(100*goal/36000);
+        const goal=left();
+        if(goal<=travel+5)fail('도착 전 시설 종료');
+        // Keep enough troops to exceed the full facility timer, even at an exact tie.
+        if(collect<=goal)fail('채집 시간 부족 · 예상 '+collect+'초 / 시설 '+goal+'초');
+        const minimum=Math.floor(goal*troops/collect)+1;
         if(troops<minimum)fail('편성 부족 · '+troops+'명 / 목표 최소 '+minimum+'명');
         const noSmaller=(panel.getBattleParams()?.armyListNew||[]).filter(u=>+u.armyNum>0).every(u=>troops-Number(u.armyNum)<minimum);
         if(troops<=cap&&(collect<=goal+Math.max(300,goal*0.05)||troops===minimum||noSmaller)){
@@ -896,7 +900,8 @@ export function createGatherFacility(env = globalThis) {
           if(slots.some((v,i)=>v.locked&&(mask&(1<<i))))continue;
           const remaining=troops-slots.reduce((sum,v,i)=>sum+((mask>>i)&1?v.size:0),0);
           if(remaining<minimum||remaining>cap)continue;
-          const error=Math.abs(collect*remaining/troops-goal);
+          const error=collect*remaining/troops-goal;
+          if(error<=0)continue;
           if(!best||error<best.error)best={mask,error,remaining};
         }
         if(!best&&slots.some(v=>v.locked)){
@@ -938,8 +943,13 @@ export function createGatherFacility(env = globalThis) {
         if(!updated)fail('슬롯 해제 결과 미확인 · '+troops+'→'+count()+'명 · '+collect+'→'+timing().collect+'초');
       }
       check();
+      await wait(350);check();
       const current=marches();
       if(!availableMarches(current)||newMarch(before,target)||count()!==fitted.troops||left()<=fitted.travel+5)fail('대열 또는 시설 상태 변경');
+      const final=timing(), secondsLeft=left();
+      if(count()!==fitted.troops||!bestFit([final],secondsLeft))
+        fail('주둔 채집 출정 보류 · 예상 '+(final.collect??'?')+'초 / 시설 '+secondsLeft+'초');
+      fitted={...fitted,...final,left:secondsLeft};
       report('주둔 채집 '+fitted.troops+'명 출정 확인 중');
       requireSlot();
       emitButton(panel.fightNode,'StartFight');
@@ -965,7 +975,7 @@ export function createGatherFacility(env = globalThis) {
         Number(tile.tileX) === target.x && Number(tile.tileY) === target.y && Number(tile.serverId) === target.serverId;
     }), '오딘 시설 팝업 위치 확인 실패');
     let deadline;
-    const minimumFor=seconds=>Math.ceil(Math.min(36000,Math.max(0,seconds))*100/36000);
+    const minimumFor=seconds=>Math.ceil(Math.max(0,seconds)*100/36000);
     const insufficient=c=>c&&(c.used>=c.max||(deadline&&c.max-c.used<minimumFor((deadline-now())/1000)));
     const skipOwn=async()=>{
       message='오딘 ('+target.x+','+target.y+') · 이미 내 부대 채집 중 · 다음 시설 확인';
@@ -1005,6 +1015,7 @@ export function createGatherFacility(env = globalThis) {
       const left=timer([popup],['timeLeftLabel','leftTimeLabel','remainTimeLabel','countDownLabel','labEndTime'])??labeledTime(labels(popup.node),/^(?:시설)?(?:남은시간|잔여시간|남은기간)/);
       if(left!=null)deadline=now()+left*1000;
     }
+    if(!deadline){message='시설 잔여 시간 미확인 · 출정 보류';await dismiss(popup);return true;}
     if(insufficient(capacity))return skipFull(capacity);
     // The title and the action row may be populated on different frames.
     const existingDefense=stationDialog(new Set(),popup.node);
@@ -1071,7 +1082,7 @@ export function createGatherFacility(env = globalThis) {
       if(!defense){
         const dialog=existingDefense?stationDialog(new Set(),popup.node):stationDialog(beforeDefense);
         if(dialog){
-          const secondsLeft=deadline?Math.floor((deadline-now())/1000):36000;
+          const secondsLeft=Math.floor((deadline-now())/1000);
           const minimum=minimumFor(secondsLeft);
           const alreadyHere=hasOwnMarchButton(dialog.root);
           if(alreadyHere||dialog.free<minimum||secondsLeft<=5){
@@ -1119,7 +1130,7 @@ export function createGatherFacility(env = globalThis) {
     if(!panel)throw Object.assign(Error(defense?'방어 후 편성창 미확인':'방어 버튼 또는 유닛 수량 미확인'),{facilityBlocked:true});
     if(defense){
       await wait(450);safe();
-      try{return await dispatchStation(panel,target,deadline??now()+36000000,defense.free,before);}
+      try{return await dispatchStation(panel,target,deadline,defense.free,before);}
       catch(e){throw Object.assign(e,{facilityBlocked:true});}
     }
     await until(() => {
@@ -1127,7 +1138,14 @@ export function createGatherFacility(env = globalThis) {
         env.cc.js.getClassName(c) === 'MarchBattleTipsComponent');
       return tips && !isFacilityDeployment(env, panel);
     }, '시설 채집용 출전 화면 확인 실패');
-    if(managed){
+    {
+      const report=text=>{message=text;managed?.report(text);};
+      const skip=async reason=>{
+        report(reason);
+        if(!managed)throw Object.assign(Error(reason),{facilityBlocked:true});
+        managed.reason=reason;
+        await dismiss(panel);return true;
+      };
       await wait(400);
       const guard=()=>{
         safe();
@@ -1143,10 +1161,10 @@ export function createGatherFacility(env = globalThis) {
         env.TOPWAR_FACILITY_901?.note('행군 '+(travel??'?')+'초 · 채집 '+(collect??'?')+'초 · '+fields.join(' ')+' · '+words.join(' '));
         return {travel,collect};
       };
-      managed.report('오딘 채집 · 저장 편성별 시간 확인');
+      report('오딘 채집 · 저장 편성별 시간 확인');
       let fitted;
       try{fitted=await fitPreset(panel,deadline,{now,wait,guard,sample});}
-      catch(e){safe();managed.report(managed.reason=e.message);await dismiss(panel);return true;}
+      catch(e){safe();return skip(e.message);}
       guard();
       const latest=marches();
       if(!availableMarches(latest)){await dismiss(panel);return false;}
@@ -1157,11 +1175,10 @@ export function createGatherFacility(env = globalThis) {
         const quick=sceneNodes(env,panel.node).filter(n=>n.name==='quickArmyNode'&&
           n.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>e.handler==='onClick'));
         const preview=sample();
-        if(quick.length!==1||remaining()<=(preview.travel??0)+5){
-          managed.report(managed.reason=quick.length!==1?'빈 편성 · 빠른 편성 버튼 미확인':'행군 대비 잔여 시간 부족');
-          await dismiss(panel);return true;
+        if(quick.length!==1||!bestFit([preview],remaining())){
+          return skip(quick.length!==1?'빈 편성 · 빠른 편성 버튼 미확인':'빠른 편성 예상 채집 시간 부족 또는 미확인');
         }
-        managed.report('빈 편성 · 오딘 채집 병력 자동 편성 중');
+        report('빈 편성 · 오딘 채집 병력 자동 편성 중');
         requireSlot();
         emitButton(quick[0],'onClick');
         // Some clients dispatch on the quick button itself. Never send twice.
@@ -1180,29 +1197,24 @@ export function createGatherFacility(env = globalThis) {
       if(!id){
         await until(()=>visible(panel.fightNode)&&panel.fightNode.getComponent?.(env.cc.Button)?.interactable!==false,
           '오딘 출정 버튼 준비 실패',4000);
-        guard();
+        await wait(350);guard();
         const current=marches();
         if(!availableMarches(current)||newMarch(latest,target)||!armed()){
-          managed.report(managed.reason='대열 또는 편성 변경 · 중복 출정 방지');
+          report('대열 또는 편성 변경 · 중복 출정 방지');
           await dismiss(panel);return false;
         }
-        const timing=sample();
-        if(timing.travel==null||timing.travel+5>=remaining()){
-          managed.report(managed.reason=timing.travel==null?'행군 시간 미확인':'행군 대비 잔여 시간 부족');
-          await dismiss(panel);return true;
-        }
-        managed.report('오딘 출정 요청 · 새 대열 확인 중');
+        const timing=sample(),left=remaining();
+        if(!bestFit([timing],left))return skip('출정 보류 · 예상 채집 '+(timing.collect??'?')+'초 / 시설 '+left+'초');
+        fitted={...fitted,...timing,left};
+        report('오딘 출정 요청 · 새 대열 확인 중');
         requireSlot();
         emitButton(panel.fightNode,'StartFight');
         id=await until(()=>!read('BattleEmPanel')&&newMarch(current,target),'오딘 파견 미확인',15000);
       }
       results.push({name:'오딘',type:20,x:target.x,y:target.y,marchId:id,status:'DISPATCH_CONFIRMED',action:'GATHER',...fitted});
-      managed.report('오딘 '+managed.sent()+'대열 파견 · 행군 '+(fitted.travel??'?')+'초 · 채집 '+(fitted.collect??'?')+'초 · 잔여 '+fitted.left+'초');
+      report('오딘 '+(managed?.sent()??results.length)+'대열 파견 · 행군 '+(fitted.travel??'?')+'초 · 채집 '+(fitted.collect??'?')+'초 · 잔여 '+fitted.left+'초');
       return true;
     }
-    await quickDispatch(panel, before, target, RESOURCE_TYPES.find(r => r.type === 20), 'GATHER');
-    message = 'CE · 오딘 시설 채집 파견 확인 완료';
-    return true;
   }
   async function detectProfession() {
     message='사관학교 직업 확인';
@@ -1481,7 +1493,7 @@ export function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.51", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.52", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

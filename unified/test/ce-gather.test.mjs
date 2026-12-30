@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, noEstimate=false, instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, lateDrop=false, noEstimate=false, estimate="01:05:00", instant=false, ambiguous = false, full = false } = {}) {
   let skipped=own==='march'?1:0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
@@ -146,9 +146,9 @@ function fixture({ title='전투 정예', own=false, scroll=false, dated=false, 
         else if (handler === 'onGather'||handler==='onStationClick') {
           const popup = root.children.find(n => n.name === 'tower'); remove(popup);
           const tips = { type: 'MarchBattleTipsComponent', collectTimeNode: { activeInHierarchy: false },
-            collectTimeLabel: { string: managed&&!noEstimate?'00:50:00':'' },marchTimeLabel:{string:'00:01:00'} };
+            collectTimeLabel: { string: noEstimate?'':estimate },marchTimeLabel:{string:'00:01:00'} };
           panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'),
-            params:managed&&!empty?{armyListNew:[{armyNum:2}]}:null,getBattleParams: () => panel.params };
+            close(){skipped++;remove(panel.node);},params:managed&&!empty?{armyListNew:[{armyNum:2}]}:null,getBattleParams: () => panel.params };
           panel.node = node('BattlePanel', [panel, tips], [button('quickArmyNode', 'onClick'), panel.fightNode]);
           root.children.push(panel.node);
         } else if (handler === 'onClick'&&!instant) panel.params = { armyListNew: [{ armyNum: 2 }] };
@@ -201,7 +201,7 @@ function fixture({ title='전투 정예', own=false, scroll=false, dated=false, 
   };
   if(managed)env.TOPWAR_FACILITY_901={recent:()=>[0,1,2,3].map(i=>({serverId:123,x:104+i,y:105,type:20,createTime:scroll?started-5000+i*1000:undefined})),note(){}};
   api = createGatherFacility(env);
-  { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if(stopAfterFirst&&dispatched===1&&ms===650)api.stop();if (clock - started > 90000) api.stop(ambiguous||full?'사용자 중지':api.state().message); cb(); }, ms); }
+  { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if(lateDrop&&panel?.params&&ms===350&&panel.tips)panel.tips.collectTimeLabel.string="00:05:00";if(stopAfterFirst&&dispatched===1&&ms===650)api.stop();if (clock - started > 90000) api.stop(ambiguous||full?'사용자 중지':api.state().message); cb(); }, ms); }
   return { api, actions, tap:i=>env.tap(i), dispatched: () => dispatched };
 }
 
@@ -211,7 +211,7 @@ test('CE checks again after dispatch but never reuses the same Odin facility', a
   assert.equal(s.results.length, 1, s.message);
   assert.equal(s.profession.role, 'CE');
   assert.equal(s.results[0].action, 'GATHER');
-  assert.equal(s.results[0].troopMode, 'GAME_QUICK_DEPLOY');
+  assert.equal(s.results[0].troopMode, 'GAME_QUICK_FORMATION');
   assert.equal(f.dispatched(), 1);
   assert.deepEqual(f.actions, ['BASE', 'WORLD', 'onOpenChat', 'onGather', 'onClick', 'StartFight','WORLD','onOpenChat']);
 });
@@ -247,11 +247,11 @@ for(const instant of [false,true])test('empty Odin formation: quick button '+(in
   assert.equal(f.api.state().results.length,4);
 });
 
-test('Odin can dispatch an existing formation with verified travel but no collection estimate',async()=>{
+test('Odin skips a formation without a collection estimate',async()=>{
   const f=fixture({managed:true,noEstimate:true});
   const status=await f.api.fillOdin(new AbortController().signal,()=>{});
-  assert.match(status,/채집 시간 미표시 4건/);
-  assert.equal(f.dispatched(),4);
+  assert.match(status,/채집 시간 미확인/);
+  assert.equal(f.dispatched(),0);
   assert.ok(!f.actions.includes('onClick'));
 });
 
@@ -475,4 +475,26 @@ test('abort during profession check never starts gathering',async()=>{
   await assert.rejects(pending);
   assert.equal(f.dispatched(),0);
   assert.equal(f.api.state().running,false);
+});
+
+test('reject short estimates before quick deployment and ordinary StartFight',async()=>{
+  for(const managed of [true,false]){
+    const f=fixture({managed,instant:true,estimate:'00:59:30'});
+    if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
+    assert.equal(f.dispatched(),0);assert.ok(!f.actions.includes('onClick'));
+  }
+});
+test('slot trimming picks the larger formation when the nearest one falls short',async()=>{
+  const f=fixture({mode:'defense',free:500,sizes:[20,20,20,20,20,20,0,0,0]});
+  await f.api.start();
+  const result=f.api.state().results[0];
+  assert.ok(result,f.api.state().message);
+  assert.ok(result.collect>result.left);assert.equal(result.troops,120);
+});
+
+test('station cancels if the final estimate falls below facility time',async()=>{
+  const f=fixture({mode:'defense',free:500,lateDrop:true});
+  await f.api.start();
+  assert.equal(f.dispatched(),0);assert.ok(!f.actions.includes('StartFight'));
+  assert.match(f.api.state().message,/출정 보류/);
 });
