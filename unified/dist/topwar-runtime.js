@@ -75996,7 +75996,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.56", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.57", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79235,16 +79235,46 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
   async function run([name,entry,panel,action],signal,report,confirmed){
     const guard=()=>signal.throwIfAborted();
     const wait=async(ms=600)=>{await new Promise(r=>setTimeout(r,ms));guard();};
-    const find=()=>single(nodes(env).filter(n=>match(panel,n)))||
-      (name==='일일 보상'?single(nodes(env).filter(n=>n.name==='boxLayoutNode'))?.parent?.parent:null);
+    const key=x=>[x.n.parent?.name,x.n.name,x.h].join('/');
+    const direct={
+      '패키지 상점':'giftShopNodeNew/giftShopNodeNew/openGiftShop',
+      '금융센터':'giftShopNodeNew/giftShopNodeNew/openGiftShop',
+      '일일 보상':'DailyQuestNode/icon/showDailyQuest',
+      '정기 이벤트':'rightIconsPanel/IconActivityRegular/onClick',
+      '한정 이벤트':'rightIconsPanel/IconActivityFestival/onClick'
+    };
+    function marker(){
+      const list=nodes(env);
+      if(name==='패키지 상점'||name==='금융센터')return single(list.filter(n=>n.name==='prefabGiftShop'&&n.getComponent?.('GiftShopComponent')));
+      if(name==='일일 보상')return single(list.filter(n=>n.name==='boxLayoutNode'&&n.children?.some(c=>c.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>e.handler==='boxBtnClick'))))?.parent?.parent;
+      return single(list.filter(n=>match(panel,n)));
+    }
+    const find=marker;
+    const dot=n=>nodes(env,n).some(v=>/hongdian|redpoint|reddot|redtip/i.test(v.name+' '+(v.getComponent?.(env.cc.Sprite)?.spriteFrame?.name||'')));
+    const marked=id=>nodes(env,root).some(n=>n.name===id&&n.parent?.name==='toggleContainer'&&dot(n));
+    const permitted=x=>{
+      const k=key(x);
+      if(name==='일일 보상')return /^boxLayoutNode\/[0-3]\/boxBtnClick$/.test(k)&&dot(x.n);
+      if(name==='금융센터'||name==='패키지 상점'){
+        if(k==='nodeTop/btnGetFreeReward/onBtnGetFreeReward')return Date.now()>=supplyUntil&&x.n.parent.parent?.name==='SUPPLY_GIFT'&&marked('SUPPLY_GIFT');
+        if(k==='bgtop_PreferentialGift/detailBtn2/onClickGetFreeGift')return name==='패키지 상점'&&marked('PREFERENTIAL_GIFT');
+        return false;
+      }
+      if(name==='VIP 상자')return k==='rewardNode/btnReward/onRewardClick'&&dot(x.n.parent);
+      return action.test(x.h);
+    };
     const click=x=>{
       guard();
       if(!x||x.n.activeInHierarchy===false||x.b.interactable===false)throw Error('버튼 상태 변경');
       env.cc.Component.EventHandler.emitEvents(x.b.clickEvents,{target:x.n,currentTarget:x.n});
     };
     let root=find();
+    if(!root&&direct[name]&&nodes(env).some(n=>n.name==='MainGiftCenterPanel')){
+      await env.TOPWAR_NAV.closeSalePanelByName('MainGiftCenterPanel',{timeout:3000});guard();
+      if(nodes(env).some(n=>n.name==='MainGiftCenterPanel'))throw Error('시작 팝업 닫기 실패');
+    }
     if(!root){
-      const entrance=()=>single(buttons().filter(x=>entry.test(x.n.name)&&
+      const entrance=()=>single(buttons().filter(x=>direct[name]?key(x)===direct[name]:entry.test(x.n.name)&&
         (name==='일일 보상'?x.h==='showDailyQuest'&&x.n.parent?.name==='DailyQuestNode':/click|open|show/i.test(x.h))&&!/buy|pay|purchase|exchange|donate|draw|claim/i.test(x.h)));
       let e=entrance();
 
@@ -79259,6 +79289,14 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     const map=main?._toggleHandlerByActivityId;
     const tabs=map?Array.from(map instanceof Map?map:Object.entries(map)):[];
     const groups=new Map();
+    if(name==='금융센터'||name==='패키지 상점'){
+      for(const id of name==='금융센터'?['SUPPLY_GIFT']:['SUPPLY_GIFT','PREFERENTIAL_GIFT']){
+        const node=single(nodes(env,root).filter(n=>n.parent?.name==='toggleContainer'&&n.name===id&&n.getComponent?.('GiftShopToggleCellComponent')));
+        if(!node||!marked(id))continue;
+        tabs.push([id,{toggleComponent:node.getComponent(env.cc.Toggle)}]);
+      }
+      if(!tabs.length)return '매일 보급 · 무료 보상 표시 없음';
+    }
     if(!tabs.length&&['금융센터','패키지 상점','장바구니','한정 이벤트','정기 이벤트'].includes(name)){
       for(const n of nodes(env,root)){
         const t=n.getComponent?.(env.cc.Toggle);
@@ -79277,11 +79315,18 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
       const t=link?.toggleComponent;
       if(link){
         if(!t||t.interactable===false||t.node?.activeInHierarchy===false){missed++;continue;}
-        if(!t.isChecked){if(t.check)t.check();else t.isChecked=true;}
+        if(!t.isChecked){
+          if(t.check)t.check();else t.isChecked=true;
+          if(t.node.parent?.name==='toggleContainer'){
+            await wait(550);live();
+            if(!nodes(env,root).some(n=>n.parent?.name==='viewParentNode'&&n.name===id)&&t.node.hasEventListener?.('click'))t.node.emit('click',t);
+          }
+        }
         await wait(850);live();
+        if(t.node.parent?.name==='toggleContainer'&&!nodes(env,root).some(n=>n.parent?.name==='viewParentNode'&&n.name===id)){missed++;continue;}
         if(!t.isChecked||(main&&String(main._curShowActivityId)!==String(id))){missed++;continue;}
       }
-      const targets=()=>buttons(root).filter(x=>action.test(x.h)&&
+      const targets=()=>buttons(root).filter(x=>permitted(x)&&
         !/buy|pay|purchase|chargeBtn|advert|watchAd|cost|price/i.test(x.n.name)&&
         !(supplyUntil>Date.now()&&/DailySupply/i.test(x.h)));
       const seen=new Set();
@@ -79313,7 +79358,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         live();
         if(targets().some(y=>y.n===x.n&&y.h===x.h))throw Error(x.h+' 결과 미확인 · 반복 중지');
         confirmed();count++;
-        if(/DailySupply/i.test(x.h))supplyUntil=Date.now()+60000;
+        if(/DailySupply|onBtnGetFreeReward/i.test(x.h))supplyUntil=Date.now()+60000;
         if(/모집|VIP|골드/.test(name))return '수령 확인';
       }
     }
@@ -79338,7 +79383,11 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         }catch(e){report(e.message);}
         if(signal.aborted)return;
         try{
-          if(!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
+          if(/^(패키지 상점|금융센터)$/.test(name)&&nodes(env).some(n=>n.name==='prefabGiftShop')){
+          await env.TOPWAR_NAV.closeSalePanelByName('prefabGiftShop',{timeout:3000});
+          signal.throwIfAborted();
+        }
+        if(!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
         }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
         if(signal.aborted)return;
         day=clock();
