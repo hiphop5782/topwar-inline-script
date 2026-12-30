@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.52
+// @version      0.3.53
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -75229,8 +75229,9 @@ function createGatherFacility(env = globalThis) {
     const quick=quickIds.length?quickIds:named;
     if(quick.length!==1)fail('빠른 채집 버튼 '+quick.length+'개 · '+buttons.map(b=>b.n.name).join(', ').slice(0,160));
     if(left()<=5||!availableMarches(marches()))fail('시설 시간 또는 빈 대열 부족');
-    // Some quick actions dispatch immediately, before a second timer read is possible.
-    if(quickIds.length&&!bestFit([timing()],left()))fail('빠른 출정 전 채집 시간 부족 또는 미확인');
+    // The station timer is populated only after quick formation.
+    const preview=timing();
+    if(preview.travel!=null&&left()<=preview.travel+5)fail('도착 전 시설 종료');
     report('방어 · 여유 '+free+'명 · 빠른 채집 편성');
     requireSlot();
     press(quick[0]);
@@ -75238,6 +75239,12 @@ function createGatherFacility(env = globalThis) {
     let fitted={};
     if(read('BattleEmPanel')===panel&&!newMarch(before,target)){
       check();
+      report('주둔 채집 · 병력 및 예상 시간 확인 중');
+      for(let i=0;i<24;i++){
+        const value=timing();
+        if(count()>0&&value.travel!=null&&value.collect>0)break;
+        await wait(150);check();
+      }
       const cap=free;
       let steps=0;
       for(;;){
@@ -75750,7 +75757,8 @@ function createGatherFacility(env = globalThis) {
         const quick=sceneNodes(env,panel.node).filter(n=>n.name==='quickArmyNode'&&
           n.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>e.handler==='onClick'));
         const preview=sample();
-        if(quick.length!==1||!bestFit([preview],remaining())){
+        const tooLate=remaining()<=(preview.travel??0)+5;
+        if(quick.length!==1||tooLate||armed()||(preview.collect>0&&preview.collect<=remaining())){
           return skip(quick.length!==1?'빈 편성 · 빠른 편성 버튼 미확인':'빠른 편성 예상 채집 시간 부족 또는 미확인');
         }
         report('빈 편성 · 오딘 채집 병력 자동 편성 중');
@@ -75766,6 +75774,12 @@ function createGatherFacility(env = globalThis) {
           fitted={...preview,left:remaining(),troopMode:'GAME_QUICK_DEPLOY'};
         }else{
           guard();
+          report('오딘 채집 · 편성 후 예상 시간 확인 중');
+          for(let i=0;i<24;i++){
+            const value=sample();
+            if(value.travel!=null&&value.collect>0)break;
+            await wait(150);guard();
+          }
           fitted={...sample(),left:remaining(),troopMode:'GAME_QUICK_FORMATION'};
         }
       }
@@ -76068,7 +76082,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.52", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.53", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

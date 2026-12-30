@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, lateDrop=false, noEstimate=false, estimate="01:05:00", instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ delayed=false, title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, lateDrop=false, noEstimate=false, estimate="01:05:00", instant=false, ambiguous = false, full = false } = {}) {
   let skipped=own==='march'?1:0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
@@ -77,7 +77,7 @@ function fixture({ title='전투 정예', own=false, scroll=false, dated=false, 
         }
         else if(handler==='onDefend'){
           remove(root.children.find(n=>n.name==='DefensePanel'));
-          const tips={type:'MarchBattleTipsComponent',collectTimeLabel:{string:'12:00:00'},marchTimeLabel:{string:'00:00:30'}};
+          const tips={type:'MarchBattleTipsComponent',collectTimeLabel:{string:delayed?'00:00:00':'12:00:00'},marchTimeLabel:{string:'00:00:30'}};
           panel={type:'BattleEmPanel',fightNode:button('fight','StartFight'),getBattleParams:()=>panel.params,tips};
           const common=node('HeroArmyPanel');
           const armyParent=node('armyParent');armyParent.parent=common;
@@ -101,7 +101,7 @@ function fixture({ title='전투 정예', own=false, scroll=false, dated=false, 
           });
           const hero=button('TroopsHeadItem','onItemClick');
           hero.parent=node(model?'myHeroNode':'heroParent');hero.parent.parent=common;
-          panel.node=node('BattlePanel',[panel,tips],[button('quick','quickGather','빠른 채집'),...slots,hero,...(model?[hero,hero].map(v=>({...v})):[]),panel.fightNode]);
+          panel.node=node('BattlePanel',[panel,tips],[delayed?button('quickArmyNode','onClick',''):button('quick','quickGather','빠른 채집'),...slots,hero,...(model?[hero,hero].map(v=>({...v})):[]),panel.fightNode]);
           if(['grid','nested','manual'].includes(model)){
             panel.armyParent=armyParent;armyParent.children=slots;
             panel.node.children=[panel.node.children[0],armyParent,hero,panel.fightNode];
@@ -131,9 +131,9 @@ function fixture({ title='전투 정예', own=false, scroll=false, dated=false, 
           }
           root.children.push(panel.node);
         }
-        else if(handler==='quickGather'){
+        else if(handler==='quickGather'||(mode==='defense'&&handler==='onClick')){
           panel.params={armyListNew:sizes.map((armyNum,pos)=>({armyNum,pos:['nested','manual'].includes(model)?Math.floor(pos/3)*10+pos%3+1:pos}))};
-          panel.tips.collectTimeLabel.string=sizes[0]===38?'34:12:00':'12:00:00';
+          if(delayed)panel.pending='12:00:00';else panel.tips.collectTimeLabel.string=sizes[0]===38?'34:12:00':'12:00:00';
         }
         else if(handler==='onItemClick'){
           const slot=evt.target;
@@ -146,12 +146,12 @@ function fixture({ title='전투 정예', own=false, scroll=false, dated=false, 
         else if (handler === 'onGather'||handler==='onStationClick') {
           const popup = root.children.find(n => n.name === 'tower'); remove(popup);
           const tips = { type: 'MarchBattleTipsComponent', collectTimeNode: { activeInHierarchy: false },
-            collectTimeLabel: { string: noEstimate?'':estimate },marchTimeLabel:{string:'00:01:00'} };
+            collectTimeLabel: { string: noEstimate||delayed?'':estimate },marchTimeLabel:{string:'00:01:00'} };
           panel = { type: 'BattleEmPanel', fightNode: button('fight', 'StartFight'),
-            close(){skipped++;remove(panel.node);},params:managed&&!empty?{armyListNew:[{armyNum:2}]}:null,getBattleParams: () => panel.params };
+            tips,close(){skipped++;remove(panel.node);},params:managed&&!empty?{armyListNew:[{armyNum:2}]}:null,getBattleParams: () => panel.params };
           panel.node = node('BattlePanel', [panel, tips], [button('quickArmyNode', 'onClick'), panel.fightNode]);
           root.children.push(panel.node);
-        } else if (handler === 'onClick'&&!instant) panel.params = { armyListNew: [{ armyNum: 2 }] };
+        } else if (handler === 'onClick'&&!instant) {panel.params = { armyListNew: [{ armyNum: 2 }] };if(delayed)panel.pending=estimate;}
         else if (handler === 'StartFight'||(instant&&handler==='onClick')) {
           dispatched++;
           ui.cells.push({ _marchId: (managed||multiple)?'odin'+dispatched:'odin', getMarchInfo: () => ({ target_tx: (managed||multiple)?103+skipped+dispatched:104, target_ty: 105 }) });
@@ -201,7 +201,7 @@ function fixture({ title='전투 정예', own=false, scroll=false, dated=false, 
   };
   if(managed)env.TOPWAR_FACILITY_901={recent:()=>[0,1,2,3].map(i=>({serverId:123,x:104+i,y:105,type:20,createTime:scroll?started-5000+i*1000:undefined})),note(){}};
   api = createGatherFacility(env);
-  { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if(lateDrop&&panel?.params&&ms===350&&panel.tips)panel.tips.collectTimeLabel.string="00:05:00";if(stopAfterFirst&&dispatched===1&&ms===650)api.stop();if (clock - started > 90000) api.stop(ambiguous||full?'사용자 중지':api.state().message); cb(); }, ms); }
+  { const timer = env.setTimeout; env.setTimeout = (cb, ms) => timer(() => { if(panel?.pending&&ms===150){panel.tips.collectTimeLabel.string=panel.pending;panel.pending=null;}if(lateDrop&&panel?.params&&ms===350&&panel.tips)panel.tips.collectTimeLabel.string="00:05:00";if(stopAfterFirst&&dispatched===1&&ms===650)api.stop();if (clock - started > 90000) api.stop(ambiguous||full?'사용자 중지':api.state().message); cb(); }, ms); }
   return { api, actions, tap:i=>env.tap(i), dispatched: () => dispatched };
 }
 
@@ -497,4 +497,21 @@ test('station cancels if the final estimate falls below facility time',async()=>
   await f.api.start();
   assert.equal(f.dispatched(),0);assert.ok(!f.actions.includes('StartFight'));
   assert.match(f.api.state().message,/출정 보류/);
+});
+
+for(const mode of ['defense','station'])test('empty '+mode+' selects quickArmyNode once before delayed estimate',async()=>{
+  const f=fixture({mode,delayed:true});
+  await f.api.start();
+  assert.equal(f.dispatched(),1,f.api.state().message);
+  assert.equal(f.actions.filter(a=>a==='onClick').length,1);
+  assert.ok(f.actions.indexOf('StartFight')>f.actions.indexOf('onClick'));
+  const result=f.api.state().results[0];
+  assert.ok(result.collect>result.left);
+});
+for(const estimate of ['00:30:00',''])test('after selecting troops, block short or missing time '+estimate,async()=>{
+  const f=fixture({mode:'station',delayed:true,estimate});
+  await f.api.start();
+  assert.equal(f.actions.filter(a=>a==='onClick').length,1);
+  assert.equal(f.dispatched(),0);
+  assert.ok(!f.actions.includes('StartFight'));
 });
