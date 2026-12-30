@@ -59,14 +59,14 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     const direct={
       '패키지 상점':'giftShopNodeNew/giftShopNodeNew/openGiftShop',
       '금융센터':'giftShopNodeNew/giftShopNodeNew/openGiftShop',
-      '일일 보상':'DailyQuestNode/icon/showDailyQuest',
+      '일일 보상':'btnNode/desc/CompleteTask',
       '정기 이벤트':'rightIconsPanel/IconActivityRegular/onClick',
       '한정 이벤트':'rightIconsPanel/IconActivityFestival/onClick'
     };
     function marker(){
       const list=nodes(env);
       if(name==='패키지 상점'||name==='금융센터')return single(list.filter(n=>n.name==='prefabGiftShop'&&n.getComponent?.('GiftShopComponent')));
-      if(name==='일일 보상')return single(list.filter(n=>n.name==='boxLayoutNode'&&n.children?.some(c=>c.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>e.handler==='boxBtnClick'))))?.parent?.parent;
+      if(name==='일일 보상')return single(list.filter(n=>n.name==='prefabQuestPanel'&&n.getComponent?.('QuestComponent')));
       return single(list.filter(n=>match(panel,n)));
     }
     const find=marker;
@@ -92,6 +92,15 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     if(!root&&direct[name]&&nodes(env).some(n=>n.name==='MainGiftCenterPanel')){
       await env.TOPWAR_NAV.closeSalePanelByName('MainGiftCenterPanel',{timeout:3000});guard();
       if(nodes(env).some(n=>n.name==='MainGiftCenterPanel'))throw Error('시작 팝업 닫기 실패');
+    }
+    if(!root&&name==='VIP 상자'){
+      const vip=single(nodes(env).filter(n=>n.name==='vipNode'&&n.parent?.name==='vipNode'&&n.getComponent?.('vipNode')));
+      const target=vip&&single(nodes(env,vip).filter(n=>n.hasEventListener?.('touchend')));
+      if(!target)return '입구 미확인 · VIP 터치 대상 없음';
+      guard();
+      target.emit('touchend',{target,currentTarget:target,stopPropagation(){}});
+      for(let i=0;i<10&&!root;i++){await wait(300);root=find();}
+      if(!root)return 'VIP 창 미확인';
     }
     if(!root){
       const entrance=()=>single(buttons().filter(x=>direct[name]?key(x)===direct[name]:entry.test(x.n.name)&&
@@ -203,11 +212,12 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         }catch(e){report(e.message);}
         if(signal.aborted)return;
         try{
-          if(/^(패키지 상점|금융센터)$/.test(name)&&nodes(env).some(n=>n.name==='prefabGiftShop')){
-          await env.TOPWAR_NAV.closeSalePanelByName('prefabGiftShop',{timeout:3000});
+          const closeName={'패키지 상점':'prefabGiftShop','금융센터':'prefabGiftShop','VIP 상자':'VipMainPanel','일일 보상':'prefabQuestPanel'}[name];
+        if(closeName&&nodes(env).some(n=>n.name===closeName)){
+          await env.TOPWAR_NAV.closeSalePanelByName(closeName,{timeout:3000});
           signal.throwIfAborted();
         }
-        if(!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
+        if(!closeName&&!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
         }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
         if(signal.aborted)return;
         day=clock();
@@ -223,7 +233,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     state(){const s=radar.state();return {...s,enabled:managed||s.enabled,idle:!s.enabled,count:managed?s.count:0,unconfirmed:managed&&!s.enabled?s.unconfirmed:0};}};
   tasks.splice(3,0,adapter);
   tasks.splice(tasks.length-2,1,...extras);
-  for(const t of tasks)option(t.name,!extras.includes(t)||['정기 이벤트','한정 이벤트','일일 보상','패키지 상점'].includes(t.name));
+  for(const t of tasks)option(t.name,!extras.includes(t)||['정기 이벤트','한정 이벤트','일일 보상','패키지 상점','VIP 상자'].includes(t.name));
   option('길드지원',true);
   return {stop(reason){for(const t of [...extras,rewards])if(t.state().enabled)t.off(reason);},selected:name=>options[name]?.checked,extras:[...extras,rewards],
     rows:[...extras,rewards].map((task,i)=>[task.name,task.name,task,'daily'+i]),
