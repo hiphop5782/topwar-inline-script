@@ -75996,7 +75996,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.53", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.54", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -84748,7 +84748,8 @@ ${last.restoreError ? `화면 복귀 실패: ${last.restoreError}` : "원래 화
     });
     const fullScan = document.getElementById("tw26-full-scan");
     const rewardTracker = originalChildren.find((node) => node.id === "tw26-reward-tracker-actions");
-    settings.append(settingsGroup("보조 작업", [fullScan, rewardTracker], true));
+    if (rewardTracker) rewards.prepend(rewardTracker);
+    settings.append(settingsGroup("보조 작업", [fullScan], true));
     settings.append(settingsGroup("자동 번역", [createAutoTranslateSettings()]));
     const advanced = originalChildren.find((node) => node.id === "tw26-advanced");
     if (advanced) {

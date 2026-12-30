@@ -355,7 +355,8 @@ function integrate(panel) {
   });
   const fullScan = document.getElementById("tw26-full-scan");
   const rewardTracker = originalChildren.find(node => node.id === "tw26-reward-tracker-actions");
-  settings.append(settingsGroup("보조 작업", [fullScan, rewardTracker], true));
+  if (rewardTracker) rewards.prepend(rewardTracker);
+  settings.append(settingsGroup("보조 작업", [fullScan], true));
   settings.append(settingsGroup("자동 번역", [createAutoTranslateSettings()]));
 
   const advanced = originalChildren.find(node => node.id === "tw26-advanced");
