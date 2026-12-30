@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TopWar All-in-One UI
 // @namespace    https://github.com/hiphop5782/topwar-inline-script
-// @version      0.3.55
+// @version      0.3.56
 // @description  Existing TopWar tools connected through one component-based UI
 // @match        https://h5.topwargame.com/*
 // @match        https://h5v2.topwargame.com/*
@@ -76082,7 +76082,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.55", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.56", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79282,7 +79282,16 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
   const inspect=document.createElement('button');
   inspect.textContent='현재 화면 버튼 진단';
   inspect.onclick=()=>{
-    diagnostic.textContent=([...trace].map(([k,v])=>k+'\n'+v).join('\n')+'\n현재 화면\n')+buttons().map(({n,h})=>n.parent?.name+'/'+n.name+'/'+h).slice(0,120).join('\n');
+    const lines=[];
+    for(const n of nodes(env)){
+      const path=[n.parent?.parent?.name,n.parent?.name,n.name].join('/');
+      const components=(n._components||[]).map(c=>env.cc.js.getClassName(c)).filter(k=>k&&!k.startsWith('cc.'));
+      const b=n.getComponent?.(env.cc.Button), t=n.getComponent?.(env.cc.Toggle);
+      const events=[...(b?.clickEvents||[]),...(t?.checkEvents||[])].map(e=>e.handler);
+      if(!b&&!t&&!events.length&&!/vip|shop|mall|quest|recruit|daily|gold|gift|activity|panel/i.test(n.name+' '+components.join(' ')))continue;
+      lines.push(path+' '+components.join(',')+' '+(t?'T':'')+events.join(',')+(n.hasEventListener?.('click')?' *':''));
+    }
+    diagnostic.textContent=[...new Set(lines)].slice(0,320).join('\n');
   };
   container.append(settings,inspect,diagnostic);
   function buttons(root){
@@ -79301,18 +79310,19 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     ['금융센터',/^(?:btnShop|btnMall|IconMall)$/i,/^(?:Shop|Mall|Store|FinanceCenter)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetDailySupply|GetFreeReward|GetFreeGift)(?:Click)?$/i],
     ['장바구니',/^(?:btnShop|btnMall|IconMall)$/i,/^(?:Shop|Mall|Store|FinanceCenter)(?:Main)?Panel$/i,/^onQuickExchangeClick$/i],
     ['장식 세트',/^btnDecorationShop$/i,/^DecorationSetShopPanel$/i,/^on(?:GetFreeToken|FreeGift)Click$/i],
-    ['패키지 상점',/^(?:btnPackage|IconPackage|btnGiftPack)$/i,/^(?:Package|GiftPack|Recharge)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetFreeGift|GetFreeReward|GetDailySupply|GetFreeDiamond|GetFreeBox)(?:Click)?$/i],
-    ['한정 이벤트',/^IconActivity(?:Limit|Limited|TimeLimit)$/i,/^(?:Activity|LimitedActivity)Component$/,/^(?:onClickGetAllReward|onGetAllRewardClick|onGetFreeRewardClick|onClickFreeGift)$/i],
+    ['패키지 상점',/^giftShopNodeNew$/i,/^(?:GiftShop|Package|GiftPack|Recharge)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetFreeGift|GetFreeReward|GetDailySupply|GetFreeDiamond|GetFreeBox)(?:Click)?$/i],
+    ['한정 이벤트',/^IconActivityFestival$/i,/^(?:Activity|LimitedActivity)Component$/,/^(?:onClickGetAllReward|onGetAllRewardClick|onGetFreeRewardClick|onClickFreeGift)$/i],
     ['정기 이벤트',/^IconActivityRegular$/,/^ActivityComponent$/,/^(?:onClickGetAllReward|onGetAllRewardClick|onGetFreeRewardClick)$/i],
     ...['일반 모집','스킬 모집','고급 모집'].map((name,i)=>[name,/^(?:btnRecruit|btnHeroRecruit)$/i,/^(?:Hero)?Recruit(?:Main)?Panel$/i,[/^onNormalFreeRecruitClick$/i,/^onSkillFreeRecruitClick$/i,/^onAdvanced(?:Free|Ticket)RecruitClick$/i][i]]),
     ['골드 수확',/^btnGoldHarvester$/i,/^GoldHarvesterPanel$/i,/^onFreeQuickHarvestClick$/i],
-    ['일일 보상',/^desc$/,/^(?:DailyTask|TaskDaily|Task)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetDailyReward|GetDailyBox|GetAllReward|GetTaskReward)(?:Click)?$/i]
+    ['일일 보상',/^icon$/,/^(?:DailyTask|TaskDaily|Task)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetDailyReward|GetDailyBox|GetAllReward|GetTaskReward)(?:Click)?$/i]
   ];
   let supplyUntil=0;
   async function run([name,entry,panel,action],signal,report,confirmed){
     const guard=()=>signal.throwIfAborted();
     const wait=async(ms=600)=>{await new Promise(r=>setTimeout(r,ms));guard();};
-    const find=()=>single(nodes(env).filter(n=>match(panel,n)));
+    const find=()=>single(nodes(env).filter(n=>match(panel,n)))||
+      (name==='일일 보상'?single(nodes(env).filter(n=>n.name==='boxLayoutNode'))?.parent?.parent:null);
     const click=x=>{
       guard();
       if(!x||x.n.activeInHierarchy===false||x.b.interactable===false)throw Error('버튼 상태 변경');
@@ -79321,13 +79331,9 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     let root=find();
     if(!root){
       const entrance=()=>single(buttons().filter(x=>entry.test(x.n.name)&&
-        (name==='일일 보상'?x.h==='CompleteTask':/click|open|show/i.test(x.h))&&!/buy|pay|purchase|exchange|donate|draw|claim/i.test(x.h)));
+        (name==='일일 보상'?x.h==='showDailyQuest'&&x.n.parent?.name==='DailyQuestNode':/click|open|show/i.test(x.h))&&!/buy|pay|purchase|exchange|donate|draw|claim/i.test(x.h)));
       let e=entrance();
-      if(!e){
-        guard();
-        await env.TOPWAR_NAV.goto('BASE',{timeout:15000});guard();
-        e=entrance();
-      }
+
       if(!e)trace.set(name,buttons().filter(x=>/vip|shop|mall|recruit|task|tech|activity|pack|gold/i.test(x.n.name+x.h)).slice(0,20).map(x=>x.n.name+'/'+x.h).join('\n'));
       if(!e)return '입구 미확인 · 화면 버튼 진단 필요';
       click(e);
@@ -79418,7 +79424,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         }catch(e){report(e.message);}
         if(signal.aborted)return;
         try{
-          if(env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
+          if(!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
         }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
         if(signal.aborted)return;
         day=clock();
@@ -79434,7 +79440,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     state(){const s=radar.state();return {...s,enabled:managed||s.enabled,idle:!s.enabled,count:managed?s.count:0,unconfirmed:managed&&!s.enabled?s.unconfirmed:0};}};
   tasks.splice(3,0,adapter);
   tasks.splice(tasks.length-2,1,...extras);
-  for(const t of tasks)option(t.name,!['장바구니','고급 모집','길드 과학 기부'].includes(t.name));
+  for(const t of tasks)option(t.name,!extras.includes(t)||['정기 이벤트','한정 이벤트','일일 보상','패키지 상점'].includes(t.name));
   option('길드지원',true);
   return {stop(reason){for(const t of [...extras,rewards])if(t.state().enabled)t.off(reason);},selected:name=>options[name]?.checked,extras:[...extras,rewards],
     rows:[...extras,rewards].map((task,i)=>[task.name,task.name,task,'daily'+i]),
