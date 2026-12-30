@@ -153,6 +153,28 @@ function radarStoryAction(env,dialog){
   return action && {...action,title,running:labels.includes('진행중')&&!/완료|수령/.test(action.labels.join(''))};
 }
 
+function remnantAttack(env,all,before,state){
+  const owners=all.filter(n=>n.name==='NWorldMapEnemy'||parts(n).some(c=>env.cc.js?.getClassName?.(c)==='NWorldMapEnemy'));
+  const owner=unique(owners);
+  if(!owner)return null;
+  const scope=sceneNodes(env,owner);
+  if(scope.flatMap(words).some(t=>/암흑군단보루|구조임무|암흑오딘/.test(t)))return null;
+  const matches=scope.filter(n=>!before.has(owner)||!before.has(n)).map(n=>visibleButton(env,n)).filter(x=>{
+    if(!x||/rally|assembly|assemble|alliance|purchase|buy|집결|集结/i.test(x.key))return false;
+    const event=x.b.clickEvents.find(e=>e.handler===x.handler);
+    const arg=String(event?.customEventData??'');
+    if(arg!==''&&arg!=='0')return false;
+    const normal=x.handler==='onAttackNormalMonster'&&x.n.name==='attackBtn';
+    if(!normal&&x.handler!=='onBtnClickAtack')return false;
+    const label=x.labels.join('');
+    if(/\d/.test(label)&&!/^(?:\D*[-−]?10\D*)$/.test(label))return false;
+    return normal||arg==='0'||/^(?:-?10)?(?:일반)?공격(?:-?10)?$/.test(label);
+  });
+  state.diagnostic='잔재 일반 공격 후보 '+matches.length+'개\n'+radarStorySnapshot(env,'암흑군단잔재',owner);
+  const target=unique(matches);
+  return target&&{...target,owner};
+}
+
 function radarMarchList(env){
   const ui=sceneNodes(env).flatMap(parts).find(c=>c?.myMarchLabel && Array.isArray(c.cells));
   const m=String(ui?.myMarchLabel?.string||'').match(/(\d+)\s*\/\s*(\d+)/);
@@ -290,6 +312,7 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
       const all=nodes();
       if(all.includes(dialog))return;
       if(title==='암흑군단보루')return findRadarFortAttack(env,all,before,state);
+      if(title==='암흑군단잔재')return remnantAttack(env,all,before,state);
       if(rescue){
         const panels=all.filter(n=>n.name==='prefabWorldUIRadarEnemy'||
           parts(n).some(c=>env.cc.js?.getClassName?.(c)==='prefabWorldUIRadarEnemy'));
@@ -342,8 +365,22 @@ async function runRadarStory(env,dialog,action,wait,press,state,dismiss,story){
     return;
   }
   if(!command)throw Error('공격 대상 미확인');
-  const initial=await poll(()=>radarMarchList(env),12,250,'대열 목록 미확인');
-  if(initial.ids.size>=initial.max)throw Error('빈 대열 없음 · 추가 회수 안 함');
+  let initial=await poll(()=>radarMarchList(env),12,250,'일반 행군 수 미확인');
+  for(let attempt=0;initial.ids.size>=initial.max;attempt++){
+    const status=title+' · 일반 행군 '+initial.ids.size+'/'+initial.max;
+    if(attempt>=90)throw Error(status+' · 3분 내 빈 대열 없음 · 공격 보류');
+    state.message=status+' · 귀환 대기';
+    await wait(2000);
+    check();
+    if(!nodes().includes(command.n))throw Error(title+' · 귀환 대기 중 대상 변경');
+    initial=await poll(()=>radarMarchList(env),12,250,'귀환 후 일반 행군 수 미확인');
+  }
+  if(title==='암흑군단잔재'){
+    const live=remnantAttack(env,nodes(),before,state);
+    if(!live||live.owner!==command.owner||live.n!==command.n||live.handler!==command.handler||live.key!==command.key)
+      throw Error('잔재 공격 대상 변경 · 중지');
+    command=live;
+  }
   if(!nodes().includes(command.n)||findDeployment())throw Error('공격 대상 변경');
   if(title==='암흑군단보루'){
     const live=findRadarFortAttack(env,nodes(),before,state);
