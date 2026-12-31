@@ -56,7 +56,7 @@ export function servicePanel(rewardTask) {
       const role=await facilities.beginSession(signal,report);
       signal.throwIfAborted();
       sessionRole=role;
-      try { await monitor.survey(signal, report, true); }
+      try { await monitor.survey(signal, report, true); await daily.identify(signal,report); }
       finally { if (root.isConnected) showSnapshot(); }
       signal.throwIfAborted();
       updateMonitor();
@@ -407,7 +407,7 @@ export function servicePanel(rewardTask) {
   });
   refresh();
   const id = setInterval(() => {
-    if (root.isConnected) { refresh(guildHelp.scan(!recall.state().running && helpEnabled() && (api.state().enabled ? !api.state().active && api.state().message==='다음 점검 대기' : !controls.slice(3).some(c=>c.task.state().enabled)))); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
+    if (root.isConnected) { refresh(guildHelp.scan(!recall.state().running && helpEnabled() && (api.state().enabled ? api.state().canHelp : !controls.slice(3).some(c=>c.task.state().enabled)))); if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot(); }
     else { clearInterval(id); clearInterval(watch); recall.stop(); unlearn();daily.stop('패널 종료'); remove(); radarTask.off('패널 종료'); world.stop('패널 종료'); api.stop('패널 종료'); }
   }, 500);
   return root;

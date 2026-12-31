@@ -1,3 +1,4 @@
+import {inspectProfile} from './profile.js';
 export function installDaily(env,nodes,tasks,radar,rewards,container){
   const clock=()=>Math.floor((Date.now()+28800000)/86400000);
   const options={}, trace=new Map();
@@ -51,8 +52,61 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     ['골드 수확',/^btnGoldHarvester$/i,/^GoldHarvesterPanel$/i,/^onFreeQuickHarvestClick$/i],
     ['일일 보상',/^icon$/,/^(?:DailyTask|TaskDaily|Task)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetDailyReward|GetDailyBox|GetAllReward|GetTaskReward)(?:Click)?$/i]
   ];
-  let supplyUntil=0;
+  let account='', supplyUntil=0;
+  const limited=new Set(['VIP 상자','일반 모집','스킬 모집','골드 수확','장바구니']);
+  const period=(name,day=clock())=>name.startsWith('장식 세트')?Math.floor((day+3)/7):day;
+  const keyFor=(name,who=account)=>'tw:auto:v1:'+who+':'+name;
+  function readRecord(name,who=account){
+    if(!who)return null;
+    try{
+      const data=JSON.parse(env.localStorage.getItem(keyFor(name,who)));
+      if(data?.period===period(name))return data;
+    }catch{}
+    return null;
+  }
+  function saveRecord(name,status,who=account){
+    if(!who)return false;
+    const now=Date.now(),previous=readRecord(name,who);
+    const row={period:period(name),at:now,status,count:(previous?.count||0)+(status==='done'?1:0)};
+    try{
+      env.localStorage.setItem(keyFor(name,who),JSON.stringify(row));
+      return true;
+    }catch{return false;}
+  }
+  async function identify(signal,report){
+    account='';supplyUntil=0;
+    report('수행 이력 · 내 프로필 확인');
+    const nav=env.TOPWAR_NAV;
+    let data;
+    try{
+      if(!nav?.closeOwnProfile)return;
+      try{data=await inspectProfile(env,nav,signal);}
+      finally{
+        if(!signal.aborted&&nav.findProfileRoot?.())await nav.closeOwnProfile();
+      }
+      signal.throwIfAborted();
+      const a=data?.account;
+      if(/^\d+$/.test(a?.uid)&&/^\d+$/.test(a?.server))account=a.server+':'+a.uid;
+    }catch(e){signal.throwIfAborted();report('계정 식별 실패 · '+e.message);}
+    supplyUntil=(readRecord('매일 보급')?.at||0)+60000;
+    if(history.open)refreshHistory();
+    if(!account)report('계정 미확인 · 횟수 제한 작업 보류');
+  }
+  const history=document.createElement('details'),header=document.createElement('summary'),body=document.createElement('div');
+  header.textContent='계정별 수행 이력 · 한국시간 01시 초기화';
+  history.append(header,body);container.append(history);
+  function refreshHistory(){
+    const names=[...limited,'고급 모집','매일 보급','특별 패키지','장식 세트 토큰','장식 세트 증정','한정 이벤트','정기 이벤트','일일 보상'];
+    body.style.whiteSpace='pre-line';
+    body.textContent=account?['S'+account,...names.map(name=>{
+      const row=readRecord(name);
+      return name+' · '+(row?(row.status==='pending'?'결과 확인 필요':row.count+'건 확인'):'기록 없음');
+    })].join('\n'):'계정 미확인';
+  }
+  history.ontoggle=refreshHistory;
+
   async function run([name,entry,panel,action],signal,report,confirmed){
+    const who=account;
     const guard=()=>signal.throwIfAborted();
     const wait=async(ms=600)=>{await new Promise(r=>setTimeout(r,ms));guard();};
     const key=x=>[x.n.parent?.name,x.n.name,x.h].join('/');
@@ -182,6 +236,12 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
           if(remaining<=0)return '고급 모집 목표 충족';
           if(x.h!=='onAdvancedFreeRecruitClick'||data.freeAdvancedRecruitCount!==1)return '무료 모집 없음 · 모집권 소모 보류';
         }
+        const record=x.h==='onBtnGetFreeReward'?'매일 보급':x.h==='onClickGetFreeGift'?'특별 패키지':
+          name==='장식 세트'?(x.h==='onGetFreeTokenClick'?'장식 세트 토큰':'장식 세트 증정'):name;
+        const restricted=limited.has(record)||record.startsWith('장식 세트')||record==='특별 패키지';
+        const prior=readRecord(record,who);
+        if((restricted&&prior)||prior?.status==='pending')continue;
+        if((restricted||name==='고급 모집')&&!saveRecord(record,'pending',who))return '계정 이력 기록 실패 · 실행 보류';
         report(x.n.name+'/'+x.h+' 확인 중');
         click(x);await wait(900);
         const overlay=single(nodes(env).filter(n=>n.name==='rewardOutPanel'));
@@ -197,6 +257,8 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
           break;
         }
         confirmed();count++;
+        saveRecord(record,'done',who);
+        if(history.open)refreshHistory();
         if(/DailySupply|onBtnGetFreeReward/i.test(x.h))supplyUntil=Date.now()+60000;
         if(/모집|VIP|골드/.test(name))return '수령 확인';
       }
@@ -206,9 +268,11 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
   }
   function make(def){
     const name=def[0];
-    let controller,next=0,day=-1;
+    let controller,next=0,day=-1,lastAccount;
     const s={enabled:false,idle:true,count:0,unconfirmed:0,message:'대기'};
-    return {name,timeout:360000,needed:()=>day!==clock()||Date.now()>=next,
+    return {name,timeout:360000,holdOnUnconfirmed:limited.has(name)||name==='고급 모집',
+      needed:()=>!((limited.has(name)&&readRecord(name))||readRecord(name)?.status==='pending')&&
+        (lastAccount!==account||day!==clock()||Date.now()>=next),
       state:()=>({...s}),off(reason='중지'){controller?.abort();s.enabled=false;s.message=reason;},
       async on({sequential=false}={}){
         if(s.enabled)return;
@@ -218,7 +282,13 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         const report=m=>{if(!signal.aborted)s.message=m;};
         const start=s.count;
         try{
-          report(await run(def,signal,report,()=>s.count++));
+          if(!sequential)await identify(signal,report);
+          signal.throwIfAborted();
+          const previous=readRecord(name);
+          if((limited.has(name)||name==='고급 모집'||name==='장식 세트')&&!account)report('계정 미확인 · 실행 보류');
+          else if(previous?.status==='pending')report('이전 실행 결과 미확인 · 중복 방지');
+          else if(limited.has(name)&&previous)report('오늘 처리 완료 · 중복 방지');
+          else report(await run(def,signal,report,()=>s.count++));
         }catch(e){report(e.message);}
         if(signal.aborted)return;
         try{
@@ -249,22 +319,22 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         if(!closeName&&!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
         }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
         if(signal.aborted)return;
-        day=clock();
-        next=s.count>start&&/모집|VIP|골드/.test(name)?Infinity:Date.now()+300000;
+        lastAccount=account;day=clock();
+        next=s.count>start&&limited.has(name)?Infinity:Date.now()+300000;
         s.idle=true;s.enabled=sequential;
       }};
   }
   const extras=definitions.map(make);
   let managed=false, due=0;
-  const adapter={name:radar.name,timeout:600000,needed:()=>Date.now()>=due,
+  const adapter={name:radar.name,holdOnUnconfirmed:true,timeout:600000,needed:()=>Date.now()>=due,
     on(){managed=true;radar.on();},
     off(reason){managed=false;due=Date.now()+300000;if(radar.state().enabled)radar.off(reason);},
-    state(){const s=radar.state();return {...s,enabled:managed||s.enabled,idle:!s.enabled,count:managed?s.count:0,unconfirmed:managed&&!s.enabled?s.unconfirmed:0};}};
+    state(){const s=radar.state();return {...s,enabled:managed||s.enabled,idle:!s.enabled,count:managed?s.count:0,failed:managed&&!s.enabled&&!/수행할 임무 없음 · 레이더 종료$/.test(s.message),unconfirmed:managed&&!s.enabled?s.unconfirmed:0};}};
   tasks.splice(3,0,adapter);
   tasks.splice(tasks.length-2,1,...extras);
   for(const t of tasks)option(t.name,!extras.includes(t)||['정기 이벤트','한정 이벤트','일일 보상','패키지 상점','VIP 상자'].includes(t.name));
   option('길드지원',true);
-  return {stop(reason){for(const t of [...extras,rewards])if(t.state().enabled)t.off(reason);},selected:name=>options[name]?.checked,extras:[...extras,rewards],
+  return {identify,stop(reason){for(const t of [...extras,rewards])if(t.state().enabled)t.off(reason);},selected:name=>options[name]?.checked,extras:[...extras,rewards],
     rows:[...extras,rewards].map((task,i)=>[task.name,task.name,task,'daily'+i]),
     trace};
 }

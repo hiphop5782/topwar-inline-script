@@ -1183,7 +1183,7 @@ export function createGatherFacility(env = globalThis) {
           n.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>e.handler==='onClick'));
         const preview=sample();
         const tooLate=remaining()<=(preview.travel??0)+5;
-        if(quick.length!==1||tooLate||armed()||(preview.collect>0&&preview.collect<=remaining())){
+        if(quick.length!==1||tooLate||armed()||!(Number.isFinite(preview.collect)&&preview.collect>remaining())){
           return skip(quick.length!==1?'빈 편성 · 빠른 편성 버튼 미확인':'빠른 편성 예상 채집 시간 부족 또는 미확인');
         }
         report('빈 편성 · 오딘 채집 병력 자동 편성 중');

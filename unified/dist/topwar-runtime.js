@@ -75564,7 +75564,7 @@ function createGatherFacility(env = globalThis) {
           n.getComponent?.(env.cc.Button)?.clickEvents?.some(e=>e.handler==='onClick'));
         const preview=sample();
         const tooLate=remaining()<=(preview.travel??0)+5;
-        if(quick.length!==1||tooLate||armed()||(preview.collect>0&&preview.collect<=remaining())){
+        if(quick.length!==1||tooLate||armed()||!(Number.isFinite(preview.collect)&&preview.collect>remaining())){
           return skip(quick.length!==1?'빈 편성 · 빠른 편성 버튼 미확인':'빠른 편성 예상 채집 시간 부족 또는 미확인');
         }
         report('빈 편성 · 오딘 채집 병력 자동 편성 중');
@@ -78130,14 +78130,37 @@ function createService(tasks, busy, clock = globalThis, survey) {
   let controller, pending, ready, once;
   let timer = null, current, index, due, started, baseline, selected;
   let message = '대기', results = {};
+  const retryAt = new Map();
+  let generation=0, waitingSince=null, runError=null;
   function stop(reason = '직접 중지') {
     if (timer !== null) clock.clearInterval(timer);
     timer = null;
-    controller?.abort();
+    generation++; pending=null; controller?.abort();
     const task = current;
     current = null;
     message = reason;
     if (task?.state().enabled) task.off(reason);
+  }
+  function advance(now, status, failed=false, uncertain=false) {
+    const task=current;
+    generation++;
+    current=null;
+    runError=null;
+    waitingSince=null;
+    if(task){
+      const result=results[task.name]??={confirmed:0,unconfirmed:0};
+      if(failed){
+        const hold=uncertain&&task.holdOnUnconfirmed;
+        retryAt.set(task,hold?Infinity:now+300000);
+        status += hold?' · 재실행 보류':' · 5분 뒤 재점검';
+      }
+      result.status=status;
+      try { task.off(status); } catch(e) { result.status+=' · 중지 실패 '+e.message; }
+    }
+    index=(index+1)%selected.length;
+    if(once&&!index)return stop(status);
+    due=now+(index?750:30000);
+    message=index?'다음 작업 준비':'점검 완료';
   }
   function tick() {
     if (timer === null) return;
@@ -78145,11 +78168,12 @@ function createService(tasks, busy, clock = globalThis, survey) {
       if (pending) return;
       const now = clock.Date.now();
       if (busy() || tasks.some(t => t !== current && t.state().enabled)) {
-        if (current) stop('다른 작업 감지');
+        if (current) advance(now,'다른 작업 감지',true,true);
         else message = '다른 작업 종료 대기';
         return;
       }
       if (!ready) {
+        if(now<due)return;
         const { signal } = controller;
         message = '현재 계정 조사 중';
         pending = Promise.resolve().then(() => survey(signal, text => {
@@ -78160,49 +78184,63 @@ function createService(tasks, busy, clock = globalThis, survey) {
           message = selected.length ? '계정 조사 완료 · 작업 준비' : '계정 조사 완료 · 상태 확인 중';
           due = clock.Date.now() + 1000;
         }).catch(error => {
-          if (!signal.aborted) stop('계정 조사 실패 · ' + error.message);
-        }).finally(() => { pending = null; });
+          if (!signal.aborted) {message='계정 조사 실패 · '+error.message; if(once)stop(message);else due=clock.Date.now()+30000;}
+        }).finally(() => { if(!signal.aborted)pending = null; });
         return;
       }
       if (!selected.length) {message='다음 점검 대기';return;}
       if (!current) {
         if (now < due) { message = '다음 점검 대기'; return; }
         let skipped=0;
-        while(selected[index].needed?.()===false){
+        while((retryAt.get(selected[index])||0)>now||selected[index].needed?.()===false){
+          waitingSince=null;
           index=(index+1)%selected.length;
           if(once&&!index)return stop('점검 완료');
           if(++skipped===selected.length||!index){due=now+30000;message='다음 점검 대기';return;}
         }
-        if(selected[index].state().loading){message='보상 목록 조회 종료 대기';return;}
+        if(selected[index].state().loading){
+          waitingSince??=now;
+          message='보상 목록 조회 종료 대기';
+          if(now-waitingSince>=30000){
+            const task=selected[index];
+            retryAt.set(task,now+300000);
+            results[task.name]={confirmed:0,unconfirmed:0,status:'목록 조회 지연 · 5분 뒤 재점검'};
+            advance(now,'목록 조회 지연');
+          }
+          return;
+        }
+        waitingSince=null;
         current = selected[index];
         baseline = current.state();
         delete results[current.name];
         started = now;
-        current.on({sequential:true});
+        const id=++generation;
+        Promise.resolve(current.on({sequential:true})).catch(e=>{
+          if(id===generation)runError=e?.message||'실행 실패';
+        });
       }
       const s = current.state();
       message = current.name + ' · ' + s.message;
       if(current.name==='지도먹기' && s.count>baseline.count+(results[current.name]?.confirmed||0))started=now;
       const result = results[current.name] = {
-        confirmed: s.count - baseline.count, unconfirmed: s.unconfirmed - baseline.unconfirmed,
+        confirmed: Math.max(0,(s.count||0)-(baseline.count||0)), unconfirmed: Math.max(0,(s.unconfirmed||0)-(baseline.unconfirmed||0)),
         status: s.message
       };
-      if (!s.enabled || result.unconfirmed) return stop(message);
-      if (now - started >= (current.timeout ?? 120000)) return stop(message + ' · 시간 초과');
+      if (runError || !s.enabled || result.unconfirmed || s.failed)
+        return advance(now,runError||s.message||'실행 중단',true,!!result.unconfirmed);
+      if (now-started >= (current.timeout??120000))return advance(now,message+' · 시간 초과',true,true);
       if (!s.idle || s.waiting) return;
-      result.status = s.message || '점검 완료';
-      current.off(result.status);
-      current = null;
-      index = (index + 1) % selected.length;
-      if (once && index === 0) return stop(result.status);
-      due = now + (index ? 500 : 30000);
-      message = index ? '다음 작업 준비' : '점검 완료';
-    } catch (error) { stop('오류 · ' + error.message); }
+      advance(now,s.message||'점검 완료');
+    } catch (error) {
+      if(current)advance(clock.Date.now(),'오류 · '+error.message,true,true);
+      else stop('오류 · '+error.message);
+    }
   }
   return {
     start(names = [], {runOnce = false} = {}) {
       if (timer !== null) return;
       once = runOnce;
+      retryAt.clear();waitingSince=null;runError=null;
       selected = tasks.filter(t => names.includes(t.name));
       ready = !survey;
       controller = new AbortController();
@@ -78212,7 +78250,7 @@ function createService(tasks, busy, clock = globalThis, survey) {
       tick();
     },
     stop,
-    state: () => ({ enabled: timer !== null, selected:timer===null?[]:selected.map(t=>t.name), active: current?.name, message, results: structuredClone(results) })
+    state: () => ({ enabled: timer !== null, selected:timer===null?[]:selected.map(t=>t.name), canHelp:timer!==null&&ready&&!pending&&!current&&!busy()&&!tasks.some(t=>t.state().enabled), active: current?.name, message, results: structuredClone(results) })
   };
 }
 
@@ -79201,8 +79239,61 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     ['골드 수확',/^btnGoldHarvester$/i,/^GoldHarvesterPanel$/i,/^onFreeQuickHarvestClick$/i],
     ['일일 보상',/^icon$/,/^(?:DailyTask|TaskDaily|Task)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetDailyReward|GetDailyBox|GetAllReward|GetTaskReward)(?:Click)?$/i]
   ];
-  let supplyUntil=0;
+  let account='', supplyUntil=0;
+  const limited=new Set(['VIP 상자','일반 모집','스킬 모집','골드 수확','장바구니']);
+  const period=(name,day=clock())=>name.startsWith('장식 세트')?Math.floor((day+3)/7):day;
+  const keyFor=(name,who=account)=>'tw:auto:v1:'+who+':'+name;
+  function readRecord(name,who=account){
+    if(!who)return null;
+    try{
+      const data=JSON.parse(env.localStorage.getItem(keyFor(name,who)));
+      if(data?.period===period(name))return data;
+    }catch{}
+    return null;
+  }
+  function saveRecord(name,status,who=account){
+    if(!who)return false;
+    const now=Date.now(),previous=readRecord(name,who);
+    const row={period:period(name),at:now,status,count:(previous?.count||0)+(status==='done'?1:0)};
+    try{
+      env.localStorage.setItem(keyFor(name,who),JSON.stringify(row));
+      return true;
+    }catch{return false;}
+  }
+  async function identify(signal,report){
+    account='';supplyUntil=0;
+    report('수행 이력 · 내 프로필 확인');
+    const nav=env.TOPWAR_NAV;
+    let data;
+    try{
+      if(!nav?.closeOwnProfile)return;
+      try{data=await inspectProfile(env,nav,signal);}
+      finally{
+        if(!signal.aborted&&nav.findProfileRoot?.())await nav.closeOwnProfile();
+      }
+      signal.throwIfAborted();
+      const a=data?.account;
+      if(/^\d+$/.test(a?.uid)&&/^\d+$/.test(a?.server))account=a.server+':'+a.uid;
+    }catch(e){signal.throwIfAborted();report('계정 식별 실패 · '+e.message);}
+    supplyUntil=(readRecord('매일 보급')?.at||0)+60000;
+    if(history.open)refreshHistory();
+    if(!account)report('계정 미확인 · 횟수 제한 작업 보류');
+  }
+  const history=document.createElement('details'),header=document.createElement('summary'),body=document.createElement('div');
+  header.textContent='계정별 수행 이력 · 한국시간 01시 초기화';
+  history.append(header,body);container.append(history);
+  function refreshHistory(){
+    const names=[...limited,'고급 모집','매일 보급','특별 패키지','장식 세트 토큰','장식 세트 증정','한정 이벤트','정기 이벤트','일일 보상'];
+    body.style.whiteSpace='pre-line';
+    body.textContent=account?['S'+account,...names.map(name=>{
+      const row=readRecord(name);
+      return name+' · '+(row?(row.status==='pending'?'결과 확인 필요':row.count+'건 확인'):'기록 없음');
+    })].join('\n'):'계정 미확인';
+  }
+  history.ontoggle=refreshHistory;
+
   async function run([name,entry,panel,action],signal,report,confirmed){
+    const who=account;
     const guard=()=>signal.throwIfAborted();
     const wait=async(ms=600)=>{await new Promise(r=>setTimeout(r,ms));guard();};
     const key=x=>[x.n.parent?.name,x.n.name,x.h].join('/');
@@ -79332,6 +79423,12 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
           if(remaining<=0)return '고급 모집 목표 충족';
           if(x.h!=='onAdvancedFreeRecruitClick'||data.freeAdvancedRecruitCount!==1)return '무료 모집 없음 · 모집권 소모 보류';
         }
+        const record=x.h==='onBtnGetFreeReward'?'매일 보급':x.h==='onClickGetFreeGift'?'특별 패키지':
+          name==='장식 세트'?(x.h==='onGetFreeTokenClick'?'장식 세트 토큰':'장식 세트 증정'):name;
+        const restricted=limited.has(record)||record.startsWith('장식 세트')||record==='특별 패키지';
+        const prior=readRecord(record,who);
+        if((restricted&&prior)||prior?.status==='pending')continue;
+        if((restricted||name==='고급 모집')&&!saveRecord(record,'pending',who))return '계정 이력 기록 실패 · 실행 보류';
         report(x.n.name+'/'+x.h+' 확인 중');
         click(x);await wait(900);
         const overlay=single(nodes(env).filter(n=>n.name==='rewardOutPanel'));
@@ -79347,6 +79444,8 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
           break;
         }
         confirmed();count++;
+        saveRecord(record,'done',who);
+        if(history.open)refreshHistory();
         if(/DailySupply|onBtnGetFreeReward/i.test(x.h))supplyUntil=Date.now()+60000;
         if(/모집|VIP|골드/.test(name))return '수령 확인';
       }
@@ -79356,9 +79455,11 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
   }
   function make(def){
     const name=def[0];
-    let controller,next=0,day=-1;
+    let controller,next=0,day=-1,lastAccount;
     const s={enabled:false,idle:true,count:0,unconfirmed:0,message:'대기'};
-    return {name,timeout:360000,needed:()=>day!==clock()||Date.now()>=next,
+    return {name,timeout:360000,holdOnUnconfirmed:limited.has(name)||name==='고급 모집',
+      needed:()=>!((limited.has(name)&&readRecord(name))||readRecord(name)?.status==='pending')&&
+        (lastAccount!==account||day!==clock()||Date.now()>=next),
       state:()=>({...s}),off(reason='중지'){controller?.abort();s.enabled=false;s.message=reason;},
       async on({sequential=false}={}){
         if(s.enabled)return;
@@ -79368,7 +79469,13 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         const report=m=>{if(!signal.aborted)s.message=m;};
         const start=s.count;
         try{
-          report(await run(def,signal,report,()=>s.count++));
+          if(!sequential)await identify(signal,report);
+          signal.throwIfAborted();
+          const previous=readRecord(name);
+          if((limited.has(name)||name==='고급 모집'||name==='장식 세트')&&!account)report('계정 미확인 · 실행 보류');
+          else if(previous?.status==='pending')report('이전 실행 결과 미확인 · 중복 방지');
+          else if(limited.has(name)&&previous)report('오늘 처리 완료 · 중복 방지');
+          else report(await run(def,signal,report,()=>s.count++));
         }catch(e){report(e.message);}
         if(signal.aborted)return;
         try{
@@ -79399,22 +79506,22 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         if(!closeName&&!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
         }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
         if(signal.aborted)return;
-        day=clock();
-        next=s.count>start&&/모집|VIP|골드/.test(name)?Infinity:Date.now()+300000;
+        lastAccount=account;day=clock();
+        next=s.count>start&&limited.has(name)?Infinity:Date.now()+300000;
         s.idle=true;s.enabled=sequential;
       }};
   }
   const extras=definitions.map(make);
   let managed=false, due=0;
-  const adapter={name:radar.name,timeout:600000,needed:()=>Date.now()>=due,
+  const adapter={name:radar.name,holdOnUnconfirmed:true,timeout:600000,needed:()=>Date.now()>=due,
     on(){managed=true;radar.on();},
     off(reason){managed=false;due=Date.now()+300000;if(radar.state().enabled)radar.off(reason);},
-    state(){const s=radar.state();return {...s,enabled:managed||s.enabled,idle:!s.enabled,count:managed?s.count:0,unconfirmed:managed&&!s.enabled?s.unconfirmed:0};}};
+    state(){const s=radar.state();return {...s,enabled:managed||s.enabled,idle:!s.enabled,count:managed?s.count:0,failed:managed&&!s.enabled&&!/수행할 임무 없음 · 레이더 종료$/.test(s.message),unconfirmed:managed&&!s.enabled?s.unconfirmed:0};}};
   tasks.splice(3,0,adapter);
   tasks.splice(tasks.length-2,1,...extras);
   for(const t of tasks)option(t.name,!extras.includes(t)||['정기 이벤트','한정 이벤트','일일 보상','패키지 상점','VIP 상자'].includes(t.name));
   option('길드지원',true);
-  return {stop(reason){for(const t of [...extras,rewards])if(t.state().enabled)t.off(reason);},selected:name=>options[name]?.checked,extras:[...extras,rewards],
+  return {identify,stop(reason){for(const t of [...extras,rewards])if(t.state().enabled)t.off(reason);},selected:name=>options[name]?.checked,extras:[...extras,rewards],
     rows:[...extras,rewards].map((task,i)=>[task.name,task.name,task,'daily'+i]),
     trace};
 }
@@ -79467,7 +79574,7 @@ function servicePanel(rewardTask) {
         signal.throwIfAborted();
         sessionRole = role;
         try {
-          await monitor.survey(signal, report, true);
+          await monitor.survey(signal, report, true); await daily.identify(signal,report);
         } finally {
           if (root.isConnected) showSnapshot();
         }
@@ -79849,7 +79956,7 @@ function servicePanel(rewardTask) {
     refresh();
     const id = setInterval(() => {
       if (root.isConnected) {
-        refresh(guildHelp.scan(!recall.state().running && helpEnabled() && (api.state().enabled ? !api.state().active && api.state().message==='다음 점검 대기' : !controls.slice(3).some(c=>c.task.state().enabled))));
+        refresh(guildHelp.scan(!recall.state().running && helpEnabled() && (api.state().enabled ? api.state().canHelp : !controls.slice(3).some(c=>c.task.state().enabled))));
         if (!root.hidden && progress.open && character.open && copy.disabled) showSnapshot();
       } else {
         clearInterval(id);
