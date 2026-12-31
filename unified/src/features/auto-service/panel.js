@@ -116,7 +116,7 @@ export function servicePanel(rewardTask) {
     ['지도',tasks[0].name,world.controls[0],'titanMapToggle'],
     ['상자',tasks[1].name,world.controls[1],'giftBoxToggle'],
     ['광맥',vein.name,world.controls[2],'veinToggle'],
-    ['채집','채집',{state:()=>({enabled:facilities.state().running}),on:()=>facilities.start(),off:()=>facilities.stop()},'run'],
+    ['채집','채집',{state: () => { const {running,message}=facilities.state(); return {enabled:running,message}; },on:()=>facilities.start(),off:()=>facilities.stop()},'run'],
     ['레이더',radarTask.name,radarTask,'radarToggle'],...daily.rows
   ].map(([name,serviceName,task,key])=>{
     const toggle=smallButton(key);
