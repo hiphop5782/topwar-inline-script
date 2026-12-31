@@ -75888,7 +75888,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.63", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.64", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79364,6 +79364,8 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     const groups=new Map();
     if(name==='금융센터'||name==='패키지 상점'){
       for(const id of name==='금융센터'?['SUPPLY_GIFT']:['SUPPLY_GIFT','PREFERENTIAL_GIFT']){
+        if(id==='PREFERENTIAL_GIFT'&&readRecord('특별 패키지'))continue;
+        if(id==='SUPPLY_GIFT'&&Date.now()<supplyUntil)continue;
         const node=single(nodes(env,root).filter(n=>n.parent?.name==='toggleContainer'&&n.name===id&&n.getComponent?.('GiftShopToggleCellComponent')));
         if(!node||!marked(id))continue;
         tabs.push([id,{toggleComponent:node.getComponent(env.cc.Toggle)}]);
@@ -79419,12 +79421,15 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
           const event=data.activeEvent;
           const target=event?.type==='militarySupply'?15:event?.type==='heroRecruit'?30:0;
           const progress=event?.advancedRecruitCount;
-          const remaining=Math.max(2-data.todayAdvancedRecruitCount,target&&Number.isInteger(progress)?target-progress:0);
+          if(data.todayAdvancedRecruitCount<0||target&&(!Number.isInteger(progress)||progress<0))return '이벤트 진행도 미확인 · 보류';
+          const remaining=Math.max(2-data.todayAdvancedRecruitCount,target?target-progress:0);
+          report('고급 모집 · 오늘 '+data.todayAdvancedRecruitCount+'/2'+(target?' · 이벤트 '+progress+'/'+target:'')+' · 남은 '+Math.max(remaining,0)+'회');
           if(remaining<=0)return '고급 모집 목표 충족';
-          if(x.h!=='onAdvancedFreeRecruitClick'||data.freeAdvancedRecruitCount!==1)return '무료 모집 없음 · 모집권 소모 보류';
+          if(x.h!=='onAdvancedFreeRecruitClick'||data.freeAdvancedRecruitCount!==1)return '목표까지 '+remaining+'회 · 무료 모집 없음 · 모집권 소모 보류';
         }
         const record=x.h==='onBtnGetFreeReward'?'매일 보급':x.h==='onClickGetFreeGift'?'특별 패키지':
           name==='장식 세트'?(x.h==='onGetFreeTokenClick'?'장식 세트 토큰':'장식 세트 증정'):name;
+        const actionPeriod=period(record);
         const restricted=limited.has(record)||record.startsWith('장식 세트')||record==='특별 패키지';
         const prior=readRecord(record,who);
         if((restricted&&prior)||prior?.status==='pending')continue;
@@ -79444,7 +79449,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
           break;
         }
         confirmed();count++;
-        saveRecord(record,'done',who);
+        if(period(record)===actionPeriod)saveRecord(record,'done',who);
         if(history.open)refreshHistory();
         if(/DailySupply|onBtnGetFreeReward/i.test(x.h))supplyUntil=Date.now()+60000;
         if(/모집|VIP|골드/.test(name))return '수령 확인';
@@ -79465,7 +79470,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         if(s.enabled)return;
         controller=new AbortController();
         const {signal}=controller;
-        Object.assign(s,{enabled:true,idle:false,message:'확인 중'});
+        Object.assign(s,{enabled:true,idle:false,failed:false,message:'확인 중'});
         const report=m=>{if(!signal.aborted)s.message=m;};
         const start=s.count;
         try{
@@ -79476,7 +79481,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
           else if(previous?.status==='pending')report('이전 실행 결과 미확인 · 중복 방지');
           else if(limited.has(name)&&previous)report('오늘 처리 완료 · 중복 방지');
           else report(await run(def,signal,report,()=>s.count++));
-        }catch(e){report(e.message);}
+        }catch(e){if(!signal.aborted)s.failed=true;report(e.message);}
         if(signal.aborted)return;
         try{
           const closeName={'한정 이벤트':'prefabActivityNew','정기 이벤트':'prefabActivityNew','패키지 상점':'prefabGiftShop','금융센터':'prefabGiftShop','VIP 상자':'VipMainPanel','일일 보상':'prefabQuestPanel'}[name];
@@ -79507,11 +79512,23 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
         if(signal.aborted)return;
         lastAccount=account;day=clock();
-        next=s.count>start&&limited.has(name)?Infinity:Date.now()+300000;
+        next=s.count>start&&limited.has(name)&&readRecord(name)?.status==='done'?Infinity:Date.now()+300000;
         s.idle=true;s.enabled=sequential;
       }};
   }
   const extras=definitions.map(make);
+  const gather=tasks.find(t=>t.name==='채집');
+  if(gather){
+    const previous=gather.needed;
+    gather.needed=()=>{
+      if(previous?.()===false)return false;
+      const ui=single(nodes(env).flatMap(n=>n._components||[]).filter(c=>
+        c.myMarchLabel&&Array.isArray(c.cells)&&env.cc.js.getClassName(c)==='NWorldMapUIMyMarchComponent'));
+      const ratio=String(ui?.myMarchLabel?.string||'').replace(/<[^>]*>/g,'').match(/(\d+)\s*\/\s*(\d+)/);
+      // Keep the existing one-march reserve. Unknown ratios are checked again by the task.
+      return !ratio||!Number(ratio[2])||Number(ratio[2])-Number(ratio[1])>1;
+    };
+  }
   let managed=false, due=0;
   const adapter={name:radar.name,holdOnUnconfirmed:true,timeout:600000,needed:()=>Date.now()>=due,
     on(){managed=true;radar.on();},
