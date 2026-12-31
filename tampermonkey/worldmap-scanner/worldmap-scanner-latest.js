@@ -1681,108 +1681,54 @@
      * WORLD_MINIMAP -> WORLD_MAP
      * ============================================================ */
 
-    async function worldMinimapToWorldMap(
-        options = {}
-    ) {
-
-        const current =
-            detect();
-
-
-        if (
-            current.state ===
-            STATE.WORLD_MAP
-        ) {
-
-            return {
-
-                ok: true,
-
-                alreadyThere:
-                    true
-            };
+    async function worldMinimapToWorldMap(options = {}) {
+        const deadline = Date.now() + Number(options.timeout ?? 10000);
+        let previous = null, readySince = 0, nextTry = 0, attempts = 0;
+        let click = null, reason = '미니맵 준비 대기', stable = 0;
+        while (Date.now() < deadline) {
+            if (disposed || options.signal?.aborted) return { ok:false, reason:'이동 중지' };
+            const state = detect().state;
+            if (state === STATE.WORLD_MAP) {
+                if (++stable >= 2) return {ok:true, alreadyThere:!attempts, attempts, click,
+                    verified:{ok:true,state}};
+                await sleep(150);
+                continue;
+            }
+            stable = 0;
+            if (state !== STATE.WORLD_MINIMAP) {
+                if (!attempts) return {ok:false, reason:'미니맵 화면 변경',state};
+                previous = null;
+                await sleep(200);
+                continue;
+            }
+            const candidates = [];
+            // Dialog wrappers can change or be recycled. Only use the live minimap.
+            walk(scene(), root => {
+                if (root.name !== 'NWorldMinimap3D' || !isActive(root)) return;
+                walk(root, node => {
+                    if (node.name !== 'worldmapBtn' || !isActive(node)) return;
+                    const b = node.getComponent?.(cc.Button);
+                    if (b?.enabled === false || b?.enabledInHierarchy === false || b?.interactable === false) return;
+                    if (!b?.clickEvents?.some(e => e.handler && e.handler !== 'playSound') &&
+                        !node.hasEventListener?.('click')) return;
+                    candidates.push(node);
+                });
+            });
+            const target = candidates.length === 1 ? candidates[0] : null;
+            if (target !== previous) {
+                previous = target;
+                readySince = Date.now();
+            }
+            if (!target) reason = candidates.length ? '월드맵 버튼 중복' : '월드맵 버튼 활성화 대기';
+            else if (Date.now() - readySince >= 400 && Date.now() >= nextTry && attempts < 3) {
+                attempts++;
+                click = triggerButton(target);
+                reason = click.ok ? '서버 목록 표시 대기' : '월드맵 버튼 실행 실패';
+                nextTry = Date.now() + 2500;
+            }
+            await sleep(200);
         }
-
-
-        if (
-            current.state !==
-            STATE.WORLD_MINIMAP
-        ) {
-
-            return {
-
-                ok: false,
-
-                reason:
-                    '현재 상태가 WORLD_MINIMAP이 아님',
-
-                current
-            };
-        }
-
-
-        const button =
-            findDirectPath(
-                PATH.WORLD_MAP
-            );
-
-
-        if (
-            !button ||
-            !isActive(
-                button
-            )
-        ) {
-
-            return {
-
-                ok: false,
-
-                reason:
-                    'worldmapBtn을 찾지 못함'
-            };
-        }
-
-
-        const click =
-            triggerButton(
-                button
-            );
-
-
-        if (
-            !click.ok
-        ) {
-
-            return {
-
-                ok: false,
-
-                click
-            };
-        }
-
-
-        const verified =
-            await waitForState(
-                STATE.WORLD_MAP,
-                {
-                    timeout:
-                        options.timeout ??
-                        10000
-                }
-            );
-
-
-        return {
-
-            ok:
-                verified.ok,
-
-            click,
-
-            verified
-        };
+        return {ok:false,reason,attempts,click,verified:{ok:false,state:detect().state}};
     }
 
 
