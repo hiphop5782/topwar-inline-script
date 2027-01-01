@@ -75995,7 +75995,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.73", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.74", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79401,7 +79401,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
   async function identify(signal,report){
     account='';supplyUntil=0;
     report('수행 이력 · 내 프로필 확인');
-    const nav=env.TOPWAR_NAV;
+    const nav=[env.TOPWAR_NAV,env.TOPWAR_CHARACTER_NAV].find(n=>typeof n?.inspectAccountBasicInfo==='function')||env.TOPWAR_NAV;
     let data;
     try{
       if(!nav?.closeOwnProfile&&!nav?.inspectAccountBasicInfo)throw Error('프로필 조회 기능 없음');
@@ -79723,7 +79723,9 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         if(prior?.status==='pending')return record+' 이전 실행 결과 미확인 · 중복 방지';
         if(restricted&&prior)continue;
         if(name==='장식 세트'&&record==='장식 세트 증정'&&readRecord('장식 세트 토큰',who)?.status!=='done')return '장식 세트 토큰 수령 확인 필요';
-        if((restricted||name==='고급 모집')&&!saveRecord(record,'pending',who))return '계정 이력 기록 실패 · 실행 보류';
+        if(isVip&&!who){
+          if(!dot(x.n.parent))return 'VIP 상자 · 계정 미확인 및 수령 표시 없음';
+        }else if((restricted||name==='고급 모집')&&!saveRecord(record,'pending',who))return '계정 이력 기록 실패 · 실행 보류';
         report(x.n.name+'/'+x.h+' 확인 중');
         click(x);await wait(900);
         if(isVip){
@@ -79784,7 +79786,11 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
           if(!sequential&&name!=='길드 과학 기부')await identify(signal,report);
           signal.throwIfAborted();
           const previous=readRecord(name);
-          if((limited.has(name)||name==='고급 모집'||name==='장식 세트')&&!account)throw Error('계정 미확인 · 실행 보류');
+          if(name==='VIP 상자'&&!account){
+            report('VIP 상자 · 게임 내 수령 표시 확인');
+            report(await run(def,signal,report,()=>s.count++));
+          }
+          else if((limited.has(name)||name==='고급 모집'||name==='장식 세트')&&!account)throw Error('계정 미확인 · 실행 보류');
           else if(previous?.status==='pending')report('이전 실행 결과 미확인 · 중복 방지');
           else if(limited.has(name)&&previous)report('오늘 처리 완료 · 중복 방지');
           else report(await run(def,signal,report,()=>s.count++));

@@ -230,3 +230,28 @@ for(const mode of ['delayed','disabled','mixed','duplicate','unchanged'])test('V
   await job.on();
   assert.ok(clicked<=1);
 });
+
+for(const mode of ['marked','unmarked','character'])test('VIP profile failure '+mode,async t=>{
+  const {env,add,scene,task,calls}=setup(t);
+  env.TOPWAR_NAV={closeSalePanelByName:async()=>{scene.length=0;}};
+  if(mode==='character')env.TOPWAR_CHARACTER_NAV={inspectAccountBasicInfo:async()=>({account:{uid:'123',server:100}})};
+  const vip=add('vipNode',add('vipNode',add('topnode1')));
+  vip._components.push({type:'vipNode'},{type:'MainGuideDelegate'});
+  vip.hasEventListener=h=>h==='touchend';
+  let opened=false;
+  vip.emit=()=>{
+    opened=true;
+    const parent=add('rewardNode',add('VipMainPanel'));
+    if(mode==='marked')add('redPoint',parent);
+    const btn=add('btnReward',parent,'onRewardClick',()=>{btn.button.interactable=false;});
+  };
+  const job=task('VIP 상자');
+  await job.on();
+  assert.ok(opened,job.state().message);
+  assert.deepEqual(calls,mode==='unmarked'?[]:['onRewardClick']);
+  if(mode!=='character'){
+    const cart=task('장바구니');
+    await cart.on();
+    assert.match(cart.state().message,/계정 미확인/);
+  }
+});
