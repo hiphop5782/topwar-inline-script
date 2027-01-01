@@ -38,7 +38,7 @@ test('guild tech via guild menu with no labels, free donation only',async t=>{
   const job=task('길드 과학 기부');
   await job.on();
   assert.equal(job.state().count,1);
-  assert.deepEqual(calls,['BASE','openGuild','onClick','onFreeDonateClick']);
+  assert.deepEqual(calls,['openGuild','onClick','onFreeDonateClick']);
 });
 test('copy captures the failing scene even after the screen changes',async t=>{
   const {add,task,env,daily,scene}=setup(t);
@@ -63,10 +63,12 @@ for(const [name,entrance,panel,h] of [
   ['스킬 모집','btnHeroRecruit','HeroRecruitPanel','onSkillFreeRecruitClick'],
   ['골드 수확','btnGoldHarvester','GoldHarvesterPanel','onFreeQuickHarvestClick']
 ])test(name+' waits for entry and action without label text',async t=>{
-  const {add,calls,task,tick}=setup(t);
+  const {add,calls,task,tick,env,scene}=setup(t);
+  const anywhere=['길드 과학 기부','VIP 상자','장바구니'].includes(name);
+  env.TOPWAR_NAV.closeSalePanelByName=async()=>{scene.length=0;};
   let entered=false,root;
   tick(()=>{
-    if(!entered&&calls.includes('BASE')){
+    if(!entered&&(anywhere||calls.includes('BASE'))){
       entered=true;
       add(entrance,null,'onClick',()=>{root=add(panel);});
     }else if(root&&!root.children.length){
@@ -78,7 +80,7 @@ for(const [name,entrance,panel,h] of [
   const job=task(name);
   await job.on();
   assert.equal(job.state().count,1,job.state().message);
-  assert.deepEqual(calls,['BASE','onClick',h,...(name==='VIP 상자'?['WORLD']:[])]);
+  assert.deepEqual(calls,[...(anywhere?[]:['BASE']),'onClick',h]);
   if(name==='장바구니'){await job.on();assert.equal(job.state().count,1);}
 });
 test('unknown exchange cost is held',async t=>{
@@ -86,6 +88,36 @@ test('unknown exchange cost is held',async t=>{
   add('exchange',add('ShopPanel'),'onQuickExchangeClick',()=>assert.fail());
   const job=task('장바구니');await job.on();
   assert.equal(job.state().failed,true);assert.deepEqual(calls,[]);
+});
+for(const name of ['길드 과학 기부','VIP 상자','장바구니'])test(name+' never relocates on missing entry',async t=>{
+  const {task,calls,env}=setup(t);
+  env.TOPWAR_NAV.detect=()=>({state:'WORLD'});
+  await task(name).on();
+  assert.deepEqual(calls,[]);
+});
+test('daily quest menu, delayed recruitment link and skill tab without text',async t=>{
+  const {add,task,calls}=setup(t);
+  add('DailyQuestNode')._components.push({type:'DailyQuestNodeComponent',showDailyQuest(){
+    add('route',null,'openHeroRecruitPanel',()=>{
+      const panel=add('RecruitPanel');
+      const t=add('tabSkillRecruit',panel);
+      t.toggle={checkEvents:[{handler:'onRecruitTabChange'}],check(){
+        this.isChecked=true;
+        const btn=add('free',panel,'onSkillFreeRecruitClick',()=>{btn.button.interactable=false;});
+      }};
+    });
+  }});
+  await task('스킬 모집').on();
+  assert.deepEqual(calls,['BASE','openHeroRecruitPanel','onSkillFreeRecruitClick']);
+});
+test('unknown building never jumps and keeps purpose diagnostic',async t=>{
+  const {add,task,daily,env}=setup(t);
+  let text='';
+  env.navigator={clipboard:{writeText:async v=>{text=v;}}};
+  add('cell')._components.push({type:'openBuildingViewCell',_nowData:{purpose:28},jumpClick(){assert.fail();}});
+  await task('골드 수확').on();
+  await daily.errorControl(()=>'', 'test')[0].onclick();
+  assert.match(text,/purpose=28/);
 });
 test('no click for duplicate buttons with different node names',async t=>{
   const {add,task,calls}=setup(t),root=add('RecruitPanel');
