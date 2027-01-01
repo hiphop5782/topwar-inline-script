@@ -8393,8 +8393,6 @@ function inspectCurrentProfileItems() {
   }
   window[INSTALL_KEY] = true;
 
-  const OriginalWebSocket = window.WebSocket;
-  const originalSend = OriginalWebSocket?.prototype?.send;
 
   const state = {
     version: VERSION,
@@ -10257,6 +10255,7 @@ function inspectCurrentProfileItems() {
   }
 
 
+
   const earlySocket = window.__TOPWAR_EARLY_SOCKET_V1__;
   if (earlySocket) {
     earlySocket.adopt({
@@ -10276,29 +10275,7 @@ function inspectCurrentProfileItems() {
       }
     });
   } else {
-  if (OriginalWebSocket && originalSend) {
-    OriginalWebSocket.prototype.send = function (data) {
-      attachSocket(this);
-      const packet = parseOutgoingPacket(data);
-      if (packet) {
-        const record = { type: "WS_SEND", time: now(), url: this.url, packet };
-        pushLimited(state.recentOutgoing, record, 16);
-        if (state.debug.logOutgoing) console.log("[TopWar OUT]", packet);
-      }
-      return originalSend.call(this, data);
-    };
-
-    function HookedWebSocket(...args) {
-      const ws = new OriginalWebSocket(...args);
-      attachSocket(ws);
-      return ws;
-    }
-
-    HookedWebSocket.prototype = OriginalWebSocket.prototype;
-    for (const k of ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]) Object.defineProperty(HookedWebSocket, k, { value: OriginalWebSocket[k] });
-    window.WebSocket = HookedWebSocket;
-  }
-
+    throw new Error("먼저 TopWar All-in-One Loader를 실행하세요.");
   }
 
   function isValidMapController(c) {
@@ -74516,7 +74493,7 @@ function createGatherFacility(env = globalThis) {
       try { value = check(); } catch (error) { message = error.message + ' · 다시 확인 중'; }
       if (value) return value;
       if (now() >= nextNotice) {
-        if(managed||reason==='채집 화면 닫기 실패')throw Object.assign(Error(reason),{facilityBlocked:true});
+        if(managed||reason==='채집 화면 닫기 실패'||reason==='빠른 편성 후 병력 미확인'||reason==='빠른 출정 결과 미확인'||reason==='오딘 파견 미확인')throw Object.assign(Error(reason),{facilityBlocked:true});
         message = reason + ' · 계속 대기 중';
         if (retry) { safe(); await retry(); }
         nextNotice = now() + timeout;
@@ -75445,8 +75422,9 @@ function createGatherFacility(env = globalThis) {
     }
     if(!selected&&!existingDefense){
       env.TOPWAR_FACILITY_901?.note(diagnostic);
-      if(managed){managed.report(managed.reason=diagnostic);await dismiss(popup);return true;}
-      throw Object.assign(Error(diagnostic),{facilityBlocked:true});
+      message=lastSkip=diagnostic;
+      if(managed)managed.report(managed.reason=diagnostic);
+      await dismiss(popup);return true;
     }
     const tile=popup._tileInfo??popup.tileInfo??popup._tileEntity;
     if(Number(tile?.type??tile?.pointType)!==24||Number(tile.tileX)!==target.x||
@@ -75530,8 +75508,9 @@ function createGatherFacility(env = globalThis) {
       const report=text=>{message=text;managed?.report(text);};
       const skip=async reason=>{
         report(reason);
-        if(!managed)throw Object.assign(Error(reason),{facilityBlocked:true});
-        managed.reason=reason;
+        guard();
+        lastSkip=reason;
+        if(managed)managed.reason=reason;
         await dismiss(panel);return true;
       };
       await wait(400);
@@ -75698,11 +75677,13 @@ function createGatherFacility(env = globalThis) {
     }
     return null;
   }
+  let lastSkip = "";
   const learnedTypes = new Map();
   async function fillAvailable(free,offset,report,worldReady){
     ownSkipped.clear();
     fullSkipped=shortSkipped=0;
     const used=new Set(),limit=availableMarches(free);
+    lastSkip='';
     const sent=()=>results.length-offset;
     while(sent()<limit){
       safe();
@@ -75719,7 +75700,7 @@ function createGatherFacility(env = globalThis) {
       }
     }
     const estimated=results.slice(offset).filter(r=>r.collect==null).length;
-    return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(ownSkipped.size?' · 내 채집 중 '+ownSkipped.size+'곳 제외':'')+(fullSkipped?' · 만석 '+fullSkipped+'곳 제외':'')+(shortSkipped?' · 정원 부족 '+shortSkipped+'곳 제외':'')+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||'추가 파견 가능 시설 미확인'):'');
+    return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(ownSkipped.size?' · 내 채집 중 '+ownSkipped.size+'곳 제외':'')+(fullSkipped?' · 만석 '+fullSkipped+'곳 제외':'')+(shortSkipped?' · 정원 부족 '+shortSkipped+'곳 제외':'')+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||lastSkip||'추가 파견 가능 시설 미확인'):'');
   }
   async function run() {
     safe();
@@ -75733,8 +75714,8 @@ function createGatherFacility(env = globalThis) {
     if(profession.role!=='MM'){
       const world=await env.TOPWAR_NAV.goto('WORLD',{timeout:15000});safe();
       if(!world?.ok)throw Error('CE 월드맵 진입 실패');
-      const free=marches();
-      if(!availableMarches(free))return message=free.used>=free.max?'빈 대열 없음':reserveMessage;
+      const free=await until(()=>marches(),'일반 대열 목록 로딩',5000);
+      if(!availableMarches(free))return message=(free.used>=free.max?'빈 대열 없음':reserveMessage)+' · 사용 '+free.used+'/'+free.max;
       return fillAvailable(free,results.length,text=>{message=text;managed?.report(text);},true);
     }
     const since = now() - 1000;
@@ -75873,7 +75854,7 @@ function createGatherFacility(env = globalThis) {
     fillOdin(signal,report){return this.runManaged(signal,report);},
     start() {
       if (running) return job;
-      running = true; cancelled = false; rejected.clear(); retryAfter.clear(); listRetriedTypes.clear(); results = []; profession = null; facilityList = null;
+      message='채집 준비 중'; running = true; cancelled = false; rejected.clear(); retryAfter.clear(); listRetriedTypes.clear(); results = []; profession = null; facilityList = null;
       job = (async () => {
         while (!cancelled) {
           try { await run(); return; }
@@ -75888,7 +75869,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.64", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.65", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79653,7 +79634,7 @@ function servicePanel(rewardTask) {
       ["지도", tasks[0].name, world.controls[0], "titanMapToggle"],
       ["상자", tasks[1].name, world.controls[1], "giftBoxToggle"],
       ["광맥", vein.name,world.controls[2],'veinToggle'],
-      ["채집", "채집", { state: () => ({ enabled: facilities.state().running }), on: () => facilities.start(), off: () => facilities.stop() }, "run"],
+      ["채집", "채집", { state: () => { const {running,message}=facilities.state(); return {enabled:running,message}; }, on: () => facilities.start(), off: () => facilities.stop() }, "run"],
       ["레이더", radarTask.name, radarTask, "radarToggle"],...daily.rows
     ].map(([name, serviceName, task, key]) => {
       const toggle = smallButton(key);
