@@ -472,8 +472,8 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
       const ui=single(nodes(env).flatMap(n=>n._components||[]).filter(c=>
         c.myMarchLabel&&Array.isArray(c.cells)&&env.cc.js.getClassName(c)==='NWorldMapUIMyMarchComponent'));
       const ratio=String(ui?.myMarchLabel?.string||'').replace(/<[^>]*>/g,'').match(/(\d+)\s*\/\s*(\d+)/);
-      // Keep the existing one-march reserve. Unknown ratios are checked again by the task.
-      return !ratio||!Number(ratio[2])||Number(ratio[2])-Number(ratio[1])>1;
+      // Unknown ratios are checked again by the task.
+      return !ratio||!Number(ratio[2])||Number(ratio[2])>Number(ratio[1]);
     };
   }
   let managed=false, due=0;

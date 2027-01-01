@@ -74510,12 +74510,12 @@ function createGatherFacility(env = globalThis) {
     if (ids.size !== Number(match[1])) throw Error('내 출정 대열 목록 로딩 중 · 잠시 후 다시 실행해 주세요');
     return { used: Number(match[1]), max: Number(match[2]), ids, cells };
   }
-  // Only regular march slots count. Keep one free for manual use.
-  const availableMarches=q=>Math.max(0,q.max-q.used-1);
-  const reserveMessage='일반 대열 1개 확보 · 추가 파견 보류';
+  // Only regular march slots count. Use all available regular slots.
+  const availableMarches=q=>Math.max(0,q.max-q.used);
+  const fullMarchMessage='빈 대열 없음';
   function requireSlot(){
     safe();
-    if(!availableMarches(marches()))throw Object.assign(Error(reserveMessage),{facilityBlocked:true});
+    if(!availableMarches(marches()))throw Object.assign(Error(fullMarchMessage),{facilityBlocked:true});
   }
   function newMarch(before, target) {
     let current;
@@ -75701,7 +75701,7 @@ function createGatherFacility(env = globalThis) {
       safe();
       const current=marches();
       if(!availableMarches(current))break;
-      report('오딘 '+sent()+'/'+limit+'대열 파견 · 남은 '+availableMarches(current)+'대열 · 1개 확보 · 다음 시설 확인');
+      report('오딘 '+sent()+'/'+limit+'대열 파견 · 남은 '+availableMarches(current)+'대열 · 다음 시설 확인');
       const prev=used.size;
       if(!await runCE(used,worldReady))break;
       if(used.size<=prev)throw Error('시설 좌표 중복 · 추가 출정 중지');
@@ -75727,7 +75727,7 @@ function createGatherFacility(env = globalThis) {
       const world=await env.TOPWAR_NAV.goto('WORLD',{timeout:15000});safe();
       if(!world?.ok)throw Error('CE 월드맵 진입 실패');
       const free=await until(()=>marches(),'일반 대열 목록 로딩',5000);
-      if(!availableMarches(free))return message=(free.used>=free.max?'빈 대열 없음':reserveMessage)+' · 사용 '+free.used+'/'+free.max;
+      if(!availableMarches(free))return message=fullMarchMessage+' · 사용 '+free.used+'/'+free.max;
       return fillAvailable(free,results.length,text=>{message=text;managed?.report(text);},true);
     }
     const since = now() - 1000;
@@ -75736,7 +75736,7 @@ function createGatherFacility(env = globalThis) {
     const completed = new Set([...existing.keys(), ...results.filter(r => r.status === 'DISPATCH_CONFIRMED').map(r => r.type)]);
     for (const resource of RESOURCE_TYPES) if (existing.has(resource.type)) skipExisting(resource, existing.get(resource.type));
     if (existing.size === 3) { message = '시설 3종 확인 완료'; return; }
-    if(!availableMarches(marches()))return message=reserveMessage;
+    if(!availableMarches(marches()))return message=fullMarchMessage;
     const types = resourceTypeIndex(env, learnedTypes);
     const missingObserved = new Map();
     for (;;) {
@@ -75757,7 +75757,7 @@ function createGatherFacility(env = globalThis) {
           unknownChecked = true;
         }
         const queue = await until(() => marches(), '대열 정보 갱신 대기');
-        if (!availableMarches(queue)) return message=reserveMessage;
+        if (!availableMarches(queue)) return message=fullMarchMessage;
         safe(); message = '미보유 자원 후보 확인 ' + (index + 1) + '/' + targets.length;
         target.since = since;
         target.label = RESOURCE_TYPES.find(r => r.type === knownType)?.name;
@@ -75777,7 +75777,7 @@ function createGatherFacility(env = globalThis) {
           }
         } else await closePopup();
       }
-      if(completed.size<3 && !availableMarches(marches()))return message=reserveMessage;
+      if(completed.size<3 && !availableMarches(marches()))return message=fullMarchMessage;
       if (completed.size === 3 || results.some(r => r.status === 'DISPATCH_CONFIRMED' && !facilityList?.types.includes(r.type))) {
         for (;;) {
           const actual = await refreshOwnedFacilities(true);
@@ -75812,7 +75812,7 @@ function createGatherFacility(env = globalThis) {
             lost = true;
           }
           if (lost) { await closeFacilityList(); break; }
-          if (completed.size < 3 && !availableMarches(current) && !missingObserved.size) { await closeFacilityList(); return message=reserveMessage; }
+          if (completed.size < 3 && !availableMarches(current) && !missingObserved.size) { await closeFacilityList(); return message=fullMarchMessage; }
           if (completed.size < 3 && availableMarches(current)) {
             await wait(10000);
             break;
@@ -75881,7 +75881,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.69", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.70", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79652,8 +79652,8 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
       const ui=single(nodes(env).flatMap(n=>n._components||[]).filter(c=>
         c.myMarchLabel&&Array.isArray(c.cells)&&env.cc.js.getClassName(c)==='NWorldMapUIMyMarchComponent'));
       const ratio=String(ui?.myMarchLabel?.string||'').replace(/<[^>]*>/g,'').match(/(\d+)\s*\/\s*(\d+)/);
-      // Keep the existing one-march reserve. Unknown ratios are checked again by the task.
-      return !ratio||!Number(ratio[2])||Number(ratio[2])-Number(ratio[1])>1;
+      // Unknown ratios are checked again by the task.
+      return !ratio||!Number(ratio[2])||Number(ratio[2])>Number(ratio[1]);
     };
   }
   let managed=false, due=0;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ delayed=false, title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, lateDrop=false, noEstimate=false, estimate="01:05:00", instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ five=false, delayed=false, title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, lateDrop=false, noEstimate=false, estimate="01:05:00", instant=false, ambiguous = false, full = false } = {}) {
   let skipped=own==='march'?1:0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
@@ -36,7 +36,7 @@ function fixture({ delayed=false, title='전투 정예', own=false, scroll=false
     const record = { type: 'NAllianceRecordChatView' };
     record.node = node('record', [record], [cell.node]);
     if(multiple){
-      for(const x of (dated?[107,106,105,104]:[104,105,106,107])){
+      for(const x of (five?[104,105,106,107,108]:dated?[107,106,105,104]:[104,105,106,107])){
         const c={type:'AllianceRecordChatCell',_data:dated?{sendTime:(started-1000*x)/1000}:null};
         c.node=node('recordCell',[c,{...position,_targetX:x}],[label('오딘 채집 시설 건설 메시지')]);
         c.node.getBoundingBoxToWorld=()=>({y:(108-x)*80,height:80});
@@ -230,12 +230,12 @@ test('CE does not open chat or recall a march when the queue is full', async () 
   assert.match(f.api.state().message, /빈 대열 없음/);
 });
 
-test('integrated gathering reserves one of five slots and fills four with verified Odin marches only',async()=>{
-  const f=fixture({managed:true});
+test('integrated gathering fills all five slots with verified Odin marches only',async()=>{
+  const f=fixture({five:true,multiple:true,managed:true});
   await f.api.fillOdin(new AbortController().signal,()=>{});
-  assert.equal(f.dispatched(),4);
+  assert.equal(f.dispatched(),5);
   assert.equal(f.actions.includes('onClick'),false);
-  assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105,106,107]);
+  assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105,106,107,108]);
 });
 
 for(const instant of [false,true])test('empty Odin formation: quick button '+(instant?'dispatches immediately':'fills troops before StartFight'),async()=>{
@@ -380,16 +380,16 @@ test('no learning prompt when the smallest feasible formation exceeds capacity',
   assert.equal(f.dispatched(),0);
 });
 
-test('standalone defense continues after first deployment until all four queues are filled',async()=>{
+test('standalone defense continues after first deployment until all four available facilities are used',async()=>{
   const f=fixture({mode:'defense',multiple:true,free:500,sizes:Array(9).fill(38)});
   await f.api.start();
   assert.equal(f.dispatched(),4,f.api.state().message);
   assert.deepEqual(f.api.state().results.map(v=>v.x),[104,105,106,107]);
   assert.equal(f.actions.filter(a=>a==='onDefend').length,4);
-  assert.match(f.api.state().message,/4\/4대열/);
+  assert.match(f.api.state().message,/4\/5대열/);
 });
 test('standalone only takes the two remaining slots',async()=>{
-  const f=fixture({mode:'defense',multiple:true,occupied:2});
+  const f=fixture({mode:'defense',multiple:true,occupied:3});
   await f.api.start();assert.equal(f.dispatched(),2);assert.match(f.api.state().message,/2\/2대열/);
 });
 test('stop between facilities prevents second dispatch',async()=>{
@@ -399,7 +399,7 @@ test('stop between facilities prevents second dispatch',async()=>{
 });
 
 for(const managed of [false,true])test('skip full preview before station click and deploy at next Odin, managed='+managed,async()=>{
-  const f=fixture({mode:'defense',managed,preview:managed?'split':'inline',multiple:true,occupied:2});
+  const f=fixture({mode:'defense',managed,preview:managed?'split':'inline',multiple:true,occupied:3});
   if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
   assert.deepEqual(f.api.state().results.map(v=>v.x),[105,106]);
   assert.equal(f.actions.filter(a=>a==='onStationClick').length,2);
@@ -416,7 +416,7 @@ test('no station or defense click when all previews are full',async()=>{
 });
 
 for(const managed of [false,true])for(const lateShort of [true,false])test('24 free, minimum 87: skip and continue, late='+lateShort+' managed='+managed,async()=>{
-  const f=fixture({mode:'defense',multiple:true,occupied:2,preview:lateShort?false:'short',lateShort,managed});
+  const f=fixture({mode:'defense',multiple:true,occupied:3,preview:lateShort?false:'short',lateShort,managed});
   if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
   assert.deepEqual(f.api.state().results.map(r=>r.x),[105,106],f.api.state().message);
   assert.equal(f.actions.filter(a=>a==='onDefend').length,2);
@@ -426,20 +426,20 @@ for(const managed of [false,true])for(const lateShort of [true,false])test('24 f
 });
 
 for(const managed of [false,true])for(const own of ['return','march'])test('skip my existing Odin gathering '+own+' managed='+managed,async()=>{
- const f=fixture({mode:'defense',multiple:true,occupied:2,managed,own});
+ const f=fixture({mode:'defense',multiple:true,occupied:3,managed,own});
  if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
  assert.deepEqual(f.api.state().results.map(r=>r.x),[105,106],f.api.state().message);
  assert.equal(f.actions.includes('onReturnBtnClick'),false);
  assert.equal(f.actions.filter(x=>x==='skipOwn').length,own==='return'?1:0);
 });
 test('newest dated Odin messages win over reversed hierarchy and undated 901',async()=>{
- const f=fixture({mode:'defense',multiple:true,occupied:2,managed:true,dated:true});
+ const f=fixture({mode:'defense',multiple:true,occupied:3,managed:true,dated:true});
  await f.api.fillOdin(new AbortController().signal,()=>{});
  assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105]);
 });
 
 test('scroll to top and prefer highest visual row over newer 901 entries',async()=>{
- const f=fixture({mode:'defense',multiple:true,occupied:2,managed:true,scroll:true});
+ const f=fixture({mode:'defense',multiple:true,occupied:3,managed:true,scroll:true});
  await f.api.fillOdin(new AbortController().signal,()=>{});
  assert.deepEqual(f.api.state().results.map(r=>r.x),[104,105]);
 });
@@ -460,24 +460,24 @@ test('manual input cancels a pending gathering retry without waiting for timeout
   assert.equal(api.state().message,'manual');
 });
 
-test('survey CE once per session and leave the last free march alone',async()=>{
+test('survey CE once per session and use the last free march once',async()=>{
   const f=fixture({occupied:4,managed:true});
   const session=new AbortController();
   const role=await f.api.beginSession(session.signal,()=>{});
   assert.equal(role.role,'CE');
   for(let i=0;i<2;i++){
     const status=await f.api.runManaged(new AbortController().signal,()=>{},role);
-    assert.match(status,/전투정예.*1개 확보/);
+    assert.match(status,i===0?/1\/1대열/:/빈 대열 없음/);
   }
-  assert.deepEqual(f.actions,['BASE','WORLD','WORLD']);
-  assert.equal(f.dispatched(),0);
+  assert.equal(f.actions.filter(a=>a==='BASE').length,1);
+  assert.equal(f.dispatched(),1);
   session.abort();
   await f.api.beginSession(new AbortController().signal,()=>{});
   assert.equal(f.actions.filter(a=>a==='BASE').length,2);
 });
 
 for(const title of ['직업 선택','',null])test('unknown profession uses CE without retrying academy: '+title,async()=>{
-  const f=fixture({title,occupied:3,managed:true,mode:'defense'});
+  const f=fixture({title,occupied:4,managed:true,mode:'defense'});
   const session=new AbortController();
   const role=await f.api.beginSession(session.signal,()=>{});
   assert.equal(role.role,'UNKNOWN');
@@ -535,4 +535,11 @@ for(const estimate of ['00:30:00',''])test('after selecting troops, block short 
   assert.equal(f.actions.filter(a=>a==='onClick').length,1);
   assert.equal(f.dispatched(),0);
   assert.ok(!f.actions.includes('StartFight'));
+});
+
+test('standalone gathering uses last regular slot and stops at capacity',async()=>{
+  const f=fixture({mode:'defense',occupied:4,multiple:true});
+  await f.api.start();
+  assert.equal(f.dispatched(),1);
+  assert.equal(f.actions.filter(a=>a==='StartFight').length,1);
 });
