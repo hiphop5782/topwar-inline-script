@@ -74929,7 +74929,7 @@ function createGatherFacility(env = globalThis) {
       }
       previous='';
       if(now()-chatStarted<1800)return null;
-      return network[0]||((managed||used.size)?'EMPTY':null);
+      return network[0]||'EMPTY';
     }, '현재 시스템 목록에서 좌표가 하나로 확인되는 오딘 시설 메시지를 찾지 못했습니다');
     if(target==='EMPTY'){
       safe(); chat.closeClick();
@@ -75038,7 +75038,45 @@ function createGatherFacility(env = globalThis) {
         const goal=left();
         if(goal<=travel+5)fail('도착 전 시설 종료');
         // Keep enough troops to exceed the full facility timer, even at an exact tie.
-        if(collect<=goal)fail('채집 시간 부족 · 예상 '+collect+'초 / 시설 '+goal+'초');
+        if(collect<=goal){
+          const reason='채집 시간 부족 · 예상 '+collect+'초 / 시설 '+goal+'초';
+          const visited=new Set();
+          let selected=false;
+          for(let i=0;i<8;i++){
+            check();
+            const presets=controls().filter(({n,e})=>n.name==='normal'&&e.handler==='onPresetMarchBtnClick'&&
+              n.parent?.parent?.name==='presetList'&&/^[0-7]$/.test(n.parent.name)&&!visited.has(n.parent.name));
+            if(!presets.length)break;
+            const choice=presets[0],id=choice.n.parent.name;
+            visited.add(id);
+            if(presets.filter(x=>x.n.parent.name===id).length!==1)continue;
+            report('주둔 채집 · 저장 편성 '+(Number(id)+1)+' 확인');
+            press(choice);
+            await wait(1100);check();
+            const n=count(),t=timing();
+            if(Number(panel._PresetMarchNum)!==Number(id)||!Number.isInteger(n)||n<=0||n>cap||!bestFit([t],left()))continue;
+            await wait(350);check();
+            const again=timing();
+            if(count()===n&&again.collect===t.collect&&bestFit([again],left())){
+              fitted={troops:n,...again,left:left()};selected=true;break;
+            }
+          }
+          if(selected)break;
+          check();
+          if(newMarch(before,target))fail('새 행군 감지 · 중복 파견 방지');
+          const back=controls().filter(({n,e})=>n.name==='button'&&n.parent?.name==='Top'&&n.parent.parent===panel.node&&e.handler==='Back');
+          if(back.length===1){
+            press(back[0]);
+            for(let i=0;i<24&&read('BattleEmPanel');i++)await wait(150);
+            if(read('BattleEmPanel'))fail(reason+' · 편성창 닫기 미확인');
+          }else if(typeof panel.close==='function')await dismiss(panel);
+          else fail(reason+' · 뒤로가기 미확인');
+          safe();
+          lastSkip=reason;
+          if(managed)managed.reason=reason;
+          report(reason+' · 다음 시설 확인');
+          return true;
+        }
         const minimum=Math.floor(goal*troops/collect)+1;
         if(troops<minimum)fail('편성 부족 · '+troops+'명 / 목표 최소 '+minimum+'명');
         const noSmaller=(panel.getBattleParams()?.armyListNew||[]).filter(u=>+u.armyNum>0).every(u=>troops-Number(u.armyNum)<minimum);
@@ -75691,6 +75729,75 @@ function createGatherFacility(env = globalThis) {
   }
   let lastSkip = "";
   const learnedTypes = new Map();
+  async function fillWildOdin(used,remaining,report){
+    const server=Number(env.TOPWAR.range?.()?.k);
+    if(!(server>0)||typeof env.TOPWAR.objects!=='function'||read('BattleEmPanel'))return;
+    const stop=msg=>{throw Object.assign(Error(msg),{facilityBlocked:true});};
+    const rows=()=>env.TOPWAR.objects()||[];
+    const since=now()-120000;
+    const origin={serverId:server,x:0,y:0};
+    if(!nearbyCandidates(rows(),origin,since,now()).length)return;
+    const types=resourceTypeIndex(env,learnedTypes);
+    const candidates=()=>nearbyCandidates(rows(),origin,since,now()).filter(r=>
+      types.get(r.itemId)===20&&!used.has(position(r))&&Number.isInteger(r.x)&&Number.isInteger(r.y));
+    report('시설 후보 소진 · 빈 오딘 자원지 확인');
+    let sent=0;
+    for(let i=0;i<20&&sent<remaining;i++){
+      safe();
+      if(!availableMarches(marches())||Number(env.TOPWAR.range?.()?.k)!==server)break;
+      const list=candidates(),target=list[0];
+      if(!target)break;
+      used.add(position(target));
+      const popup=await open({...target,since,hasAlternative:list.length>1,label:'빈 오딘'});
+      const free=()=>resourcePopupMatches(popup,target,20)&&
+        nearbyCandidates(rows(),origin,since,now()).some(r=>r.resourceKey===target.resourceKey);
+      if(!free()){await closePopup();continue;}
+      const unique=(root,handler,arg,name)=>{
+        const matches=sceneNodes(env,root).filter(n=>{
+          const b=n.getComponent?.(env.cc.Button);
+          const events=b?.clickEvents?.filter(e=>!/^playSound$/i.test(e.handler));
+          return (!name||n.name===name)&&b?.enabled!==false&&b?.enabledInHierarchy!==false&&b?.interactable!==false&&events?.length===1&&
+            events[0].handler===handler&&(arg==null||String(events[0].customEventData)===arg);
+        });
+        return matches.length===1?matches[0]:null;
+      };
+      const gather=unique(popup.node,'onAttackBtnClick','0');
+      if(!gather){await closePopup();continue;}
+      const before=marches();
+      if(!availableMarches(before)||!free()){await closePopup();break;}
+      report('빈 오딘 '+target.x+','+target.y+' · 일반 채집 편성');
+      emitButton(gather,'onAttackBtnClick','0');
+      let panel;
+      for(let j=0;j<30&&!panel;j++){await wait(150);safe();panel=read('BattleEmPanel');}
+      if(!panel)stop('빈 오딘 · 편성창 미확인');
+      const guard=()=>{
+        safe();
+        if(read('BattleEmPanel')!==panel||isFacilityDeployment(env,panel)||facilityCostConfirmButtons(env).length||
+          Number(env.TOPWAR.range?.()?.k)!==server||!nearbyCandidates(rows(),origin,since,now()).some(r=>r.resourceKey===target.resourceKey))
+          stop('빈 오딘 · 대상 또는 편성 변경');
+      };
+      const armed=()=>panel.getBattleParams?.()?.armyListNew?.some(u=>Number(u.armyNum)>0);
+      await wait(600);guard();
+      if(!sceneNodes(env,panel.node).some(n=>n._components?.some(c=>env.cc.js.getClassName(c)==='MarchBattleTipsComponent')))
+        stop('빈 오딘 · 채집 편성 미확인');
+      if(!armed()){
+        const quick=unique(panel.node,'onClick',null,'quickArmyNode');
+        if(!quick)stop('빈 오딘 · 빠른 편성 미확인');
+        requireSlot();emitButton(quick,'onClick');
+        await wait(1100);safe();
+      }
+      if(read('BattleEmPanel')===panel&&!newMarch(before,target)){
+        guard();
+        if(!armed()||!panel.fightNode||unique(panel.node,'StartFight')!==panel.fightNode)stop('빈 오딘 · 병력 또는 출정 버튼 미확인');
+        requireSlot();emitButton(panel.fightNode,'StartFight');
+      }
+      let id;
+      for(let j=0;j<80&&!id;j++){await wait(180);safe();if(!read('BattleEmPanel'))id=newMarch(before,target);}
+      if(!id)stop('빈 오딘 · 파견 미확인 · 중복 출정 중지');
+      results.push({name:'빈 오딘',type:20,x:target.x,y:target.y,marchId:id,status:'DISPATCH_CONFIRMED',action:'GATHER',wild:true});
+      sent++;report('빈 오딘 '+sent+'대열 파견 확인');
+    }
+  }
   async function fillAvailable(free,offset,report,worldReady){
     ownSkipped.clear();
     fullSkipped=shortSkipped=0;
@@ -75703,7 +75810,13 @@ function createGatherFacility(env = globalThis) {
       if(!availableMarches(current))break;
       report('오딘 '+sent()+'/'+limit+'대열 파견 · 남은 '+availableMarches(current)+'대열 · 다음 시설 확인');
       const prev=used.size;
-      if(!await runCE(used,worldReady))break;
+      if(!await runCE(used,worldReady)){
+        if(!read('BattleEmPanel')&&!read('TLChatMainPrefab')&&availableMarches(marches())){
+          try{await fillWildOdin(used,limit-sent(),report);}
+          catch(error){throw Object.assign(error,{facilityBlocked:true});}
+        }
+        break;
+      }
       if(used.size<=prev)throw Error('시설 좌표 중복 · 추가 출정 중지');
       worldReady=false;
       if(sent()<limit){
@@ -75711,8 +75824,9 @@ function createGatherFacility(env = globalThis) {
         await wait(650);safe();
       }
     }
-    const estimated=results.slice(offset).filter(r=>r.collect==null).length;
-    return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(ownSkipped.size?' · 내 채집 중 '+ownSkipped.size+'곳 제외':'')+(fullSkipped?' · 만석 '+fullSkipped+'곳 제외':'')+(shortSkipped?' · 정원 부족 '+shortSkipped+'곳 제외':'')+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||lastSkip||'추가 파견 가능 시설 미확인'):'');
+    const estimated=results.slice(offset).filter(r=>!r.wild&&r.collect==null).length;
+    const wild=results.slice(offset).filter(r=>r.wild).length;
+    return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(wild?' · 일반 오딘 '+wild+'곳':'')+(ownSkipped.size?' · 내 채집 중 '+ownSkipped.size+'곳 제외':'')+(fullSkipped?' · 만석 '+fullSkipped+'곳 제외':'')+(shortSkipped?' · 정원 부족 '+shortSkipped+'곳 제외':'')+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||lastSkip||'추가 파견 가능 시설 미확인'):'');
   }
   async function run() {
     safe();
@@ -75881,7 +75995,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.71", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.72", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 

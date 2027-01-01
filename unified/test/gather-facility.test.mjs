@@ -198,10 +198,10 @@ for (const scenario of [
     const role=await api.beginSession(new AbortController().signal,()=>{});
     assert.equal(role.role,'MM');
     if(requireConfirm){
-      ui.cells=Array.from({length:4},(_,i)=>({_marchId:'old'+i}));
-      ui.myMarchLabel.string='4/5';
+      ui.cells=Array.from({length:5},(_,i)=>({_marchId:'old'+i}));
+      ui.myMarchLabel.string='5/5';
       const held=await api.runManaged(new AbortController().signal,()=>{},role);
-      assert.match(held,/기계전문가.*1개 확보/);
+      assert.match(held,/기계전문가.*빈 대열 없음/);
       assert.deepEqual(openedPositions,[]);
       return;
     }

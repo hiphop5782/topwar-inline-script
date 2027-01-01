@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGatherFacility } from '../src/features/gather-facility/runtime.js';
 
-function fixture({ five=false, delayed=false, title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, lateDrop=false, noEstimate=false, estimate="01:05:00", instant=false, ambiguous = false, full = false } = {}) {
+function fixture({ wild=null, preset=false, five=false, delayed=false, title='전투 정예', own=false, scroll=false, dated=false, lateShort=false,preview=false, occupied=0,stopAfterFirst=false,multiple=false, storage=new Map(), mode="", model="", shared=false, free=105, sizes=[15,15,15,15,15,15,15,15,0], frozen=false, managed=false, empty=false, lateDrop=false, noEstimate=false, estimate="01:05:00", instant=false, ambiguous = false, full = false } = {}) {
   let skipped=own==='march'?1:0;
   let api; const started = Date.now();
   let clock = started, jumped = false, panel, dispatched = 0, chat;
@@ -34,7 +34,7 @@ function fixture({ five=false, delayed=false, title='전투 정예', own=false, 
     const cell = { type: 'AllianceRecordChatCell' };
     cell.node = node('recordCell', [cell, position], [label('오딘 채집 시설 건설 메시지')]);
     const record = { type: 'NAllianceRecordChatView' };
-    record.node = node('record', [record], [cell.node]);
+    record.node = node('record', [record], wild?[]:[cell.node]);
     if(multiple){
       for(const x of (five?[104,105,106,107,108]:dated?[107,106,105,104]:[104,105,106,107])){
         const c={type:'AllianceRecordChatCell',_data:dated?{sendTime:(started-1000*x)/1000}:null};
@@ -63,6 +63,15 @@ function fixture({ five=false, delayed=false, title='전투 정예', own=false, 
       Component: { EventHandler: { emitEvents(events,evt) {
         const handler = events[0].handler; actions.push(handler);
         if (handler === 'onOpenChat') openChat();
+        else if(handler==='onAttackBtnClick'){
+          assert.equal(events[0].customEventData,'0');
+          remove(root.children.find(n=>n.name==='resource'));
+          panel={type:'BattleEmPanel',fightNode:button('fight','StartFight'),getBattleParams:()=>({armyListNew:[{armyNum:10}]})};
+          panel.node=node('BattlePanel',[panel,{type:'MarchBattleTipsComponent'}],[panel.fightNode]);root.children.push(panel.node);
+        }
+        else if(handler==='onPresetMarchBtnClick'){
+          panel._PresetMarchNum=2;panel.params={armyListNew:[{armyNum:140}]};panel.tips.collectTimeLabel.string='11:00:00';
+        }
         else if(handler==='onStationClick'&&mode==='defense'){
           remove(root.children.find(n=>n.name==='tower'));
           const r=node('DefensePanel',[],[label('3레벨 정제'),label('유닛 수량 '+(lateShort&&!skipped?2476:2500-free)+'/2500'),button('defend','onDefend','방어'),button('trash','kick','삭제')]);
@@ -129,11 +138,14 @@ function fixture({ five=false, delayed=false, title='전투 정예', own=false, 
               env.cc.Component.EventHandler.emitEvents([{handler:'onItemClick'}],{target:slots[index]});
             };
           }
+          if(preset){
+            const n=button('normal','onPresetMarchBtnClick');n.parent=node('2');n.parent.parent=node('presetList');panel.node.children.push(n);
+          }
           root.children.push(panel.node);
         }
         else if(handler==='quickGather'||(mode==='defense'&&handler==='onClick')){
           panel.params={armyListNew:sizes.map((armyNum,pos)=>({armyNum,pos:['nested','manual'].includes(model)?Math.floor(pos/3)*10+pos%3+1:pos}))};
-          if(delayed)panel.pending='12:00:00';else panel.tips.collectTimeLabel.string=sizes[0]===38?'34:12:00':'12:00:00';
+          if(preset)panel.tips.collectTimeLabel.string='04:54:13';else if(delayed)panel.pending='12:00:00';else panel.tips.collectTimeLabel.string=sizes[0]===38?'34:12:00':'12:00:00';
         }
         else if(handler==='onItemClick'){
           const slot=evt.target;
@@ -161,12 +173,22 @@ function fixture({ five=false, delayed=false, title='전투 정예', own=false, 
     TOPWAR_NAV: { goto: async state => { actions.push(state); return { ok: true }; } },
     TOPWAR: {
       range: () => ({ k: 123 }),
-      objects: () => { throw Error('CE must not scan MM resource candidates'); },
+      objects: () => wild?[{time:new Date(clock).toISOString(),c:901,serverId:123,x:104,y:105,pointType:4,
+        r:{itemId:wild==='oil'?506:1603,ownerId:wild==='taken'?77:0,amount:1000,expireTime:Math.floor(started/1000)+9000}}]:[],
       moveMapToStableUnified: async (x, y) => {
-        if(!managed)assert.equal(jumped, true); assert.equal(x, 104+skipped+((managed||multiple)?dispatched:0)); assert.equal(y, 105);
+        if(!managed&&!wild)assert.equal(jumped, true);
+        assert.equal(x, 104+skipped+((managed||multiple)?dispatched:0)); assert.equal(y, 105);
         return { ok: true, source: 'network901' };
       },
       clickCanvasCenter() {
+        if(wild){
+          const p={type:'NWorldResourcePopup',_tileInfo:{serverId:123,tileX:104,tileY:105,extData:{ownerId:wild==='late'?99:0}},
+            _resInfo:{type:20,amount:1000},nobodyPopNode:node('free'),close(){remove(p.node)}};
+          const gather=button('gather','onAttackBtnClick'),build=button('build','onAttackBtnClick');
+          gather._components[0].clickEvents[0].customEventData='0';
+          build._components[0].clickEvents[0].customEventData='1';
+          p.node=node('resource',[p],[p.nobodyPopNode,build,gather]);root.children.push(p.node);return;
+        }
         const popup = { type: 'TowerPopup',_cfg:{produce_type:20},timeLeftLabel:{string:(lateShort||preview==='short')&&!skipped?'08:40:00':mode==='defense'?'10:00:30':'01:00:00'}, ownerDialogFrame: {},
           _tileInfo: { type: 24, tileX: 104+skipped+((managed||multiple)?dispatched:0), tileY: 105, serverId: 123 } };
         const btn=button('gather', 'onGather', mode==='late'?'채집하기':'채집');
@@ -220,7 +242,7 @@ test('ambiguous system-message coordinates cannot trigger a dispatch', async () 
   const f = fixture({ ambiguous: true }); await f.api.start();
   assert.equal(f.dispatched(), 0);
   assert.equal(f.api.state().running, false);
-  assert.match(f.api.state().message, /사용자 중지/);
+  assert.equal(f.actions.includes('StartFight'),false);
 });
 
 test('CE does not open chat or recall a march when the queue is full', async () => {
@@ -542,4 +564,18 @@ test('standalone gathering uses last regular slot and stops at capacity',async()
   await f.api.start();
   assert.equal(f.dispatched(),1);
   assert.equal(f.actions.filter(a=>a==='StartFight').length,1);
+});
+
+for(const wild of ['empty','late','taken','oil'])test('empty facility list: '+wild,async()=>{
+  const f=fixture({wild,occupied:4});
+  await f.api.start();
+  assert.equal(f.dispatched(),wild==='empty'?1:0,f.api.state().message);
+  assert.equal(f.actions.includes('onAttackBtnClick'),wild==='empty');
+  if(wild==='empty')assert.equal(f.api.state().results[0].wild,true);
+});
+test('142 free slots: replace insufficient quick formation with longer preset',async()=>{
+  const f=fixture({mode:'defense',preset:true,free:142,occupied:4});
+  await f.api.start();
+  assert.equal(f.dispatched(),1,f.api.state().message);
+  assert.equal(f.api.state().results[0].troops,140);
 });
