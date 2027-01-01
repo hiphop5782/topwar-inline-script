@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { installDaily } from '../src/features/auto-service/daily.js';
+
+function setup(t) {
+  const el=()=>({style:{},append(){}});
+  const doc=globalThis.document, timer=globalThis.setTimeout;
+  globalThis.document={createElement:el};
+  let later=()=>{};
+  globalThis.setTimeout=fn=>{later();fn();};
+  t.after(()=>{globalThis.document=doc;globalThis.setTimeout=timer;});
+  const scene=[],calls=[],store=new Map();
+  const env={localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+    cc:{Button:'button',Toggle:'toggle',Sprite:'sprite',js:{getClassName:c=>c.type},
+      Component:{EventHandler:{emitEvents(items,e){calls.push(items[0].handler);e.target.go();}}}},
+    TOPWAR_NAV:{inspectAccountBasicInfo:async()=>({account:{uid:'123',server:'S 100'}}),
+      detect:()=>({state:'WORLD'}),goto:async state=>{calls.push(state);if(state==='WORLD')scene.length=0;return {ok:true}}}};
+  function add(name,parent,handler,go){
+    const n={name,parent,go,children:[],_components:[],activeInHierarchy:true,getComponent(type){return this[type]}};
+    if(handler)n.button={clickEvents:[{handler}]};
+    (parent?.children||scene).push(n);
+    return n;
+  }
+  const walk=n=>[n,...n.children.flatMap(walk)];
+  const daily=installDaily(env,(_,root)=>root?walk(root):scene.flatMap(walk),[],{}, {},el());
+  const task=name=>daily.extras.find(x=>x.name===name);
+  return {add,task,calls,env,scene,tick:f=>later=f};
+}
+
+for(const [name,entrance,panel,h] of [
+  ['길드 과학 기부','btnGuildTech','GuildTechPanel','onFreeDonateClick'],
+  ['VIP 상자','btnVIP','VipMainPanel','onRewardClick'],
+  ['장바구니','btnShop','ShopPanel','onFreeQuickExchangeClick'],
+  ['일반 모집','btnRecruit','RecruitPanel','onNormalFreeRecruitClick'],
+  ['스킬 모집','btnHeroRecruit','HeroRecruitPanel','onSkillFreeRecruitClick'],
+  ['골드 수확','btnGoldHarvester','GoldHarvesterPanel','onFreeQuickHarvestClick']
+])test(name+' waits for entry and action without label text',async t=>{
+  const {add,calls,task,tick}=setup(t);
+  let entered=false,root;
+  tick(()=>{
+    if(!entered&&calls.includes('BASE')){
+      entered=true;
+      add(entrance,null,'onClick',()=>{root=add(panel);});
+    }else if(root&&!root.children.length){
+      const parent=name==='VIP 상자'?add('rewardNode',root):root;
+      if(parent!==root)add('redDot',parent);
+      const btn=add('btnReward',parent,h,()=>{btn.button.interactable=false});
+    }
+  });
+  const job=task(name);
+  await job.on();
+  assert.equal(job.state().count,1,job.state().message);
+  assert.deepEqual(calls,['BASE','onClick',h,...(name==='VIP 상자'?['WORLD']:[])]);
+  if(name==='장바구니'){await job.on();assert.equal(job.state().count,1);}
+});
+test('unknown exchange cost is held',async t=>{
+  const {add,task,calls}=setup(t);
+  add('exchange',add('ShopPanel'),'onQuickExchangeClick',()=>assert.fail());
+  const job=task('장바구니');await job.on();
+  assert.equal(job.state().failed,true);assert.deepEqual(calls,[]);
+});
+test('no click for duplicate buttons with different node names',async t=>{
+  const {add,task,calls}=setup(t),root=add('RecruitPanel');
+  for(const key of ['first','second'])add(key,root,'onSkillFreeRecruitClick',()=>assert.fail());
+  const job=task('스킬 모집');await job.on();
+  assert.equal(job.state().failed,true);assert.deepEqual(calls,[]);
+});
+test('cancellation during entrance wait stops navigation',async t=>{
+  const {task,tick,calls}=setup(t),job=task('골드 수확');
+  tick(()=>job.off());await job.on();
+  assert.equal(job.state().enabled,false);assert.deepEqual(calls,[]);
+});
+test('decoration token before gift',async t=>{
+  const {add,task,calls}=setup(t),root=add('DecorationSetShopPanel');
+  for(const h of ['onFreeGiftClick','onGetFreeTokenClick']){
+    const b=add('claim',root,h,()=>{b.button.interactable=false});
+  }
+  await task('장식 세트').on();
+  assert.deepEqual(calls,['onGetFreeTokenClick','onFreeGiftClick']);
+});
+test('advanced free counts, not ticket or hero event',async t=>{
+  const {add,task,calls}=setup(t),root=add('RecruitPanel');
+  const data={todayAdvancedRecruitCount:0,freeAdvancedRecruitCount:4,activeEvent:{type:'heroRecruit'}};
+  root._components.push({type:'RecruitPanel',_data:data});
+  add('ticket',root,'onAdvancedTicketRecruitClick',()=>assert.fail());
+  add('free',root,'onAdvancedFreeRecruitClick',()=>{data.todayAdvancedRecruitCount++;data.freeAdvancedRecruitCount--;});
+  await task('고급 모집').on();
+  assert.equal(calls.length,2);assert.equal(data.todayAdvancedRecruitCount,2);
+});
+test('package handles late dot',async t=>{
+  const {add,task,tick,calls}=setup(t),root=add('prefabGiftShop');
+  root.GiftShopComponent={};
+  const tab=add('SUPPLY_GIFT',add('toggleContainer',root));
+  tab.GiftShopToggleCellComponent={};tab.toggle={node:tab,isChecked:true};
+  const view=add('SUPPLY_GIFT',add('viewParentNode',root));
+  const b=add('btnGetFreeReward',add('nodeTop',view),'onBtnGetFreeReward',()=>{b.button.interactable=false});
+  let ticks=0;tick(()=>{if(++ticks===3)add('redPoint',tab)});
+  await task('패키지 상점').on();assert.deepEqual(calls,['onBtnGetFreeReward','WORLD']);
+});

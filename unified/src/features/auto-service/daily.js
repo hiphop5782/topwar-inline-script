@@ -26,14 +26,16 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
       if(!b&&!t&&!events.length&&!/vip|shop|mall|quest|recruit|daily|gold|gift|activity|panel/i.test(n.name+' '+components.join(' ')))continue;
       lines.push(path+' '+components.join(',')+' '+(t?'T':'')+events.join(',')+(n.hasEventListener?.('click')?' *':''));
     }
-    diagnostic.textContent=[...new Set(lines)].slice(0,320).join('\n');
+    const priority=/vip|shop|mall|recruit|guild|alliance|tech|pack|gold|harvest|decor|gift|draw|science|summon|exchange|donate|token|reward/i;
+    const sorted=[...new Set(lines)].sort((a,b)=>Number(priority.test(b))-Number(priority.test(a)));
+    diagnostic.textContent=sorted.slice(0,320).concat([...trace].map(([name,value])=>name+' · '+value)).join('\n');
   };
   container.append(settings,inspect,diagnostic);
   function buttons(root){
     const cc=env.cc;
     return nodes(env,root).flatMap(n=>{
       const b=n.getComponent?.(cc.Button), events=b?.clickEvents;
-      if(!b||b.enabled===false||b.interactable===false||b.enabledInHierarchy===false||events?.length!==1)return [];
+      if(!b||b.enabled===false||b.interactable===false||b.enabledInHierarchy===false||events?.length!==1||!events[0]?.handler)return [];
       return [{n,b,h:events[0].handler||''}];
     });
   }
@@ -43,7 +45,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     ['길드 과학 기부',/^(?:btnAllianceTech|btnGuildTech)$/i,/^(?:Alliance|Guild)TechPanel$/i,/^on(?:Click)?FreeDonate(?:Click)?$/i],
     ['VIP 상자',/^(?:btnVIP|vipBtn|IconVIP)$/i,/^VIP(?:Main)?Panel$/i,/^on(?:Click)?(?:DailyGift|DailyBox|GetDailyReward)(?:Click)?$/i],
     ['금융센터',/^(?:btnShop|btnMall|IconMall)$/i,/^(?:Shop|Mall|Store|FinanceCenter)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetDailySupply|GetFreeReward|GetFreeGift)(?:Click)?$/i],
-    ['장바구니',/^(?:btnShop|btnMall|IconMall)$/i,/^(?:Shop|Mall|Store|FinanceCenter)(?:Main)?Panel$/i,/^onQuickExchangeClick$/i],
+    ['장바구니',/^(?:btnShop|btnMall|IconMall)$/i,/^(?:Shop|Mall|Store|FinanceCenter)(?:Main)?Panel$/i,/^on(?:Free)?QuickExchangeClick$/],
     ['장식 세트',/^btnDecorationShop$/i,/^DecorationSetShopPanel$/i,/^on(?:GetFreeToken|FreeGift)Click$/i],
     ['패키지 상점',/^giftShopNodeNew$/i,/^(?:GiftShop|Package|GiftPack|Recharge)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetFreeGift|GetFreeReward|GetDailySupply|GetFreeDiamond|GetFreeBox)(?:Click)?$/i],
     ['한정 이벤트',/^IconActivityFestival$/i,/^(?:Activity|LimitedActivity)Component$/,/^(?:onClickGetAllReward|onGetAllRewardClick|onGetFreeRewardClick|onClickFreeGift)$/i],
@@ -79,14 +81,15 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     const nav=env.TOPWAR_NAV;
     let data;
     try{
-      if(!nav?.closeOwnProfile)return;
+      if(!nav?.closeOwnProfile&&!nav?.inspectAccountBasicInfo)throw Error('프로필 조회 기능 없음');
       try{data=await inspectProfile(env,nav,signal);}
       finally{
-        if(!signal.aborted&&nav.findProfileRoot?.())await nav.closeOwnProfile();
+        if(!signal.aborted&&nav.findProfileRoot?.()&&nav.closeOwnProfile)await nav.closeOwnProfile();
       }
       signal.throwIfAborted();
       const a=data?.account;
-      if(/^\d+$/.test(a?.uid)&&/^\d+$/.test(a?.server))account=a.server+':'+a.uid;
+      const server=String(a?.server??'').trim().match(/^S?\s*([1-9]\d*)$/i)?.[1];
+      if(/^[1-9]\d*$/.test(a?.uid)&&server)account=server+':'+a.uid;
     }catch(e){signal.throwIfAborted();report('계정 식별 실패 · '+e.message);}
     supplyUntil=(readRecord('매일 보급')?.at||0)+60000;
     if(history.open)refreshHistory();
@@ -110,6 +113,14 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     const guard=()=>signal.throwIfAborted();
     const wait=async(ms=600)=>{await new Promise(r=>setTimeout(r,ms));guard();};
     const key=x=>[x.n.parent?.name,x.n.name,x.h].join('/');
+    trace.delete(name);
+    const recordFailure=(reason,scope)=>{
+      const rows=buttons(scope).filter(x=>scope||/vip|shop|mall|recruit|guild|alliance|task|tech|activity|pack|gold|harvest|decor|gift|draw|science|summon/i.test(key(x)));
+      const details=[...new Set(rows.map(key))].slice(0,28).join('\n');
+      trace.set(name,reason+'\n'+details);
+      diagnostic.textContent=name+' · '+trace.get(name);
+      throw Error(reason+' · 진단 확인');
+    };
     const direct={
       '패키지 상점':'giftShopNodeNew/giftShopNodeNew/openGiftShop',
       '금융센터':'giftShopNodeNew/giftShopNodeNew/openGiftShop',
@@ -135,6 +146,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         return false;
       }
       if(name==='VIP 상자')return k==='rewardNode/btnReward/onRewardClick'&&dot(x.n.parent);
+      if(name==='고급 모집')return x.h==='onAdvancedFreeRecruitClick';
       return action.test(x.h);
     };
     const click=x=>{
@@ -143,49 +155,68 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
       env.cc.Component.EventHandler.emitEvents(x.b.clickEvents,{target:x.n,currentTarget:x.n});
     };
     let root=find();
-    if(!root&&(direct[name]||name==='VIP 상자')&&nodes(env).some(n=>n.name==='MainGiftCenterPanel')){
+    if(!root&&nodes(env).some(n=>n.name==='MainGiftCenterPanel')){
       const dismiss=single(buttons().filter(x=>key(x)==='MainGiftCenterPanel/BtnBack/onCloseClick'));
       if(dismiss){click(dismiss);await wait();}
       else throw Error('시작 팝업 닫기 버튼 미확인');
       guard();
       if(nodes(env).some(n=>n.name==='MainGiftCenterPanel'))throw Error('시작 팝업 닫기 실패');
     }
-    if(!root&&name==='VIP 상자'){
-      const vip=single(nodes(env).filter(n=>n.name==='vipNode'&&n.parent?.name==='vipNode'&&n.getComponent?.('vipNode')));
-      const target=vip&&single(nodes(env,vip).filter(n=>n.hasEventListener?.('touchend')));
-      if(!target)return '입구 미확인 · VIP 터치 대상 없음';
-      guard();
-      target.emit('touchend',{target,currentTarget:target,stopPropagation(){}});
-      for(let i=0;i<10&&!root;i++){await wait(300);root=find();}
-      if(!root)return 'VIP 창 미확인';
-    }
     if(!root){
-      const entrance=()=>single(buttons().filter(x=>direct[name]?key(x)===direct[name]:entry.test(x.n.name)&&
-        (name==='일일 보상'?x.h==='showDailyQuest'&&x.n.parent?.name==='DailyQuestNode':/click|open|show/i.test(x.h))&&!/buy|pay|purchase|exchange|donate|draw|claim/i.test(x.h)));
+      const entrance=()=>{
+        const candidates=buttons().filter(x=>direct[name]?key(x)===direct[name]:
+          entry.test(x.n.name)&&/click|open|show/i.test(x.h)&&
+          !/buy|pay|purchase|exchange|donate|draw|claim|reward|free|cost|harvestnow|recruitnow/i.test(x.h));
+        if(candidates.length)return single(candidates);
+        if(name!=='VIP 상자')return null;
+        const vip=single(nodes(env).filter(n=>n.name==='vipNode'&&n.getComponent?.('vipNode')));
+        const touch=vip&&single(nodes(env,vip).filter(n=>n.hasEventListener?.('touchend')));
+        return touch?{touch}:null;
+      };
+      report(name+' · 입구 확인');
       let e=entrance();
-
-      if(!e)trace.set(name,buttons().filter(x=>/vip|shop|mall|recruit|task|tech|activity|pack|gold/i.test(x.n.name+x.h)).slice(0,20).map(x=>x.n.name+'/'+x.h).join('\n'));
-      if(!e)return '입구 미확인 · 화면 버튼 진단 필요';
-      click(e);
-      for(let i=0;i<12&&!root;i++){await wait(300);root=find();}
+      for(let i=0;i<5&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
+      if(!root&&!e&&env.TOPWAR_NAV?.goto&&env.TOPWAR_NAV.detect?.()?.state!=='BASE'){
+        report(name+' · 기지에서 입구 재확인');
+        guard();
+        const base=await env.TOPWAR_NAV.goto('BASE',{timeout:15000});
+        guard();
+        if(!base?.ok)recordFailure('기지 진입 미확인');
+        for(let i=0;i<12&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
+      }
+      if(!root&&!e)recordFailure('입구 미확인');
+      if(!root){
+        guard();
+        if(e.touch)e.touch.emit('touchend',{target:e.touch,currentTarget:e.touch,stopPropagation(){}});
+        else click(e);
+        for(let i=0;i<16&&!root;i++){await wait(300);root=find();}
+      }
     }
-    if(!root)return '화면 미확인 · 진단 필요';
+    if(!root)recordFailure('화면 미확인');
     await wait();
     const main=root._components?.find(c=>c._toggleHandlerByActivityId);
     const map=main?._toggleHandlerByActivityId;
-    const tabs=map?Array.from(map instanceof Map?map:Object.entries(map)):[];
+    const tabs=map&&['정기 이벤트','한정 이벤트'].includes(name)?Array.from(map instanceof Map?map:Object.entries(map)):[];
     const groups=new Map();
     if(name==='금융센터'||name==='패키지 상점'){
+      for(let i=0;i<8;i++){
+        const visibleTabs=nodes(env,root).filter(n=>n.parent?.name==='toggleContainer'&&n.getComponent?.('GiftShopToggleCellComponent'));
+        if(visibleTabs.some(n=>n.name==='SUPPLY_GIFT')&&(name==='금융센터'||visibleTabs.some(n=>n.name==='PREFERENTIAL_GIFT')))break;
+        await wait(200);
+        guard();
+        if(find()!==root)throw Error('상점 화면 변경');
+      }
       for(const id of name==='금융센터'?['SUPPLY_GIFT']:['SUPPLY_GIFT','PREFERENTIAL_GIFT']){
         if(id==='PREFERENTIAL_GIFT'&&readRecord('특별 패키지'))continue;
         if(id==='SUPPLY_GIFT'&&Date.now()<supplyUntil)continue;
         const node=single(nodes(env,root).filter(n=>n.parent?.name==='toggleContainer'&&n.name===id&&n.getComponent?.('GiftShopToggleCellComponent')));
-        if(!node||!marked(id))continue;
+        if(!node)continue;
         tabs.push([id,{toggleComponent:node.getComponent(env.cc.Toggle)}]);
       }
-      if(!tabs.length)return '매일 보급 · 무료 보상 표시 없음';
+      if(!tabs.length)recordFailure('보급 탭 미확인',root);
     }
-    if(!tabs.length&&['금융센터','패키지 상점','장바구니','한정 이벤트','정기 이벤트'].includes(name)){
+    if(!tabs.length&&['장바구니','한정 이벤트','정기 이벤트'].includes(name)&&
+       !(name==='장바구니'&&buttons(root).some(x=>action.test(x.h)))){
       for(const n of nodes(env,root)){
         const t=n.getComponent?.(env.cc.Toggle);
         if(!t||t.interactable===false||!/(tab|menu|toggle)/i.test(n.name+n.parent?.name))continue;
@@ -212,40 +243,55 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         }
         await wait(850);live();
         if(t.node.parent?.name==='toggleContainer'&&!nodes(env,root).some(n=>n.parent?.name==='viewParentNode'&&n.name===id)){missed++;continue;}
-        if(!t.isChecked||(main&&String(main._curShowActivityId)!==String(id))){missed++;continue;}
+        if(!t.isChecked||(main&&['정기 이벤트','한정 이벤트'].includes(name)&&String(main._curShowActivityId)!==String(id))){missed++;continue;}
       }
       visited++;
       report(name+' · '+String(id??'현재 화면')+' 확인 중');
       const targets=()=>buttons(root).filter(x=>permitted(x)&&
+        !(id==='SUPPLY_GIFT'&&x.h!=='onBtnGetFreeReward')&&
+        !(id==='PREFERENTIAL_GIFT'&&x.h!=='onClickGetFreeGift')&&
         !/buy|pay|purchase|chargeBtn|advert|watchAd|cost|price/i.test(x.n.name)&&
         !(supplyUntil>Date.now()&&/DailySupply/i.test(x.h)));
       const seen=new Set();
+      if(!['한정 이벤트','정기 이벤트','일일 보상'].includes(name)){
+        for(let j=0;j<6&&!targets().length;j++){await wait(250);live();}
+      }
       for(let i=0;i<32;i++){
         live();
         const list=targets().filter(x=>!seen.has(x.n));
         if(!list.length)break;
-        const x=list[0];
-        if(list.filter(y=>y.h===x.h&&y.n.name===x.n.name).length>1){missed++;break;}
+        const x=name==='장식 세트'?list.find(y=>y.h==='onGetFreeTokenClick')||list[0]:list[0];
+        if(list.filter(y=>y.h===x.h&&y.n.name===x.n.name).length>1||
+           (list.length>1&&['장바구니','골드 수확','일반 모집','스킬 모집','고급 모집','길드 과학 기부','VIP 상자'].includes(name))){
+          recordFailure('동작 후보 중복 · 실행 보류',root);
+        }
         seen.add(x.n);
-        if(name==='장바구니')return '교환 비용 및 계정 식별 미검증 · 보류';
+        if(name==='장바구니'&&x.h!=='onFreeQuickExchangeClick')recordFailure('빠른 교환 비용 미확인 · 보류',root);
+        const advancedData=()=>root._components?.find(c=>c._data?.todayAdvancedRecruitCount!=null)?._data;
+        let advancedBefore;
         if(name==='고급 모집'){
-          const data=root._components?.find(c=>c._data?.todayAdvancedRecruitCount!=null)?._data;
+          const data=advancedData();
           if(!Number.isInteger(data?.todayAdvancedRecruitCount))return '고급 모집 진행도 미확인 · 보류';
           const event=data.activeEvent;
-          const target=event?.type==='militarySupply'?15:event?.type==='heroRecruit'?30:0;
+          const target=event?.type==='militarySupply'?15:0;
           const progress=event?.advancedRecruitCount;
           if(data.todayAdvancedRecruitCount<0||target&&(!Number.isInteger(progress)||progress<0))return '이벤트 진행도 미확인 · 보류';
           const remaining=Math.max(2-data.todayAdvancedRecruitCount,target?target-progress:0);
           report('고급 모집 · 오늘 '+data.todayAdvancedRecruitCount+'/2'+(target?' · 이벤트 '+progress+'/'+target:'')+' · 남은 '+Math.max(remaining,0)+'회');
           if(remaining<=0)return '고급 모집 목표 충족';
-          if(x.h!=='onAdvancedFreeRecruitClick'||data.freeAdvancedRecruitCount!==1)return '목표까지 '+remaining+'회 · 무료 모집 없음 · 모집권 소모 보류';
+          advancedBefore=data.todayAdvancedRecruitCount;
+          if(x.h!=='onAdvancedFreeRecruitClick'||!Number.isInteger(data.freeAdvancedRecruitCount)||data.freeAdvancedRecruitCount<1)return '목표까지 '+remaining+'회 · 무료 모집 없음 · 모집권 소모 보류';
         }
         const record=x.h==='onBtnGetFreeReward'?'매일 보급':x.h==='onClickGetFreeGift'?'특별 패키지':
           name==='장식 세트'?(x.h==='onGetFreeTokenClick'?'장식 세트 토큰':'장식 세트 증정'):name;
         const actionPeriod=period(record);
+        const beforeOverlay=nodes(env).some(n=>n.name==='rewardOutPanel');
+        if(beforeOverlay)recordFailure('다른 보상 창 열림',root);
         const restricted=limited.has(record)||record.startsWith('장식 세트')||record==='특별 패키지';
         const prior=readRecord(record,who);
-        if((restricted&&prior)||prior?.status==='pending')continue;
+        if(prior?.status==='pending')return record+' 이전 실행 결과 미확인 · 중복 방지';
+        if(restricted&&prior)continue;
+        if(name==='장식 세트'&&record==='장식 세트 증정'&&readRecord('장식 세트 토큰',who)?.status!=='done')return '장식 세트 토큰 수령 확인 필요';
         if((restricted||name==='고급 모집')&&!saveRecord(record,'pending',who))return '계정 이력 기록 실패 · 실행 보류';
         report(x.n.name+'/'+x.h+' 확인 중');
         click(x);await wait(900);
@@ -256,7 +302,8 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         }
         live();
         if(nodes(env).some(n=>n.name==='rewardOutPanel'))throw Error('보상 창 닫기 미확인');
-        if(!overlay&&targets().some(y=>y.n===x.n&&y.h===x.h)){
+        if(name==='고급 모집'?advancedData()?.todayAdvancedRecruitCount!==advancedBefore+1:
+          !overlay&&targets().some(y=>y.n===x.n&&y.h===x.h)){
           missed++;
           report(x.h+' 결과 미확인 · 다음 탭');
           break;
@@ -265,10 +312,18 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         if(period(record)===actionPeriod)saveRecord(record,'done',who);
         if(history.open)refreshHistory();
         if(/DailySupply|onBtnGetFreeReward/i.test(x.h))supplyUntil=Date.now()+60000;
-        if(/모집|VIP|골드/.test(name))return '수령 확인';
+        if(limited.has(name))return '수령 확인';
+        if(name==='고급 모집'){
+          const data=advancedData();
+          if(data?.todayAdvancedRecruitCount>advancedBefore&&data.freeAdvancedRecruitCount>0&&count<15)seen.delete(x.n);
+        }
       }
     }
-    trace.set(name,buttons(root).map(x=>x.n.name+'/'+x.h).slice(0,25).join('\n'));
+    if(!count&&!['한정 이벤트','정기 이벤트','일일 보상'].includes(name)){
+      const preview=buttons(root).map(key).slice(0,25).join('\n');
+      trace.set(name,preview);
+      diagnostic.textContent=name+' · 활성 보상 또는 동작 미확인\n'+preview;
+    }
     return '조회 '+visited+'개 · 수령 확인 '+count+'건 · 미확인 '+missed+'개'+(!count?' · 활성 대상 없음 또는 식별 필요':'');
   }
   function make(def){
@@ -321,7 +376,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
           if(active())throw Error(s.message+' · 창 닫기 미확인');
           signal.throwIfAborted();
         }
-        if(!closeName&&!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
+        if(!closeName&&!s.failed&&!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
         }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
         if(signal.aborted)return;
         lastAccount=account;day=clock();
