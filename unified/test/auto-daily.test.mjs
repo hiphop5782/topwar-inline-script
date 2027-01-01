@@ -255,3 +255,29 @@ for(const mode of ['marked','unmarked','character'])test('VIP profile failure '+
     assert.match(cart.state().message,/계정 미확인/);
   }
 });
+
+for(const mode of ['frame','inside','stuck'])test('VIP closes reward then panel '+mode,async t=>{
+  const {add,scene,task,calls,tick}=setup(t);
+  const layer=add('PopLayer'),frame=add('UIFrameScreenWithBottom',layer);
+  const panel=add('VIPMainPanel',add('CONTENT',frame));
+  add('CLOSE',layer,'close',()=>assert.fail());
+  const exit=add('CLOSE',mode==='inside'?panel:frame,'closeBtnClick',()=>{
+    assert.equal(scene.length,1);
+    if(mode!=='stuck')layer.children.shift();
+  });
+  exit.button.clickEvents.push({handler:'close'});
+  const btn=add('btnReward',add('rewardNode',panel),'onRewardClick',()=>{
+    btn.button.interactable=false;
+    let delay=3;
+    tick(()=>{
+      if(--delay!==0)return;
+      const pop=add('rewardOutPanel');
+      add('closeNode',pop,'onMaskCloseClick',()=>{scene.pop();});
+    });
+  });
+  const job=task('VIP 상자');
+  await job.on();
+  assert.deepEqual(calls,['onRewardClick','onMaskCloseClick','closeBtnClick']);
+  assert.equal(job.state().failed,mode==='stuck');
+  assert.equal(layer.children.includes(frame),mode==='stuck');
+});

@@ -437,14 +437,17 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         if(isVip){
           for(let j=0;j<14&&!nodes(env).some(n=>n.name==='rewardOutPanel');j++){
             live();
-            if(!targets().some(y=>y.n===x.n))break;
+            if(j>=4&&!targets().some(y=>y.n===x.n))break;
             await wait(250);
           }
         }
         const overlay=single(nodes(env).filter(n=>n.name==='rewardOutPanel'));
         if(overlay){
-          const close=single(buttons(overlay).filter(y=>y.n.name==='closeNode'&&y.h==='onMaskCloseClick'));
-          if(close){click(close);await wait();}
+          const close=single(controls(overlay).filter(y=>y.n.name==='closeNode'&&y.h==='onMaskCloseClick'));
+          if(close){
+            click(close);await wait();
+            if(isVip)for(let j=0;j<10&&nodes(env).includes(overlay);j++)await wait(150);
+          }
         }
         live();
         if(nodes(env).some(n=>n.name==='rewardOutPanel'))throw Error('보상 창 닫기 미확인');
@@ -472,6 +475,44 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
       remember(name,'활성 보상 또는 동작 미확인');
     }
     return '조회 '+visited+'개 · 수령 확인 '+count+'건 · 미확인 '+missed+'개'+(!count?' · 활성 대상 없음 또는 식별 필요':'');
+  }
+  async function closeVip(signal){
+    const panels=()=>nodes(env).filter(n=>match(/^VIP(?:Main)?Panel$/i,n));
+    if(panels().length>1)throw Error('VIP 창 중복');
+    const panel=single(panels());
+    if(!panel)return;
+    const pause=async()=>{await new Promise(r=>setTimeout(r,150));signal.throwIfAborted();};
+    for(let i=0;i<12;i++){
+      signal.throwIfAborted();
+      if(!panels().length)return;
+      if(single(panels())!==panel)throw Error('VIP 창 변경');
+      if(nodes(env).some(n=>n.name==='rewardOutPanel'))throw Error('VIP 보상 창 닫기 미확인');
+      let scope=panel;
+      for(let p=panel.parent;p&&p.name!=='PopLayer';p=p.parent){
+        if(/^UIFrameScreen/.test(p.name)){scope=p;break;}
+      }
+      const inside=new Set(nodes(env,panel));
+      const candidates=nodes(env,scope).filter(n=>{
+        if(n.parent!==scope&&!inside.has(n))return false;
+        const b=n.getComponent?.(env.cc.Button);
+        return /^(close|btnClose|closeBtn|btnBack|back)$/i.test(n.name)&&b?.enabled!==false&&
+          b?.enabledInHierarchy!==false&&b?.interactable!==false&&
+          b?.clickEvents?.some(e=>/^(close|closeBtnClick|onCloseClick|onBtnCloseClick|onBackClick|back)$/i.test(e.handler))&&
+          b.clickEvents.every(e=>/^(close|closeBtnClick|closeBtnActiveClick|onCloseClick|onBtnCloseClick|onBackClick|back|playSound)$/i.test(e.handler));
+      });
+      if(candidates.length>1)throw Error('VIP 창 닫기 버튼 중복');
+      if(candidates.length){
+        const n=candidates[0];
+        env.cc.Component.EventHandler.emitEvents(n.getComponent(env.cc.Button).clickEvents,{target:n,currentTarget:n});
+        for(let j=0;j<16&&panels().includes(panel);j++)await pause();
+        if(panels().length)throw Error('VIP 창 닫기 미확인');
+        return;
+      }
+      await pause();
+    }
+    const nav=[env.TOPWAR_NAV,env.TOPWAR_CHARACTER_NAV].find(v=>typeof v?.closeSalePanelByName==='function');
+    if(nav&&single(panels())===panel)await nav.closeSalePanelByName(panel.name,{timeout:2500});
+    if(panels().length)throw Error('VIP 창 닫기 미확인');
   }
   function make(def){
     const name=def[0];
@@ -504,7 +545,8 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         if(signal.aborted)return;
         try{
           const closeName={'한정 이벤트':'prefabActivityNew','정기 이벤트':'prefabActivityNew','패키지 상점':'prefabGiftShop','금융센터':'prefabGiftShop','VIP 상자':'VipMainPanel','일일 보상':'prefabQuestPanel'}[name];
-        if(closeName&&nodes(env).some(n=>n.name===closeName)){
+        if(name==='VIP 상자')await closeVip(signal);
+        else if(closeName&&nodes(env).some(n=>n.name===closeName)){
           const active=()=>nodes(env).some(n=>n.name===closeName);
           const frameName=closeName==='prefabActivityNew'?'UIFrameScreenNoMask':closeName;
           const frame=single(nodes(env).filter(n=>n.name===frameName&&n.parent?.name==='PopLayer'&&nodes(env,n).some(v=>v.name===closeName)));
@@ -528,7 +570,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
           signal.throwIfAborted();
         }
         if(!inPlace.has(name)&&!closeName&&!s.failed&&!s.message.startsWith('입구 미확인')&&env.TOPWAR_NAV.detect()?.state!=='WORLD'&&!((await env.TOPWAR_NAV.goto('WORLD',{timeout:15000}))?.ok))throw Error('월드 복귀 실패');
-        }catch(e){if(!signal.aborted){s.enabled=false;s.message=e.message;s.unconfirmed++;}return;}
+        }catch(e){if(!signal.aborted){s.enabled=false;s.idle=true;s.failed=true;s.message=e.message;s.unconfirmed++;remember(name,e.message);}return;}
         if(signal.aborted)return;
         lastAccount=account;day=clock();
         next=s.count>start&&limited.has(name)&&readRecord(name)?.status==='done'?Infinity:Date.now()+300000;
