@@ -141,11 +141,45 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     const guard=()=>signal.throwIfAborted();
     const wait=async(ms=600)=>{await new Promise(r=>setTimeout(r,ms));guard();};
     const key=x=>[x.n.parent?.name,x.n.name,x.h].join('/');
+    const isGuild=name==='길드 과학 기부';
+    const guildPanels=()=>nodes(env).filter(n=>n.name==='AllianceMainPanelNew'&&
+      (n.getComponent?.('AllianceMainPanel')||n._components?.some(c=>env.cc.js.getClassName(c)==='AllianceMainPanel')));
+    let guildRows=[],guildAdvice='';
+    function guildEntry(panels){
+      if(panels.length!==1){guildAdvice='길드 화면 중복';return null;}
+      const items=buttons(panels[0]).filter(x=>x.h==='onAllianceFunctionClick'&&
+        x.n.parent?.name==='content'&&x.n.parent.parent?.name==='view'&&/^\d+$/.test(x.n.name));
+      const techId=/^(?:icon|btn|img|node|lab)?(?:alliance|guild|union|lianmeng)?(?:tech|technology|science|keji)(?:icon|btn|node|panel|main|old|new|\d)*$/i;
+      const techLabel=/^(?:(?:길드|연맹)?(?:과학기술|과학|기술)|(?:alliance|guild|union)?(?:tech|technology|science)|(?:联盟|聯盟|同盟|連盟)?(?:科技|科学技術|科学|技術))$/i;
+      guildRows=items.map(x=>{
+        const event=x.b.clickEvents[0];
+        const arg=String(event.customEventData??'').slice(0,48);
+        const ids=new Set([arg]),labels=new Set();
+        for(const n of nodes(env,x.n)){
+          ids.add(n.name);
+          const sprite=env.cc.Sprite&&n.getComponent?.(env.cc.Sprite)?.spriteFrame;
+          if(sprite)ids.add(sprite.name||sprite._name);
+          for(const c of n._components||[]){
+            const type=env.cc.js.getClassName(c);
+            if(type&&!type.startsWith('cc.'))ids.add(type);
+            if(/^(?:cc\.)?(?:Label|RichText)$/.test(type)&&typeof c.string==='string')
+              labels.add(c.string.replace(/<[^>]*>/g,'').trim().slice(0,32));
+          }
+        }
+        const names=[...ids].filter(Boolean);
+        const byId=names.some(v=>techId.test(String(v).replace(/[_ -]/g,'')));
+        const byLabel=[...labels].some(v=>techLabel.test(v.replace(/\s/g,'')));
+        return {x,byId,byLabel,info:('#'+x.n.name+' arg='+arg+' '+[...labels].join('|')+' '+names.join(' ')).slice(0,190)};
+      });
+      const matches=guildRows.filter(row=>row.byId||row.byLabel);
+      guildAdvice=matches.length>1?'과학 기술 후보 중복':'길드 메뉴 진입 후 과학 기술 입구 미확인';
+      return single(matches)?.x;
+    }
     trace.delete(name);
     const recordFailure=(reason,scope)=>{
       const rows=buttons(scope).filter(x=>scope||/vip|shop|mall|recruit|guild|alliance|task|tech|activity|pack|gold|harvest|decor|gift|draw|science|summon/i.test(key(x)));
       const details=[...new Set(rows.map(key))].slice(0,28).join('\n');
-      trace.set(name,reason+'\n'+details);
+      trace.set(name,[reason,...guildRows.map(r=>r.info),details].join('\n'));
       throw Error(reason+' · 진단 확인');
     };
     const direct={
@@ -199,6 +233,10 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     }
     if(!root){
       const entrance=()=>{
+        if(isGuild){
+          const panels=guildPanels();
+          if(panels.length)return guildEntry(panels);
+        }
         const links=menuHandler?buttons().filter(x=>menuHandler.test(x.h)):[];
         if(links.length)return single(links);
         const candidates=buttons().filter(x=>direct[name]?key(x)===direct[name]:
@@ -222,6 +260,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         for(let i=0;i<12&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
       }
       if(!root&&!e&&name==='길드 과학 기부'){
+        if(guildPanels().length)recordFailure(guildAdvice||'길드 기능 목록 미확인');
         const menus=buttons().filter(x=>
           (key(x)==='btnAlliance/btnAlliance/onClick'&&x.n.parent?.parent?.name==='btnAlliance'&&
            x.n.parent.parent.parent?.name==='RightBottom')||
@@ -231,7 +270,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         report('길드 메뉴 · 과학 기술 입구 확인');
         click(menus[0]);
         for(let i=0;i<16&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
-        if(!root&&!e)recordFailure('길드 메뉴 진입 후 과학 기술 입구 미확인');
+        if(!root&&!e)recordFailure(guildAdvice||'길드 메뉴 진입 후 과학 기술 입구 미확인');
       }
       if(!root&&!e&&baseActions.has(name)){
         const cells=()=>nodes(env).flatMap(n=>n._components||[]).filter(c=>env.cc.js.getClassName(c)==='openBuildingViewCell');
@@ -250,7 +289,14 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
       if(!root){
         guard();
         if(e.touch)e.touch.emit('touchend',{target:e.touch,currentTarget:e.touch,stopPropagation(){}});
-        else click(e);
+        else {
+          if(isGuild&&e.h==='onAllianceFunctionClick'){
+            await wait(350);
+            if(guildEntry(guildPanels())?.n!==e.n)recordFailure('과학 기술 메뉴 변경');
+            report('길드 과학 기술 · 메뉴 #'+e.n.name+' 진입');
+          }
+          click(e);
+        }
         for(let i=0;i<16&&!root;i++){await wait(300);root=find();}
       }
     }

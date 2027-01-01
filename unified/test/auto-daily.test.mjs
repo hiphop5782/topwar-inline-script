@@ -26,6 +26,38 @@ function setup(t) {
   const task=name=>daily.extras.find(x=>x.name===name);
   return {add,task,calls,env,scene,daily,tick:f=>later=f};
 }
+for(const mode of ['sprite','label','ambiguous','unknown'])test('numbered guild menu '+mode,async t=>{
+  const {add,task,env,calls,daily}=setup(t);
+  const panel=add('AllianceMainPanelNew');
+  panel._components.push({type:'AllianceMainPanel'});
+  const content=add('content',add('view',panel));
+  let clicked=null,text='';
+  env.navigator={clipboard:{writeText:async value=>{text=value;}}};
+  add('btnGuild',null,'openGuild',()=>assert.fail('already open'));
+  for(const id of [12,10,11,9,8,14,7,6,5,4,3,2,1]){
+    const item=add(String(id),content,'onAllianceFunctionClick',()=>{
+      clicked=id;
+      const root=add('AllianceTechPanel');
+      const free=add('free',root,'onFreeDonateClick',()=>{free.button.interactable=false;});
+      add('buy',root,'onDonateClick',()=>assert.fail());
+    });
+    item.button.clickEvents[0].customEventData=String(id);
+    const icon=add('icon',item);
+    icon.sprite={spriteFrame:{name:mode==='sprite'&&id===9?'icon_alliance_tech':'guild_menu_'+id}};
+    const label=add('title',item);
+    label._components.push({type:'cc.Label',string:mode==='label'&&id===14?'길드 과학 기술':mode==='ambiguous'&&id<3?'Alliance Tech':''});
+  }
+  const job=task('길드 과학 기부');await job.on();
+  if(mode==='unknown'||mode==='ambiguous'){
+    assert.deepEqual(calls,[]);
+    await daily.errorControl(()=>'', 'test')[0].onclick();
+    assert.match(text,/#12 arg=12.*guild_menu_12/);
+    assert.match(text,/#1 arg=1 /);
+  }else{
+    assert.equal(clicked,mode==='label'?14:9);
+    assert.deepEqual(calls,['onAllianceFunctionClick','onFreeDonateClick']);
+  }
+});
 test('RightBottom guild icon does not trigger fast help or another onClick',async t=>{
   const {add,task,calls}=setup(t);
   const icon=add('btnAlliance',add('btnAlliance',add('RightBottom')));
