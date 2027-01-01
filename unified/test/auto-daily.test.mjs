@@ -201,3 +201,32 @@ test('package handles late dot',async t=>{
   let ticks=0;tick(()=>{if(++ticks===3)add('redPoint',tab)});
   await task('패키지 상점').on();assert.deepEqual(calls,['onBtnGetFreeReward','WORLD']);
 });
+
+for(const mode of ['delayed','disabled','mixed','duplicate','unchanged'])test('VIP touch and reward '+mode,async t=>{
+  const {add,task,tick,env,scene,calls}=setup(t);
+  env.TOPWAR_NAV.closeSalePanelByName=async()=>{scene.length=0;};
+  const vip=add('vipNode');
+  vip._components.push({type:'vipNode'});
+  vip.hasEventListener=add('icon',vip).hasEventListener=e=>e==='touchend';
+  let panel,step=0,clicked=0;
+  vip.emit=e=>{assert.equal(e,'touchend');panel=add('VipMainPanel');};
+  tick(()=>{
+    if(!panel||++step!==10)return;
+    const parent=add('rewardNode',panel);
+    const box=add('btnReward',parent,'onRewardClick',()=>{
+      clicked++;
+      let remaining=4;
+      if(mode==='delayed')tick(()=>{if(!--remaining)box.button.interactable=false;});
+    });
+    box.button.clickEvents.push({handler:mode==='mixed'?'onBuyClick':'playSound'});
+    if(mode==='disabled')box.button.interactable=false;
+    if(mode==='duplicate')add('btnReward',parent,'onRewardClick',()=>assert.fail());
+  });
+  const job=task('VIP 상자');
+  await job.on();
+  assert.equal(clicked,Number(['delayed','unchanged'].includes(mode)),job.state().message);
+  assert.equal(job.state().count,Number(mode==='delayed'),job.state().message);
+  assert.ok(!calls.includes('BASE'));
+  await job.on();
+  assert.ok(clicked<=1);
+});

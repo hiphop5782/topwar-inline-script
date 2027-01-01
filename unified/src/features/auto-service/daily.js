@@ -59,10 +59,11 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     return [copy,manual];
   }
   container.append(settings);
-  function buttons(root){
+  function buttons(root,vipOnly=false){
     const cc=env.cc;
     return nodes(env,root).flatMap(n=>{
-      const b=n.getComponent?.(cc.Button), events=b?.clickEvents;
+      const b=n.getComponent?.(cc.Button);
+      const events=vipOnly?b?.clickEvents?.filter(e=>e.handler!=='playSound'):b?.clickEvents;
       if(!b||b.enabled===false||b.interactable===false||b.enabledInHierarchy===false||events?.length!==1||!events[0]?.handler)return [];
       return [{n,b,h:events[0].handler||''}];
     });
@@ -142,6 +143,8 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
     const wait=async(ms=600)=>{await new Promise(r=>setTimeout(r,ms));guard();};
     const key=x=>[x.n.parent?.name,x.n.name,x.h].join('/');
     const isGuild=name==='길드 과학 기부';
+    const isVip=name==='VIP 상자';
+    const controls=root=>buttons(root,isVip);
     const guildPanels=()=>nodes(env).filter(n=>n.name==='AllianceMainPanelNew'&&
       (n.getComponent?.('AllianceMainPanel')||n._components?.some(c=>env.cc.js.getClassName(c)==='AllianceMainPanel')));
     let guildRows=[],guildAdvice='';
@@ -214,7 +217,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         if(k==='bgtop_PreferentialGift/detailBtn2/onClickGetFreeGift')return name==='패키지 상점'&&marked('PREFERENTIAL_GIFT');
         return false;
       }
-      if(name==='VIP 상자')return k==='rewardNode/btnReward/onRewardClick'&&dot(x.n.parent);
+      if(isVip)return k==='rewardNode/btnReward/onRewardClick';
       if(name==='고급 모집')return x.h==='onAdvancedFreeRecruitClick';
       return action.test(x.h);
     };
@@ -237,15 +240,18 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
           const panels=guildPanels();
           if(panels.length)return guildEntry(panels);
         }
-        const links=menuHandler?buttons().filter(x=>menuHandler.test(x.h)):[];
+        const links=menuHandler?controls().filter(x=>menuHandler.test(x.h)):[];
         if(links.length)return single(links);
-        const candidates=buttons().filter(x=>direct[name]?key(x)===direct[name]:
+        const candidates=controls().filter(x=>direct[name]?key(x)===direct[name]:
           entry.test(x.n.name)&&/click|open|show/i.test(x.h)&&
           !/buy|pay|purchase|exchange|donate|draw|claim|reward|free|cost|harvestnow|recruitnow/i.test(x.h));
         if(candidates.length)return single(candidates);
         if(name!=='VIP 상자')return null;
-        const vip=single(nodes(env).filter(n=>n.name==='vipNode'&&n.getComponent?.('vipNode')));
-        const touch=vip&&single(nodes(env,vip).filter(n=>n.hasEventListener?.('touchend')));
+        const vip=single(nodes(env).filter(n=>/^vipNode$/i.test(n.name)&&
+          (n.getComponent?.('vipNode')||n._components?.some(c=>/^vipNode$/i.test(env.cc.js.getClassName(c))))));
+        if(!vip)return null;
+        const touch=vip.hasEventListener?.('touchend')?vip:single(nodes(env,vip).filter(n=>
+          n.hasEventListener?.('touchend')&&!n.getComponent?.(env.cc.Button)));
         return touch?{touch}:null;
       };
       report(name+' · 입구 확인');
@@ -372,14 +378,20 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
       }
       visited++;
       report(name+' · '+String(id??'현재 화면')+' 확인 중');
-      const targets=()=>buttons(root).filter(x=>permitted(x)&&
+      const targets=()=>controls(root).filter(x=>permitted(x)&&
         !(id==='SUPPLY_GIFT'&&x.h!=='onBtnGetFreeReward')&&
         !(id==='PREFERENTIAL_GIFT'&&x.h!=='onClickGetFreeGift')&&
         !/buy|pay|purchase|chargeBtn|advert|watchAd|cost|price/i.test(x.n.name)&&
         !(supplyUntil>Date.now()&&/DailySupply/i.test(x.h)));
       const seen=new Set();
       if(!['한정 이벤트','정기 이벤트','일일 보상'].includes(name)){
-        for(let j=0;j<6&&!targets().length;j++){await wait(250);live();}
+        for(let j=0;j<(isVip?16:6)&&!targets().length;j++){await wait(250);live();}
+        if(isVip&&!targets().length){
+          const box=single(nodes(env,root).filter(n=>n.name==='btnReward'&&n.parent?.name==='rewardNode'));
+          const b=box?.getComponent?.(env.cc.Button);
+          if(b?.interactable===false&&b.clickEvents?.some(e=>e.handler==='onRewardClick'))return 'VIP 상자 · 수령 버튼 비활성';
+          recordFailure('VIP 상자 버튼 미확인',root);
+        }
       }
       for(let i=0;i<32;i++){
         live();
@@ -420,6 +432,13 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         if((restricted||name==='고급 모집')&&!saveRecord(record,'pending',who))return '계정 이력 기록 실패 · 실행 보류';
         report(x.n.name+'/'+x.h+' 확인 중');
         click(x);await wait(900);
+        if(isVip){
+          for(let j=0;j<14&&!nodes(env).some(n=>n.name==='rewardOutPanel');j++){
+            live();
+            if(!targets().some(y=>y.n===x.n))break;
+            await wait(250);
+          }
+        }
         const overlay=single(nodes(env).filter(n=>n.name==='rewardOutPanel'));
         if(overlay){
           const close=single(buttons(overlay).filter(y=>y.n.name==='closeNode'&&y.h==='onMaskCloseClick'));
@@ -430,6 +449,7 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         if(name==='고급 모집'?advancedData()?.todayAdvancedRecruitCount!==advancedBefore+1:
           !overlay&&targets().some(y=>y.n===x.n&&y.h===x.h)){
           missed++;
+          if(isVip)recordFailure('VIP 상자 수령 결과 미확인',root);
           report(x.h+' 결과 미확인 · 다음 탭');
           break;
         }
