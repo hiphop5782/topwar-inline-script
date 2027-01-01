@@ -75869,7 +75869,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.66", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.67", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79180,25 +79180,45 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     label.style.display='block'; label.append(input,' '+name);
     settings.append(label); options[name]=input;
   }
-  const diagnostic=document.createElement('pre');
-  diagnostic.style.cssText='white-space:pre-wrap;max-height:160px;overflow:auto';
-  const inspect=document.createElement('button');
-  inspect.textContent='현재 화면 버튼 진단';
-  inspect.onclick=()=>{
+  let lastError='';
+  function snapshot(){
     const lines=[];
     for(const n of nodes(env)){
       const path=[n.parent?.parent?.name,n.parent?.name,n.name].join('/');
       const components=(n._components||[]).map(c=>env.cc.js.getClassName(c)).filter(k=>k&&!k.startsWith('cc.'));
       const b=n.getComponent?.(env.cc.Button), t=n.getComponent?.(env.cc.Toggle);
       const events=[...(b?.clickEvents||[]),...(t?.checkEvents||[])].map(e=>e.handler);
-      if(!b&&!t&&!events.length&&!/vip|shop|mall|quest|recruit|daily|gold|gift|activity|panel/i.test(n.name+' '+components.join(' ')))continue;
+      if(!b&&!t&&!events.length&&!/vip|shop|mall|quest|recruit|daily|gold|gift|activity|panel|guild|alliance|union|tech|science|legion|league/i.test(n.name+' '+components.join(' ')))continue;
       lines.push(path+' '+components.join(',')+' '+(t?'T':'')+events.join(',')+(n.hasEventListener?.('click')?' *':''));
     }
-    const priority=/vip|shop|mall|recruit|guild|alliance|tech|pack|gold|harvest|decor|gift|draw|science|summon|exchange|donate|token|reward/i;
+    const priority=/guild|alliance|tech|science|union|legion|league|donate|research/i;
     const sorted=[...new Set(lines)].sort((a,b)=>Number(priority.test(b))-Number(priority.test(a)));
-    diagnostic.textContent=sorted.slice(0,320).concat([...trace].map(([name,value])=>name+' · '+value)).join('\n');
-  };
-  container.append(settings,inspect,diagnostic);
+    return sorted.slice(0,100).join('\n').slice(0,5500);
+  }
+  function remember(name,reason){
+    lastError=new Date().toLocaleTimeString('ko-KR')+' '+name+' · '+reason;
+    try{lastError+='\n'+(trace.get(name)||'')+'\n'+snapshot();}catch{}
+  }
+  function errorControl(log,version){
+    const copy=document.createElement('button'),manual=document.createElement('textarea');
+    copy.type='button';
+    copy.textContent='오류 내용 복사';
+    copy.style.cssText='width:100%;margin:6px 0;padding:8px;background:#355d96;color:white;border:0;border-radius:6px;cursor:pointer';
+    manual.hidden=true;manual.readOnly=true;manual.style.cssText='width:100%;height:110px';
+    let feedback;
+    copy.onclick=async()=>{
+      let details=lastError;
+      if(!details){try{details='현재 화면\n'+snapshot();}catch{}}
+      const value=['TW '+version,details.slice(0,6500),log().slice(-2200)].join('\n');
+      manual.hidden=true;
+      try{await env.navigator.clipboard.writeText(value);copy.textContent='복사 완료';}
+      catch{manual.value=value;manual.hidden=false;manual.select();copy.textContent='Ctrl+C로 복사';}
+      clearTimeout(feedback);
+      feedback=setTimeout(()=>{copy.textContent='오류 내용 복사';},1800);
+    };
+    return [copy,manual];
+  }
+  container.append(settings);
   function buttons(root){
     const cc=env.cc;
     return nodes(env,root).flatMap(n=>{
@@ -79210,7 +79230,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
   const single=a=>a.length===1?a[0]:null;
   const match=(rule,n)=>rule.test(n.name)||(n._components||[]).some(c=>rule.test(env.cc.js.getClassName(c)));
   const definitions=[
-    ['길드 과학 기부',/^(?:btnAllianceTech|btnGuildTech)$/i,/^(?:Alliance|Guild)TechPanel$/i,/^on(?:Click)?FreeDonate(?:Click)?$/i],
+    ['길드 과학 기부',/^(?:btn(?:Alliance|Guild)(?:Tech|Science)|(?:Alliance|Guild)(?:Tech|Science)Btn)$/i,/^(?:Alliance|Guild)(?:Tech|Science)(?:Main)?Panel$/i,/^on(?:Click)?FreeDonate(?:Click)?$/i],
     ['VIP 상자',/^(?:btnVIP|vipBtn|IconVIP)$/i,/^VIP(?:Main)?Panel$/i,/^on(?:Click)?(?:DailyGift|DailyBox|GetDailyReward)(?:Click)?$/i],
     ['금융센터',/^(?:btnShop|btnMall|IconMall)$/i,/^(?:Shop|Mall|Store|FinanceCenter)(?:Main)?Panel$/i,/^on(?:Click)?(?:GetDailySupply|GetFreeReward|GetFreeGift)(?:Click)?$/i],
     ['장바구니',/^(?:btnShop|btnMall|IconMall)$/i,/^(?:Shop|Mall|Store|FinanceCenter)(?:Main)?Panel$/i,/^on(?:Free)?QuickExchangeClick$/],
@@ -79286,7 +79306,6 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
       const rows=buttons(scope).filter(x=>scope||/vip|shop|mall|recruit|guild|alliance|task|tech|activity|pack|gold|harvest|decor|gift|draw|science|summon/i.test(key(x)));
       const details=[...new Set(rows.map(key))].slice(0,28).join('\n');
       trace.set(name,reason+'\n'+details);
-      diagnostic.textContent=name+' · '+trace.get(name);
       throw Error(reason+' · 진단 확인');
     };
     const direct={
@@ -79351,6 +79370,15 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         guard();
         if(!base?.ok)recordFailure('기지 진입 미확인');
         for(let i=0;i<12&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
+      }
+      if(!root&&!e&&name==='길드 과학 기부'){
+        const menus=buttons().filter(x=>/^(?:btnAlliance|btnGuild|allianceBtn|guildBtn)$/i.test(x.n.name)&&
+          /^(?:on)?(?:Open|Show|Click)(?:Alliance|Guild)(?:Main|Panel)?(?:Click)?$/i.test(x.h));
+        if(menus.length!==1)recordFailure(menus.length?'길드 입구 중복':'길드 입구 미확인');
+        report('길드 메뉴 · 과학 기술 입구 확인');
+        click(menus[0]);
+        for(let i=0;i<16&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
+        if(!root&&!e)recordFailure('길드 메뉴 진입 후 과학 기술 입구 미확인');
       }
       if(!root&&!e)recordFailure('입구 미확인');
       if(!root){
@@ -79490,7 +79518,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
     if(!count&&!['한정 이벤트','정기 이벤트','일일 보상'].includes(name)){
       const preview=buttons(root).map(key).slice(0,25).join('\n');
       trace.set(name,preview);
-      diagnostic.textContent=name+' · 활성 보상 또는 동작 미확인\n'+preview;
+      remember(name,'활성 보상 또는 동작 미확인');
     }
     return '조회 '+visited+'개 · 수령 확인 '+count+'건 · 미확인 '+missed+'개'+(!count?' · 활성 대상 없음 또는 식별 필요':'');
   }
@@ -79517,7 +79545,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
           else if(previous?.status==='pending')report('이전 실행 결과 미확인 · 중복 방지');
           else if(limited.has(name)&&previous)report('오늘 처리 완료 · 중복 방지');
           else report(await run(def,signal,report,()=>s.count++));
-        }catch(e){if(!signal.aborted)s.failed=true;report(e.message);}
+        }catch(e){if(!signal.aborted){s.failed=true;remember(name,e.message);}report(e.message);}
         if(signal.aborted)return;
         try{
           const closeName={'한정 이벤트':'prefabActivityNew','정기 이벤트':'prefabActivityNew','패키지 상점':'prefabGiftShop','금융센터':'prefabGiftShop','VIP 상자':'VipMainPanel','일일 보상':'prefabQuestPanel'}[name];
@@ -79576,7 +79604,7 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
   option('길드지원',true);
   return {identify,stop(reason){for(const t of [...extras,rewards])if(t.state().enabled)t.off(reason);},selected:name=>options[name]?.checked,extras:[...extras,rewards],
     rows:[...extras,rewards].map((task,i)=>[task.name,task.name,task,'daily'+i]),
-    trace};
+    trace,errorControl};
 }
 
 function servicePanel(rewardTask) {
@@ -79662,7 +79690,7 @@ function servicePanel(rewardTask) {
   refillLabel.style.cssText='display:flex;align-items:center;gap:6px;color:#fff;font-size:12px;padding-bottom:8px;cursor:pointer';
   const refillText=document.createElement('span');refillText.textContent='레이더 체력 자동보충';
   refillLabel.append(refill,refillText);
-  individual.append(label, grid, mapStatus);
+  individual.append(label, grid); const extraSettings=document.createElement('details'), extraTitle=document.createElement('summary'); extraTitle.textContent='자동화 설정 및 대열 관리'; extraSettings.append(extraTitle);
     root.append(button2, individual, progress);
     const world = createWorldQueue(tasks.slice(0,3),()=>busy() || api.state().enabled || !!rewardTask?.state?.().enabled);
   const historyLog = createAutomationLog();
@@ -79684,7 +79712,7 @@ function servicePanel(rewardTask) {
     }
     const radarTask = createRadarTask(globalThis, () => busy() || (api.state().enabled && api.state().active!==radarTask.name) || world.enabled() || tasks.slice(0, 3).some((t) => t.state().enabled) || rewardTask?.state?.().enabled,undefined,()=>refill.checked);
     const masterLabel = "올인원 자동화 (" + facilities.state().version + ")";
-    const daily=installDaily(globalThis,sceneNodes,tasks,radarTask,rewardTask,individual);
+    const daily=installDaily(globalThis,sceneNodes,tasks,radarTask,rewardTask,extraSettings);
     const controls=[
       ["지도", tasks[0].name, world.controls[0], "titanMapToggle"],
       ["상자", tasks[1].name, world.controls[1], "giftBoxToggle"],
@@ -79748,7 +79776,7 @@ function servicePanel(rewardTask) {
   }
   renderTroop();
   troopMenu.append(caption,choices);
-  individual.append(recallButton, recallStatus, refillLabel, troopMenu);
+  extraSettings.append(recallButton, recallStatus, refillLabel, troopMenu); individual.append(...daily.errorControl(()=>historyLog.text(),facilities.state().version));
     recallButton.onclick = () => {
       if (recall.state().running) recall.stop();
       else {world.pauseIdle();recall.start();}
@@ -79869,7 +79897,7 @@ function servicePanel(rewardTask) {
         fallback.select();
       }
     };
-    progress.append(heading,status,radarCopy,character);
+    progress.append(heading,status,mapStatus,extraSettings,radarCopy,character);
     progress.ontoggle = () => {
       if (progress.open) {
         refresh();

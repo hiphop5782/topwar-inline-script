@@ -24,8 +24,36 @@ function setup(t) {
   const walk=n=>[n,...n.children.flatMap(walk)];
   const daily=installDaily(env,(_,root)=>root?walk(root):scene.flatMap(walk),[],{}, {},el());
   const task=name=>daily.extras.find(x=>x.name===name);
-  return {add,task,calls,env,scene,tick:f=>later=f};
+  return {add,task,calls,env,scene,daily,tick:f=>later=f};
 }
+test('guild tech via guild menu with no labels, free donation only',async t=>{
+  const {add,task,calls}=setup(t);
+  add('btnGuild',null,'openGuild',()=>{
+    add('btnGuildScience',null,'onClick',()=>{
+      const root=add('GuildSciencePanel');
+      add('paid',root,'onDonateClick',()=>assert.fail());
+      const button=add('free',root,'onFreeDonateClick',()=>{button.button.interactable=false;});
+    });
+  });
+  const job=task('길드 과학 기부');
+  await job.on();
+  assert.equal(job.state().count,1);
+  assert.deepEqual(calls,['BASE','openGuild','onClick','onFreeDonateClick']);
+});
+test('copy captures the failing scene even after the screen changes',async t=>{
+  const {add,task,env,daily,scene}=setup(t);
+  let text='';
+  env.navigator={clipboard:{writeText:async v=>{text=v;}}};
+  add('btnGuild',null,'openGuild',()=>add('unknownScience',null,'showTechMenu',()=>assert.fail()));
+  await task('길드 과학 기부').on();
+  scene.length=0;
+  const [copy]=daily.errorControl(()=> '최근 로그','0.3.67');
+  assert.equal(copy.textContent,'오류 내용 복사');
+  await copy.onclick();
+  assert.match(text,/과학 기술 입구 미확인/);
+  assert.match(text,/unknownScience.*showTechMenu/);
+  assert.match(text,/최근 로그/);
+});
 
 for(const [name,entrance,panel,h] of [
   ['길드 과학 기부','btnGuildTech','GuildTechPanel','onFreeDonateClick'],

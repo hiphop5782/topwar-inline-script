@@ -88,7 +88,7 @@ export function servicePanel(rewardTask) {
   refillLabel.style.cssText='display:flex;align-items:center;gap:6px;color:#fff;font-size:12px;padding-bottom:8px;cursor:pointer';
   const refillText=document.createElement('span');refillText.textContent='레이더 체력 자동보충';
   refillLabel.append(refill,refillText);
-  individual.append(label, grid, mapStatus);
+  individual.append(label, grid); const extraSettings=document.createElement('details'), extraTitle=document.createElement('summary'); extraTitle.textContent='자동화 설정 및 대열 관리'; extraSettings.append(extraTitle);
   root.append(button,individual,progress);
   const world = createWorldQueue(tasks.slice(0,3),()=>busy() || api.state().enabled || !!rewardTask?.state?.().enabled);
   const historyLog = createAutomationLog();
@@ -111,7 +111,7 @@ export function servicePanel(rewardTask) {
   const radarTask=createRadarTask(globalThis,()=>busy() || (api.state().enabled && api.state().active!==radarTask.name) ||
     world.enabled() || tasks.slice(0,3).some(t=>t.state().enabled) || rewardTask?.state?.().enabled,undefined,()=>refill.checked);
   const masterLabel='올인원 자동화 ('+facilities.state().version+')';
-  const daily=installDaily(globalThis,sceneNodes,tasks,radarTask,rewardTask,individual);
+  const daily=installDaily(globalThis,sceneNodes,tasks,radarTask,rewardTask,extraSettings);
     const controls=[
     ['지도',tasks[0].name,world.controls[0],'titanMapToggle'],
     ['상자',tasks[1].name,world.controls[1],'giftBoxToggle'],
@@ -176,7 +176,7 @@ export function servicePanel(rewardTask) {
   }
   renderTroop();
   troopMenu.append(caption,choices);
-  individual.append(recallButton, recallStatus, refillLabel, troopMenu);
+  extraSettings.append(recallButton, recallStatus, refillLabel, troopMenu); individual.append(...daily.errorControl(()=>historyLog.text(),facilities.state().version));
     recallButton.onclick = () => {
       if (recall.state().running) recall.stop();
       else {world.pauseIdle();recall.start();}
@@ -271,7 +271,7 @@ export function servicePanel(rewardTask) {
     try{await navigator.clipboard.writeText(value);radarCopy.textContent='복사 완료';}
     catch{character.open=true;fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();}
   };
-  progress.append(heading,status,radarCopy,character);
+  progress.append(heading,status,mapStatus,extraSettings,radarCopy,character);
   progress.ontoggle=()=>{if(progress.open){refresh();if(character.open)updateMonitor();}};
   character.ontoggle=()=>{if(character.open)updateMonitor();};
   function showSnapshot(){
