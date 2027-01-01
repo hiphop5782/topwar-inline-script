@@ -1,8 +1,0 @@
-/.local-recovery-*/
-/topwar-clean-*/
-/.review-datahub/
-/.tc-inline/
-/.tc-inline.tar
-/.tmp-*
-/outputs/
-/unified/dist/[0-9]*.[0-9]*.[0-9]*/
