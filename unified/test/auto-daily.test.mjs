@@ -26,6 +26,18 @@ function setup(t) {
   const task=name=>daily.extras.find(x=>x.name===name);
   return {add,task,calls,env,scene,daily,tick:f=>later=f};
 }
+test('RightBottom guild icon does not trigger fast help or another onClick',async t=>{
+  const {add,task,calls}=setup(t);
+  const icon=add('btnAlliance',add('btnAlliance',add('RightBottom')));
+  add('fastAllianceHelpBtn',icon,'fastAllianceHelpBtnClick',()=>assert.fail());
+  add('btnAlliance',null,'onClick',()=>assert.fail());
+  add('btnAlliance',icon,'onClick',()=>add('btnGuildTech',null,'onClick',()=>{
+    const root=add('GuildTechPanel');
+    const b=add('free',root,'onFreeDonateClick',()=>{b.button.interactable=false;});
+  }));
+  await task('길드 과학 기부').on();
+  assert.deepEqual(calls,['onClick','onClick','onFreeDonateClick']);
+});
 test('guild tech via guild menu with no labels, free donation only',async t=>{
   const {add,task,calls}=setup(t);
   add('btnGuild',null,'openGuild',()=>{

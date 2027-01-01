@@ -222,8 +222,11 @@ export function installDaily(env,nodes,tasks,radar,rewards,container){
         for(let i=0;i<12&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
       }
       if(!root&&!e&&name==='길드 과학 기부'){
-        const menus=buttons().filter(x=>/^(?:btnAlliance|btnGuild|allianceBtn|guildBtn)$/i.test(x.n.name)&&
-          /^(?:on)?(?:Open|Show|Click)(?:Alliance|Guild)(?:Main|Panel)?(?:Click)?$/i.test(x.h));
+        const menus=buttons().filter(x=>
+          (key(x)==='btnAlliance/btnAlliance/onClick'&&x.n.parent?.parent?.name==='btnAlliance'&&
+           x.n.parent.parent.parent?.name==='RightBottom')||
+          (/^(?:btnAlliance|btnGuild|allianceBtn|guildBtn)$/i.test(x.n.name)&&
+           /^(?:on)?(?:Open|Show|Click)(?:Alliance|Guild)(?:Main|Panel)?(?:Click)?$/i.test(x.h)));
         if(menus.length!==1)recordFailure(menus.length?'길드 입구 중복':'길드 입구 미확인');
         report('길드 메뉴 · 과학 기술 입구 확인');
         click(menus[0]);

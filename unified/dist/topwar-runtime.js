@@ -75256,6 +75256,13 @@ function createGatherFacility(env = globalThis) {
           const info='병력 슬롯 '+slots.length+'/'+inspected.length+'칸 · '+total+'/'+troops+'명 · 편성 '+expected.join(',')+' · '+detail.slice(0,340);
           slotReport=[info,...layoutInfo,'패널 '+fields.join(','),...new Set(active),...extraRows.slice(0,24),...inspected.slice(0,3)].join('\n').slice(0,3600);
           env.TOPWAR_FACILITY_901?.note(info);
+          // Trimming is optional when quick formation already fits the station.
+          // No slot was clicked here. Recheck the live timer and queue below.
+          if(troops<=cap&&bestFit([{travel,collect}],goal)){
+            fitted={troops,travel,collect,left:goal};
+            report('슬롯 미확인 · 현재 편성 '+troops+'/'+cap+'명 · 시간 재검증');
+            break;
+          }
           if(isFormation)learnSlots(panel,goalCount);
           fail(message.startsWith('슬롯 위치 학습')?message:info);
         }
@@ -75312,7 +75319,7 @@ function createGatherFacility(env = globalThis) {
       const current=marches();
       if(!availableMarches(current)||newMarch(before,target)||count()!==fitted.troops||left()<=fitted.travel+5)fail('대열 또는 시설 상태 변경');
       const final=timing(), secondsLeft=left();
-      if(count()!==fitted.troops||!bestFit([final],secondsLeft))
+      if(count()!==fitted.troops||fitted.troops>free||!bestFit([final],secondsLeft))
         fail('주둔 채집 출정 보류 · 예상 '+(final.collect??'?')+'초 / 시설 '+secondsLeft+'초');
       fitted={...fitted,...final,left:secondsLeft};
       report('주둔 채집 '+fitted.troops+'명 출정 확인 중');
@@ -75424,7 +75431,12 @@ function createGatherFacility(env = globalThis) {
       env.TOPWAR_FACILITY_901?.note(diagnostic);
       message=lastSkip=diagnostic;
       if(managed)managed.report(managed.reason=diagnostic);
-      await dismiss(popup);return true;
+      try{await dismiss(popup);}
+      catch(error){
+        safe();
+        throw Object.assign(Error(diagnostic+' · '+error.message),{facilityBlocked:true});
+      }
+      return true;
     }
     const tile=popup._tileInfo??popup.tileInfo??popup._tileEntity;
     if(Number(tile?.type??tile?.pointType)!==24||Number(tile.tileX)!==target.x||
@@ -75869,7 +75881,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.68", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.69", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79390,8 +79402,11 @@ function installDaily(env,nodes,tasks,radar,rewards,container){
         for(let i=0;i<12&&!root&&!e;i++){await wait(250);root=find();if(!root)e=entrance();}
       }
       if(!root&&!e&&name==='길드 과학 기부'){
-        const menus=buttons().filter(x=>/^(?:btnAlliance|btnGuild|allianceBtn|guildBtn)$/i.test(x.n.name)&&
-          /^(?:on)?(?:Open|Show|Click)(?:Alliance|Guild)(?:Main|Panel)?(?:Click)?$/i.test(x.h));
+        const menus=buttons().filter(x=>
+          (key(x)==='btnAlliance/btnAlliance/onClick'&&x.n.parent?.parent?.name==='btnAlliance'&&
+           x.n.parent.parent.parent?.name==='RightBottom')||
+          (/^(?:btnAlliance|btnGuild|allianceBtn|guildBtn)$/i.test(x.n.name)&&
+           /^(?:on)?(?:Open|Show|Click)(?:Alliance|Guild)(?:Main|Panel)?(?:Click)?$/i.test(x.h)));
         if(menus.length!==1)recordFailure(menus.length?'길드 입구 중복':'길드 입구 미확인');
         report('길드 메뉴 · 과학 기술 입구 확인');
         click(menus[0]);

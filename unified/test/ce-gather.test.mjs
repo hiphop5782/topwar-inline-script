@@ -340,8 +340,29 @@ test('nested 4+5 grid positions ignore the 75-entry selection list',async()=>{
   await f.api.start();
   assert.equal(f.dispatched(),1,f.api.state().message);assert.equal(f.api.state().results[0].troops,114);
 });
-test('learn six verified manual removals, reuse on next run without clicking remaining three',async()=>{
-  const options={mode:'defense',model:'manual',free:500,sizes:Array(9).fill(38),storage:new Map()};
+for(const managed of [false,true])test('unmapped slots with 1433 free places keep sufficient formation '+managed,async()=>{
+  const f=fixture({mode:'defense',model:'manual',free:1433,sizes:Array(9).fill(38),managed});
+  if(managed)await f.api.fillOdin(new AbortController().signal,()=>{});else await f.api.start();
+  assert.ok(f.dispatched()>0,f.api.state().message);
+  assert.equal(f.actions.filter(a=>a==='StartFight').length,f.dispatched());
+  assert.ok(f.api.state().results.every(r=>r.troops===342&&r.collect>r.left));
+  assert.ok(!f.actions.includes('onItemClick'));
+});
+test('unmapped slots still block a late time drop',async()=>{
+  const f=fixture({mode:'defense',model:'manual',free:1433,sizes:Array(9).fill(38),lateDrop:true});
+  await f.api.start();
+  assert.equal(f.dispatched(),0);assert.ok(!f.actions.includes('StartFight'));
+});
+test('290 target is an optimization, not a required tap when 348 fit',async()=>{
+  const f=fixture({mode:'defense',model:'manual',free:1433,sizes:Array(6).fill(58)});
+  await f.api.start();
+  assert.equal(f.dispatched(),1,f.api.state().message);
+  assert.equal(f.api.state().results[0].troops,348);
+  assert.equal(f.actions.filter(a=>a==='StartFight').length,1);
+  assert.ok(!f.actions.includes('onItemClick'));
+});
+test('over capacity: learn six verified manual removals, reuse on next run without clicking remaining three',async()=>{
+  const options={mode:'defense',model:'manual',free:120,sizes:Array(9).fill(38),storage:new Map()};
   const f=fixture(options);await f.api.start();
   assert.equal(f.dispatched(),0);
   for(let i=0;i<6;i++){f.tap(i);await Promise.resolve();}
