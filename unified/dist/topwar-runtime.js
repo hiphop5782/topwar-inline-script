@@ -76011,7 +76011,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.76", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.77", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -79998,7 +79998,40 @@ function servicePanel(rewardTask) {
   const refillText=document.createElement('span');refillText.textContent='레이더 체력 자동보충';
   refillLabel.append(refill,refillText);
   individual.append(label, grid); const extraSettings=document.createElement('details'), extraTitle=document.createElement('summary'); extraTitle.textContent='자동화 설정 및 대열 관리'; extraSettings.append(extraTitle);
-    root.append(button2, individual, progress);
+      const arkBar=document.createElement('div');
+  arkBar.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:6px 0';
+  const arkStatus=document.createElement('div');
+  arkStatus.setAttribute('role','status');
+  arkStatus.style.cssText='text-align:center;font-size:12px';
+  let arkMoving=false;
+  const arkBusy=()=>busy()||api.state().enabled||recall.state().running||world.enabled()||
+    controls.some(c=>c.task.state().enabled)||rewardTask?.state?.().enabled;
+  const arkButtons=[[160,320],[606,316],[606,1220],[150,1220]].map(([x,y],i)=>{
+    const el=document.createElement('button');
+    const label='아크'+(i+1)+' ('+x+', '+y+')';
+    el.type='button';
+    el.textContent='아크'+(i+1);
+    el.title=label;
+    el.style.cssText='width:100%;padding:7px 0;border:0;border-radius:6px;background:#355b83;color:white;font-size:12px;cursor:pointer';
+    el.onclick=async()=>{
+      if(arkMoving||arkBusy())return;
+      arkMoving=true;
+      arkStatus.textContent=label+' 이동 중';
+      try{
+        refresh();
+        const ready=await globalThis.TOPWAR_NAV.goto('WORLD',{timeout:15000});
+        if(!ready?.ok)throw Error('월드 진입 실패');
+        if(!root.isConnected||arkBusy())throw Error('이동 취소');
+        const result=await globalThis.TOPWAR.moveMapToStableUnified(x,y,{scale:1,collectCache:false});
+        arkStatus.textContent=label+(result?.ok?' 이동 완료':' 이동 미확인');
+      }catch(e){arkStatus.textContent=label+' · '+e.message;}
+      finally{arkMoving=false;refresh();}
+    };
+    arkBar.append(el);
+    return el;
+  });
+  root.append(arkBar,arkStatus);
+root.append(button2, individual, progress);
     const world = createWorldQueue(tasks.slice(0,3),()=>busy() || api.state().enabled || !!rewardTask?.state?.().enabled);
   const historyLog = createAutomationLog();
   function paint(el, name, on) {
@@ -80271,7 +80304,7 @@ function servicePanel(rewardTask) {
       const current = s.enabled ? controls.findIndex((c) => c.serviceName === s.active) : selected >= 0 && (!states[selected].idle || states[selected].waiting) ? selected : -1;
       const recallState = recall.state();
       paint(recallButton, recallState.running ? '복귀 중지' : '일반 행군 전체 복귀', recallState.running);
-      recallButton.disabled = !recallState.running && (s.enabled || states.some((v,i)=>v.enabled&&(i>=3||!v.idle||v.waiting)));
+      recallButton.disabled = arkMoving || !recallState.running && (s.enabled || states.some((v,i)=>v.enabled&&(i>=3||!v.idle||v.waiting)));
       recallStatus.hidden = !recallState.message;
       if (recallStatus.textContent !== recallState.message) recallStatus.textContent = recallState.message;
       const watching = helpEnabled();
@@ -80279,9 +80312,11 @@ function servicePanel(rewardTask) {
       paint(helpToggle, "길드지원", helping);
       helpToggle.setAttribute("aria-pressed", String(watching));
       if (watching && !helping) helpToggle.title = "길드지원 감시 중 · 클릭하여 중지";
-      button2.disabled = recallState.running || !s.enabled && selected>=3;
+      const lockArk=arkMoving||arkBusy();
+    for(const el of arkButtons){el.disabled=!!lockArk;el.style.opacity=lockArk?'0.5':'1';}
+    button2.disabled = arkMoving || recallState.running || !s.enabled && selected>=3;
       controls.forEach(({ name, toggle }, i) => {
-        toggle.disabled=recallState.running || s.enabled || (selected>=3 && selected!==i);
+        toggle.disabled=arkMoving || recallState.running || s.enabled || (selected>=3 && selected!==i);
         paint(toggle,name,s.enabled ? current===i : states[i].enabled);
         if(!s.enabled && states[i].enabled && states[i].idle) toggle.title = name + " 대기 중 · 클릭하여 중지";
         toggle.style.opacity = "1";
