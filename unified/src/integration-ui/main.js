@@ -107,7 +107,14 @@ function addStyles() {
   style.textContent = `
     #${PANEL_ID} { width:min(350px,calc(100vw - 42px)) !important;max-height:calc(100vh - 12px) !important; }
     #${PANEL_ID}[data-folded="true"] { width:max-content !important;max-width:calc(100vw - 42px); }
-    #${PANEL_ID}[data-folded="true"] #tw26-header { gap:8px;white-space:nowrap; }
+    #${PANEL_ID}[data-folded="true"] { min-width:0 !important; }
+    #${PANEL_ID}[data-folded="true"] #tw26-header { height:24px !important;padding:0 7px !important;gap:5px;white-space:nowrap; }
+    #${PANEL_ID}[data-folded="true"] #tw26-header > span:first-child,
+    #${PANEL_ID}[data-folded="true"] #tw26-memory-gauge > span:not(#tw26-memory-percent) { display:none !important; }
+    #${PANEL_ID}[data-folded="true"] #tw26-memory-gauge { margin:0 !important; }
+    #${PANEL_ID}[data-folded="true"] #tw26-memory-percent { min-width:0 !important;font-size:11px; }
+    #${PANEL_ID}[data-folded="true"] #tw26-header #tw26-fold { font-size:0 !important; }
+    #${PANEL_ID}[data-folded="true"] #tw26-fold::after { content:"▾";font-size:13px;color:#cbd5e1; }
     #${PANEL_ID}, #${PANEL_ID} * { box-sizing:border-box; }
     #${PANEL_ID} #tw26-header { height:34px !important;padding:0 8px !important;font-size:12px !important; }
     #${PANEL_ID} #tw26-body { padding:6px !important;max-height:calc(100vh - 46px) !important; }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name TopWar Automation
 // @namespace https://github.com/hiphop5782/topwar-inline-script
-// @version 0.3.78
+// @version 0.3.79
 // @match https://*.topwargame.com/*
 // @match https://*.topwarapp.com/*
 // @run-at document-end
@@ -9298,7 +9298,7 @@ window.TOPWAR={mapCtrl:getMapCtrl,range,objects,moveMapToStableUnified,clickCanv
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.78", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.79", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -14377,11 +14377,27 @@ window.TOPWAR={mapCtrl:getMapCtrl,range,objects,moveMapToStableUnified,clickCanv
     const panel = servicePanel(rewards.rewardTask);
     panel.hidden = false;
     host.append(panel, rewards);
+    let timer2;
+    const update = () => {
+      const heap = performance.memory;
+      const pct = heap?.jsHeapSizeLimit ? Math.round(100 * heap.usedJSHeapSize / heap.jsHeapSizeLimit) + "% " : "";
+      head.textContent = panel.hidden ? pct + "▾" : "TW Automation · 접기";
+      head.title = panel.hidden ? (pct ? "JS 힙 " + pct + "· " : "") + "펼치기" : "접기";
+      head.setAttribute("aria-expanded", String(!panel.hidden));
+      head.setAttribute("aria-label", head.title);
+    };
     head.onclick = () => {
       panel.hidden = !panel.hidden;
-      head.textContent = panel.hidden ? "TW Automation · 펼치기" : "TW Automation · 접기";
-      host.style.width = panel.hidden ? "165px" : "min(350px,94vw)";
+      host.style.width = panel.hidden ? "max-content" : "min(350px,94vw)";
+      host.style.padding = panel.hidden ? "0" : "8px";
+      head.style.marginBottom = panel.hidden ? "0" : "5px";
+      head.style.padding = panel.hidden ? "4px 8px" : "6px";
+      head.style.fontSize = panel.hidden ? "11px" : "13px";
+      clearInterval(timer2);
+      update();
+      if (panel.hidden) timer2 = setInterval(() => host.isConnected ? update() : clearInterval(timer2), 3e3);
     };
+    update();
   } catch (e) {
     head.textContent = "자동화 초기화 실패 · " + e.message;
     throw e;
