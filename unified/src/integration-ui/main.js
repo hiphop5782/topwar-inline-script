@@ -108,6 +108,7 @@ function addStyles() {
     #${PANEL_ID} { width:min(350px,calc(100vw - 42px)) !important;max-height:calc(100vh - 12px) !important; }
     #${PANEL_ID}[data-folded="true"] { width:max-content !important;max-width:calc(100vw - 42px); }
     #${PANEL_ID}[data-folded="true"] { min-width:0 !important; }
+    #${PANEL_ID}[data-folded="true"]:not([data-edge-side=left]):not([data-edge-open=false]) { right:70px !important; }
     #${PANEL_ID}[data-folded="true"] #tw26-header { height:24px !important;padding:0 7px !important;gap:5px;white-space:nowrap; }
     #${PANEL_ID}[data-folded="true"] #tw26-header > span:first-child,
     #${PANEL_ID}[data-folded="true"] #tw26-memory-gauge > span:not(#tw26-memory-percent) { display:none !important; }

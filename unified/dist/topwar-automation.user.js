@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name TopWar Automation
 // @namespace https://github.com/hiphop5782/topwar-inline-script
-// @version 0.3.79
+// @version 0.3.80
 // @match https://*.topwargame.com/*
 // @match https://*.topwarapp.com/*
 // @run-at document-end
@@ -9298,7 +9298,7 @@ window.TOPWAR={mapCtrl:getMapCtrl,range,objects,moveMapToStableUnified,clickCanv
         message = reason;
         interruptWait?.();
       },
-      state: () => ({ version: "0.3.79", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
+      state: () => ({ version: "0.3.80", slotReport, running, managed: !!managed, message, profession, facilityList, results: results.map((r) => ({ ...r })) })
     };
   }
   function installGatherFacility(env = globalThis) {
@@ -14388,6 +14388,7 @@ window.TOPWAR={mapCtrl:getMapCtrl,range,objects,moveMapToStableUnified,clickCanv
     };
     head.onclick = () => {
       panel.hidden = !panel.hidden;
+      host.style.right = panel.hidden ? "58px" : "10px";
       host.style.width = panel.hidden ? "max-content" : "min(350px,94vw)";
       host.style.padding = panel.hidden ? "0" : "8px";
       head.style.marginBottom = panel.hidden ? "0" : "5px";

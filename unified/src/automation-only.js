@@ -29,6 +29,7 @@ try{
   };
   head.onclick=()=>{
     panel.hidden=!panel.hidden;
+    host.style.right=panel.hidden?'58px':'10px';
     host.style.width=panel.hidden?'max-content':'min(350px,94vw)';
     host.style.padding=panel.hidden?'0':'8px';
     head.style.marginBottom=panel.hidden?'0':'5px';
