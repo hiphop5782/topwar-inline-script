@@ -97,7 +97,7 @@ export function servicePanel(rewardTask) {
   let arkMoving=false;
   const arkBusy=()=>busy()||api.state().enabled||recall.state().running||world.enabled()||
     controls.some(c=>c.task.state().enabled)||rewardTask?.state?.().enabled;
-  const arkButtons=[[160,320],[606,316],[606,1220],[150,1220]].map(([x,y],i)=>{
+  const arkButtons=[[160,320],[606,316],[606,1220],[156,1220]].map(([x,y],i)=>{
     const el=document.createElement('button');
     const label='아크'+(i+1)+' ('+x+', '+y+')';
     el.type='button';

@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Modular TopWar automation runtime, initially focused on safe TOP100 collection.",
   "scripts": {
+    "build:automation": "node scripts/build-automation.mjs",
     "build": "node scripts/build-allinone.mjs",
     "build:prototype": "node scripts/build.mjs",
     "check": "node --check src/main.js && node --test",

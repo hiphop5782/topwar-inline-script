@@ -1,5 +1,17 @@
 # TopWar All-in-One UI
 
+## 자동화 전용 테스트판
+
+[자동화만 설치](https://raw.githubusercontent.com/hiphop5782/topwar-inline-script/codex/cq26-merit-exporter/unified/dist/topwar-automation.user.js)
+
+Tampermonkey에서 기존 올인원 UI와 로더를 끄고 설치한 뒤 게임을 새로고침하세요. 전용판은 화면에 로드된 지도 정보만 사용하므로 일부 채집·건설 후보가 누락될 수 있습니다. 빌드 명령은 `npm run build:automation`입니다.
+
+## 올인원
+
+[Tampermonkey 설치](https://www.tampermonkey.net/) · [TopWar All-in-One 설치](https://raw.githubusercontent.com/hiphop5782/topwar-inline-script/codex/cq26-merit-exporter/unified/dist/topwar-loader.user.js)
+
+로더는 게임 시작 시 웹소켓 메시지를 일시적으로 보관하고 지정된 브랜치에서 최신 실행 파일을 불러옵니다. 설치를 승인한 뒤 게임을 새로고침하세요.
+
 기존에 동작하던 스크립트의 수집·자동화 로직을 변경하지 않고 하나의 Tampermonkey
 파일과 통합 UI에서 사용할 수 있도록 연결합니다.
 
