@@ -58,6 +58,8 @@ test('resource table classifies exact IDs across levels without guessing ranges'
 
 for (const scenario of [
   ...['timeout', 'tower'].map(block => ({ name: 'food ' + block, existing: [5, 20], block })),
+  { name: 'manual build', existing: [], build:true },
+  { name: 'manual no build', existing: [], manual:true },
   { name: 'empty', existing: [], stale: false }, { name: 'loses simultaneous construction', existing: [], stale: false, race: true },
   ...['hidden', 'return', 'instant', 'swap'].map(activeRace => ({ name: 'race ' + activeRace, existing: [], stale: false, race: true, activeRace })),
   { name: 'loses construction but march keeps gathering', existing: [], stale: false, race: true, activeRace: 'gathering' },
@@ -184,12 +186,21 @@ for (const scenario of [
         const popup = { type: 'NWorldResourcePopup', nobodyPopNode: { activeInHierarchy: true },
           _tileInfo: { tileX: target.x, tileY: target.y, serverId: 123, extData: { ownerId: '0' } },
           _resInfo: { type: target.type, amount: '10000' }, close() { remove(popupNode); } };
-        popupNode = node('popup', [popup], scenario.stale && refreshes < 2 ? [] : [button('build', 'onAttackBtnClick', '1')]);
+        popupNode = node('popup', [popup], scenario.manual ? [button('gather','onAttackBtnClick','0')] : scenario.stale && refreshes < 2 ? [] : [button('build', 'onAttackBtnClick', '1')]);
         popup.node = popupNode; show(popupNode);
       }
     }
   };
   api = createGatherFacility(env);
+  if(scenario.manual){
+    await api.start('build');
+    assert.match(api.state().message,/시설 건설 버튼 없음/);
+    assert.equal(api.state().running,false);
+    assert.equal(api.state().profession,null);
+    assert.equal(openedPositions.length,1);
+    assert.ok(!calls.some(c=>['StartFight','onAttackBtnClick'].includes(c[0])));
+    return;
+  }
   if(noNew901 && requireConfirm && scenario.name==='all exist'){
     ui.cells=Array.from({length:4},(_,i)=>({_marchId:'old'+i}));
     ui.myMarchLabel.string='4/5';
@@ -207,7 +218,7 @@ for (const scenario of [
     }
     const status=await api.runManaged(new AbortController().signal,()=>{},role);
     assert.match(status,/기계전문가 · 건설/);
-  }else await api.start(home);
+  }else await api.start(scenario.build?'build':home);
   assert.equal(api.state().results.length, 3, api.state().message);
   assert.deepEqual(api.state().results.slice().sort((a,b)=>a.type-b.type).map(r => r.name), ['석유', '식량', '오딘']);
   assert.equal(openedTypes.includes(1), false, 'gold is filtered before any click');
@@ -234,7 +245,7 @@ for (const scenario of [
   assert.equal(calls.filter(c => c[0] === 'onClick').length, expectedDispatches);
   assert.equal(calls.filter(c => c[0] === 'OnSureClick').length, requireConfirm ? expectedDispatches : 0);
   assert.equal(api.state().results.filter(r => r.status === 'DISPATCH_CONFIRMED').every(r => r.constructionCostConfirmed === requireConfirm), true);
-  assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), ['BASE', 'BASE', 'WORLD']);
+  assert.deepEqual(calls.filter(c => c[0] === 'goto').map(c => c[1]), scenario.build?['BASE','WORLD']:['BASE', 'BASE', 'WORLD']);
 });
 
 test('facility detection accepts recorded build labels but rejects an ordinary gathering screen', () => {

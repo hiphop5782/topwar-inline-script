@@ -112,11 +112,21 @@ export function servicePanel(rewardTask) {
     world.enabled() || tasks.slice(0,3).some(t=>t.state().enabled) || rewardTask?.state?.().enabled,undefined,()=>refill.checked);
   const masterLabel='올인원 자동화 ('+facilities.state().version+')';
   const daily=installDaily(globalThis,sceneNodes,tasks,radarTask,rewardTask,extraSettings);
-    const controls=[
+  let manualMode='gather';
+  const manualTask=mode=>({
+    state(){
+      const {running,message}=facilities.state();
+      return {enabled:running&&manualMode===mode,message:manualMode===mode?message:''};
+    },
+    on(){manualMode=mode;return facilities.start(mode);},
+    off(){facilities.stop();}
+  });
+  const controls=[
     ['지도',tasks[0].name,world.controls[0],'titanMapToggle'],
     ['상자',tasks[1].name,world.controls[1],'giftBoxToggle'],
     ['광맥',vein.name,world.controls[2],'veinToggle'],
-    ['채집','채집',{state: () => { const {running,message}=facilities.state(); return {enabled:running,message}; },on:()=>facilities.start(),off:()=>facilities.stop()},'run'],
+    ['채집','채집',manualTask('gather'),'run'],
+    ['시설 건설','시설 건설',manualTask('build'),'buildFacility'],
     ['레이더',radarTask.name,radarTask,'radarToggle'],...daily.rows
   ].map(([name,serviceName,task,key])=>{
     const toggle=smallButton(key);

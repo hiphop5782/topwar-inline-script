@@ -74652,16 +74652,29 @@ function createGatherFacility(env = globalThis) {
       x: facility.x, y: facility.y, facilityId: facility.facilityId,
       underConstruction: facility.underConstruction, profession: 'MM' });
   }
-  async function dispatch(target, resource, popup = null) {
+  async function dispatch(target, resource, popup = null, manualBuild=false) {
     const before = marches();
     requireSlot();
     popup ||= await open(target);
     if (!resourcePopupMatches(popup, target, resource.type)) return false;
-    const findBuild = current => sceneNodes(env, current.node).find(n => {
+    const findBuild = current => {
+      const matches=sceneNodes(env, current.node).filter(n => {
       const b = n.getComponent?.(env.cc.Button);
-      return b?.clickEvents?.some(e => e.handler === 'onAttackBtnClick' && String(e.customEventData) === '1');
-    });
+      const events=b?.clickEvents?.filter(e=>e.handler!=='playSound');
+      return b?.enabled!==false&&b?.enabledInHierarchy!==false&&b?.interactable!==false&&
+        events?.length===1&&events[0].handler==='onAttackBtnClick'&&String(events[0].customEventData)==='1';
+      });
+      return matches.length===1?matches[0]:null;
+    };
     let build = findBuild(popup);
+    if(manualBuild){
+      for(let i=0;i<8&&!build;i++){
+        await wait(200);safe();
+        build=findBuild(popup);
+      }
+      if(!build||!resourcePopupMatches(popup,target,resource.type))
+        throw Error(resource.name+' · 시설 건설 버튼 없음 또는 사용 불가 · 중지');
+    }
     if (!build && !listRetriedTypes.has(resource.type)) {
       listRetriedTypes.add(resource.type);
       const actual = await refreshOwnedFacilities();
@@ -75828,16 +75841,16 @@ function createGatherFacility(env = globalThis) {
     const wild=results.slice(offset).filter(r=>r.wild).length;
     return message='오딘 '+sent()+'/'+limit+'대열 파견 확인'+(wild?' · 일반 오딘 '+wild+'곳':'')+(ownSkipped.size?' · 내 채집 중 '+ownSkipped.size+'곳 제외':'')+(fullSkipped?' · 만석 '+fullSkipped+'곳 제외':'')+(shortSkipped?' · 정원 부족 '+shortSkipped+'곳 제외':'')+(estimated?' · 채집 시간 미표시 '+estimated+'건':'')+(sent()<limit?' · '+(managed?.reason||lastSkip||'추가 파견 가능 시설 미확인'):'');
   }
-  async function run() {
+  async function run(mode) {
     safe();
     if (!env.TOPWAR?.moveMapToStableUnified || !env.TOPWAR?.clickCanvasCenter || !env.TOPWAR_NAV?.goto)
       throw Error('지도 이동 도구 준비 전');
     if (read('BattleEmPanel')) throw Error('열린 병력 설정 화면을 먼저 닫아 주세요');
     await closePopup();
-    profession ||= await detectProfession();
+    if(!mode)profession ||= await detectProfession();
     safe();
     managed?.report(profession.label+(profession.role==='MM'?' · 미보유 시설 건설 확인':' · 오딘 채집 확인'));
-    if(profession.role!=='MM'){
+    if(mode==='gather'||(!mode&&profession.role!=='MM')){
       const world=await env.TOPWAR_NAV.goto('WORLD',{timeout:15000});safe();
       if(!world?.ok)throw Error('CE 월드맵 진입 실패');
       const free=await until(()=>marches(),'일반 대열 목록 로딩',5000);
@@ -75883,7 +75896,7 @@ function createGatherFacility(env = globalThis) {
         const resource = RESOURCE_TYPES.find(r => r.type === type);
         if (resource && !completed.has(type)) {
           message = resource.name + ' 시설 파견 준비';
-          if (await dispatch(target, resource, popup)) completed.add(type);
+          if (await dispatch(target, resource, popup,mode==='build')) completed.add(type);
           else {
             if (!(retryAfter.get(position(target)) > now())) rejected.add(target.resourceKey);
             message = resource.name + ' · 건설 불가 자원 제외, 다음 후보 확인';
@@ -75935,6 +75948,7 @@ function createGatherFacility(env = globalThis) {
           await wait(10000); safe();
         }
       } else {
+        if(mode==='build')return message='건설 가능한 자원지 없음 · 중지';
         message = '다음 미점유 자원 대기 · 실패한 자원지는 제외';
         await wait(10000); safe();
       }
@@ -75978,14 +75992,16 @@ function createGatherFacility(env = globalThis) {
       }finally{running=false;managed=null;}
     },
     fillOdin(signal,report){return this.runManaged(signal,report);},
-    start() {
+    start(request) {
       if (running) return job;
+      const mode=request==='build'||request==='gather'?request:null;
       message='채집 준비 중'; running = true; cancelled = false; rejected.clear(); retryAfter.clear(); listRetriedTypes.clear(); results = []; profession = null; facilityList = null;
       job = (async () => {
         while (!cancelled) {
-          try { await run(); return; }
+          try { if(mode==='build')message='시설 건설 준비 중'; await run(mode); return; }
           catch (error) {
             if (cancelled) return;
+            if(mode==='build'){message=error.message;return;}
             if(error.facilityBlocked){if(!message.startsWith('슬롯 위치 학습'))message=error.message;return;}
             message = error.message + ' · 재확인 대기 중';
             await wait(3000,true);
@@ -75995,7 +76011,7 @@ function createGatherFacility(env = globalThis) {
       return job;
     },
     stop(reason = '사용자 중지') { cancelled = true; message = reason; interruptWait?.(); },
-    state: () => ({ version:"0.3.75", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
+    state: () => ({ version:"0.3.76", slotReport, running, managed:!!managed, message, profession, facilityList, results: results.map(r => ({ ...r })) })
   };
 }
 
@@ -80004,11 +80020,21 @@ function servicePanel(rewardTask) {
     const radarTask = createRadarTask(globalThis, () => busy() || (api.state().enabled && api.state().active!==radarTask.name) || world.enabled() || tasks.slice(0, 3).some((t) => t.state().enabled) || rewardTask?.state?.().enabled,undefined,()=>refill.checked);
     const masterLabel = "올인원 자동화 (" + facilities.state().version + ")";
     const daily=installDaily(globalThis,sceneNodes,tasks,radarTask,rewardTask,extraSettings);
+  let manualMode='gather';
+  const manualTask=mode=>({
+    state(){
+      const {running,message}=facilities.state();
+      return {enabled:running&&manualMode===mode,message:manualMode===mode?message:''};
+    },
+    on(){manualMode=mode;return facilities.start(mode);},
+    off(){facilities.stop();}
+  });
     const controls=[
       ["지도", tasks[0].name, world.controls[0], "titanMapToggle"],
       ["상자", tasks[1].name, world.controls[1], "giftBoxToggle"],
       ["광맥", vein.name,world.controls[2],'veinToggle'],
-      ["채집", "채집", { state: () => { const {running,message}=facilities.state(); return {enabled:running,message}; }, on: () => facilities.start(), off: () => facilities.stop() }, "run"],
+    ['채집','채집',manualTask('gather'),'run'],
+    ['시설 건설','시설 건설',manualTask('build'),'buildFacility'],
       ["레이더", radarTask.name, radarTask, "radarToggle"],...daily.rows
     ].map(([name, serviceName, task, key]) => {
       const toggle = smallButton(key);

@@ -579,3 +579,10 @@ test('142 free slots: replace insufficient quick formation with longer preset',a
   assert.equal(f.dispatched(),1,f.api.state().message);
   assert.equal(f.api.state().results[0].troops,140);
 });
+
+test('manual gathering bypasses profession selection',async()=>{
+  const f=fixture({title:'기계 전문가',mode:'defense',occupied:4});
+  await f.api.start('gather');
+  assert.equal(f.api.state().profession,null);
+  assert.equal(f.dispatched(),1,f.api.state().message);
+});
